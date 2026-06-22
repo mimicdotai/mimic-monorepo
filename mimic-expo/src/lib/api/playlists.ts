@@ -1,0 +1,52 @@
+import { apiFetch } from "./client";
+
+export type Playlist = {
+  id: string;
+  spotify_id: string;
+  name: string;
+  description: string | null;
+  spotify_uri: string | null;
+  public: boolean;
+  collaborative: boolean;
+  track_count: number;
+  image_url: string | null;
+  synced_at: string | null;
+};
+
+export type PlaylistTrack = {
+  id: string;
+  spotify_track_id: string;
+  name: string;
+  artists: string[];
+  album_name: string | null;
+  duration_ms: number | null;
+  spotify_uri: string | null;
+  position: number;
+  added_at: string | null;
+  lyrics_language: string | null;
+};
+
+export type PlaylistDetail = Playlist & {
+  preferred_language: string | null;
+  tracks: PlaylistTrack[];
+};
+
+export type SyncResult = {
+  playlists_synced: number;
+  tracks_synced: number;
+  playlists_removed: number;
+  playlists_skipped: number;
+  synced_at: string;
+};
+
+export function fetchPlaylists(): Promise<Playlist[]> {
+  return apiFetch<Playlist[]>("/playlists");
+}
+
+export function fetchPlaylist(playlistId: string): Promise<PlaylistDetail> {
+  return apiFetch<PlaylistDetail>(`/playlists/${playlistId}`);
+}
+
+export function syncPlaylists(): Promise<SyncResult> {
+  return apiFetch<SyncResult>("/playlists/sync", { method: "POST" });
+}

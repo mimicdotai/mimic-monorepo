@@ -1,0 +1,478 @@
+import { FontAwesome5 } from "@expo/vector-icons";
+import { router } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { LanguagePickerModal } from "../../components/home/LanguagePickerModal";
+import { PlaylistPickerModal } from "../../components/home/PlaylistPickerModal";
+import { TrackImage } from "../../components/track/TrackImage";
+import { ApiError } from "../../lib/api/client";
+import {
+  fetchLanguagePreference,
+  updateLanguagePreference,
+} from "../../lib/api/languagePreference";
+import {
+  fetchLanguages,
+  type SupportedLanguage,
+} from "../../lib/api/languages";
+import {
+  fetchPlaylist,
+  fetchPlaylists,
+  syncPlaylists,
+  type Playlist,
+  type PlaylistTrack,
+} from "../../lib/api/playlists";
+import { fetchCurrentUser, type User } from "../../lib/api/user";
+import {
+  getSelectedPlaylistId,
+  languageCodeToLabel,
+  setSelectedPlaylistId,
+} from "../../lib/onboarding/preferences";
+
+function TrackRow({
+  track,
+  isHighlighted,
+  onPress,
+}: {
+  track: PlaylistTrack;
+  isHighlighted: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable className="mb-4 flex-row items-center active:opacity-80" onPress={onPress}>
+      <TrackImage
+        spotifyTrackId={track.spotify_track_id}
+        className="h-14 w-14"
+        imageSize={64}
+        fallbackIconSize={18}
+      />
+      <View className="ml-4 flex-1">
+        <Text className="text-[16px] font-bold text-white" numberOfLines={1}>
+          {track.name}
+        </Text>
+        <Text className="mt-0.5 text-[14px] text-[#888888]" numberOfLines={1}>
+          {track.artists.join(", ")}
+        </Text>
+      </View>
+      <View
+        className={`h-10 w-10 items-center justify-center rounded-full ${
+          isHighlighted ? "bg-[#1DB954]" : "bg-[#222222]"
+        }`}
+      >
+        <FontAwesome5
+          name="chevron-right"
+          size={14}
+          color={isHighlighted ? "#000000" : "#ffffff"}
+        />
+      </View>
+    </Pressable>
+  );
+}
+
+export default function HomeScreen() {
+  const insets = useSafeAreaInsets();
+  const [user, setUser] = useState<User | null>(null);
+  const [languages, setLanguages] = useState<SupportedLanguage[]>([]);
+  const [selectedLanguageCode, setSelectedLanguageCode] = useState<string | null>(
+    null,
+  );
+  const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [selectedPlaylistId, setSelectedPlaylistIdState] = useState<
+    string | null
+  >(null);
+  const [tracks, setTracks] = useState<PlaylistTrack[]>([]);
+  const [appliedLanguageFilter, setAppliedLanguageFilter] = useState<
+    string | null
+  >(null);
+  const [filteredTrackCounts, setFilteredTrackCounts] = useState<
+    Record<string, number>
+  >({});
+  const [isLoadingPlaylistCounts, setIsLoadingPlaylistCounts] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [languageModalVisible, setLanguageModalVisible] = useState(false);
+  const [playlistModalVisible, setPlaylistModalVisible] = useState(false);
+
+  const selectedLanguage = useMemo(
+    () => languages.find((language) => language.code === selectedLanguageCode),
+    [languages, selectedLanguageCode],
+  );
+
+  const filteredTracks = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) {
+      return tracks;
+    }
+
+    return tracks.filter(
+      (track) =>
+        track.name.toLowerCase().includes(query) ||
+        track.artists.some((artist) => artist.toLowerCase().includes(query)) ||
+        track.album_name?.toLowerCase().includes(query),
+    );
+  }, [searchQuery, tracks]);
+
+  const loadPlaylistTracks = useCallback(async (playlistId: string) => {
+    const detail = await fetchPlaylist(playlistId);
+    setTracks(detail.tracks);
+    setAppliedLanguageFilter(detail.preferred_language);
+    setFilteredTrackCounts((current) => ({
+      ...current,
+      [playlistId]: detail.track_count,
+    }));
+    await setSelectedPlaylistId(playlistId);
+    setSelectedPlaylistIdState(playlistId);
+  }, []);
+
+  const loadFilteredPlaylistCounts = useCallback(async (playlistList: Playlist[]) => {
+    setIsLoadingPlaylistCounts(true);
+
+    try {
+      const details = await Promise.all(
+        playlistList.map((playlist) => fetchPlaylist(playlist.id)),
+      );
+
+      setFilteredTrackCounts(
+        Object.fromEntries(
+          details.map((detail) => [detail.id, detail.track_count]),
+        ),
+      );
+
+      const firstDetail = details[0];
+      if (firstDetail?.preferred_language) {
+        setAppliedLanguageFilter(firstDetail.preferred_language);
+      }
+    } catch {
+      // Counts are optional in the picker — ignore failures here.
+    } finally {
+      setIsLoadingPlaylistCounts(false);
+    }
+  }, []);
+
+  const loadHomeData = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+
+    try {
+      const [currentUser, languageList, languagePreference, savedPlaylistId] =
+        await Promise.all([
+          fetchCurrentUser(),
+          fetchLanguages(),
+          fetchLanguagePreference(),
+          getSelectedPlaylistId(),
+        ]);
+
+      setUser(currentUser);
+      setLanguages(languageList);
+
+      const activeLanguage =
+        languagePreference.language ?? currentUser.preferred_language;
+
+      if (!activeLanguage) {
+        router.replace("/language");
+        return;
+      }
+
+      setSelectedLanguageCode(activeLanguage);
+
+      let playlistList = await fetchPlaylists();
+
+      if (playlistList.length === 0) {
+        setIsSyncing(true);
+        await syncPlaylists();
+        playlistList = await fetchPlaylists();
+        setIsSyncing(false);
+      }
+
+      setPlaylists(playlistList);
+
+      const playlistId = savedPlaylistId ?? playlistList[0]?.id ?? null;
+
+      if (playlistId) {
+        await loadPlaylistTracks(playlistId);
+      } else {
+        setTracks([]);
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        router.replace("/");
+        return;
+      }
+
+      setLoadError("Could not load your home feed. Pull to retry.");
+    } finally {
+      setIsLoading(false);
+      setIsSyncing(false);
+    }
+  }, [loadPlaylistTracks]);
+
+  useEffect(() => {
+    loadHomeData();
+  }, [loadHomeData]);
+
+  const handleLanguageSelect = useCallback(
+    async (code: string) => {
+      try {
+        await updateLanguagePreference(code);
+        setSelectedLanguageCode(code);
+        setFilteredTrackCounts({});
+
+        if (selectedPlaylistId) {
+          await loadPlaylistTracks(selectedPlaylistId);
+        } else {
+          setTracks([]);
+          setAppliedLanguageFilter(code);
+        }
+
+        if (playlists.length > 0) {
+          await loadFilteredPlaylistCounts(playlists);
+        }
+      } catch {
+        setLoadError("Could not update language preference.");
+      }
+    },
+    [
+      loadFilteredPlaylistCounts,
+      loadPlaylistTracks,
+      playlists,
+      selectedPlaylistId,
+    ],
+  );
+
+  const handleOpenPlaylistModal = useCallback(() => {
+    setPlaylistModalVisible(true);
+
+    if (playlists.length > 0 && Object.keys(filteredTrackCounts).length === 0) {
+      loadFilteredPlaylistCounts(playlists);
+    }
+  }, [filteredTrackCounts, loadFilteredPlaylistCounts, playlists]);
+
+  const handlePlaylistSelect = useCallback(
+    async (playlistId: string) => {
+      try {
+        await loadPlaylistTracks(playlistId);
+      } catch {
+        setLoadError("Could not load playlist tracks.");
+      }
+    },
+    [loadPlaylistTracks],
+  );
+
+  const dailyProgress = Math.min(filteredTracks.length, 3);
+  const dailyGoal = 10;
+
+  const emptyTracksMessage = useMemo(() => {
+    if (searchQuery.trim()) {
+      return "No tracks match your search.";
+    }
+
+    if (!selectedLanguageCode) {
+      return "Choose a learning language to see songs.";
+    }
+
+    if (playlists.length === 0) {
+      return "No playlists found. Sync your Spotify account first.";
+    }
+
+    const languageName =
+      selectedLanguage?.name ?? languageCodeToLabel(selectedLanguageCode);
+
+    return `No songs with ${languageName} lyrics in this playlist. Try another playlist or language.`;
+  }, [
+    playlists.length,
+    searchQuery,
+    selectedLanguage?.name,
+    selectedLanguageCode,
+  ]);
+
+  return (
+    <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
+      <View className="px-4 pt-4">
+        <View className="flex-row items-center justify-between">
+          <View className="flex-row items-center rounded-md border border-[#333333] px-3 py-2">
+            <Text className="mr-2 text-[15px] font-bold text-white">
+              {user?.display_name ?? "Username"}
+            </Text>
+            <FontAwesome5 name="spotify" size={16} color="#1DB954" />
+          </View>
+
+          <View className="flex-row items-center gap-2">
+            <Pressable
+              className="flex-row items-center rounded-md border border-[#333333] px-3 py-2 active:opacity-80"
+              onPress={() => setLanguageModalVisible(true)}
+            >
+              {selectedLanguage?.flag_url ? (
+                <Image
+                  source={{ uri: selectedLanguage.flag_url }}
+                  className="mr-2 h-4 w-5"
+                  resizeMode="cover"
+                />
+              ) : null}
+              <Text className="mr-1 text-[14px] font-bold text-white">
+                {selectedLanguageCode
+                  ? languageCodeToLabel(selectedLanguageCode)
+                  : "—"}
+              </Text>
+              <FontAwesome5 name="chevron-down" size={12} color="#ffffff" />
+            </Pressable>
+
+            <View className="flex-row items-center rounded-md border border-[#333333] px-3 py-2">
+              <FontAwesome5 name="fire" size={14} color="#ffffff" />
+              <Text className="ml-1 text-[14px] font-bold text-white">0</Text>
+              <Text className="ml-2 text-[14px] text-[#888888]">Reward</Text>
+            </View>
+          </View>
+        </View>
+
+        <View className="mt-4 flex-row items-center rounded-md border border-[#333333] px-4 py-3">
+          <FontAwesome5 name="search" size={16} color="#666666" />
+          <TextInput
+            className="ml-3 flex-1 text-[16px] text-white"
+            placeholder="Search songs or lyrics"
+            placeholderTextColor="#666666"
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+          />
+          <FontAwesome5 name="microphone" size={16} color="#666666" />
+        </View>
+
+        <View className="mt-3 flex-row items-center gap-3">
+          <Pressable
+            className="flex-1 flex-row items-center rounded-md border border-[#333333] px-4 py-3 active:opacity-80"
+            onPress={handleOpenPlaylistModal}
+          >
+            <FontAwesome5 name="list" size={14} color="#ffffff" />
+            <Text className="ml-2 text-[14px] font-bold text-white">
+              Choose playlist
+            </Text>
+          </Pressable>
+          <Pressable className="rounded-md border border-[#333333] p-3 active:opacity-80">
+            <FontAwesome5 name="heart" size={16} color="#ffffff" />
+          </Pressable>
+          <Pressable className="rounded-md border border-[#333333] p-3 active:opacity-80">
+            <FontAwesome5 name="bookmark" size={16} color="#ffffff" />
+          </Pressable>
+        </View>
+      </View>
+
+      {isLoading ? (
+        <View className="flex-1 items-center justify-center">
+          <ActivityIndicator color="#ffffff" size="large" />
+          {isSyncing ? (
+            <Text className="mt-4 text-[14px] text-[#888888]">
+              Syncing your Spotify playlists…
+            </Text>
+          ) : null}
+        </View>
+      ) : loadError ? (
+        <View className="flex-1 items-center justify-center px-6">
+          <Text className="mb-4 text-center text-[16px] text-[#888888]">
+            {loadError}
+          </Text>
+          <Pressable
+            className="border border-white px-6 py-3 active:opacity-80"
+            onPress={loadHomeData}
+          >
+            <Text className="text-[16px] font-bold text-white">Retry</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <ScrollView
+          className="mt-4 flex-1 px-4"
+          contentContainerClassName="pb-4"
+          showsVerticalScrollIndicator={false}
+        >
+          {filteredTracks.length === 0 ? (
+            <View className="items-center py-16">
+              <Text className="text-center text-[16px] text-[#888888]">
+                {emptyTracksMessage}
+              </Text>
+              {appliedLanguageFilter && tracks.length === 0 && !searchQuery.trim() ? (
+                <Text className="mt-3 text-center text-[14px] text-[#666666]">
+                  Filtered by {languageCodeToLabel(appliedLanguageFilter)} lyrics
+                </Text>
+              ) : null}
+            </View>
+          ) : (
+            filteredTracks.map((track, index) => (
+              <TrackRow
+                key={track.id}
+                track={track}
+                isHighlighted={index === 0}
+                onPress={() =>
+                  router.push({
+                    pathname: "/track/[spotifyTrackId]",
+                    params: {
+                      spotifyTrackId: track.spotify_track_id,
+                      trackName: track.name,
+                      artistName: track.artists.join(", "),
+                    },
+                  })
+                }
+              />
+            ))
+          )}
+        </ScrollView>
+      )}
+
+      <View className="border-t border-[#222222] px-4 pb-4 pt-4">
+        <View className="mb-3 flex-row items-center justify-between">
+          <Text className="text-[14px] font-bold text-white">
+            {dailyProgress}/{dailyGoal}
+          </Text>
+        </View>
+        <View className="mb-4 h-1.5 overflow-hidden rounded-full bg-[#222222]">
+          <View
+            className="h-full bg-[#1DB954]"
+            style={{ width: `${(dailyProgress / dailyGoal) * 100}%` }}
+          />
+        </View>
+        <Pressable
+          className="flex-row items-center justify-center bg-white py-4 active:opacity-90"
+          onPress={() => router.push("/review/daily")}
+        >
+          <FontAwesome5 name="layer-group" size={16} color="#000000" />
+          <Text className="ml-2 text-[17px] font-bold text-black">
+            Daily Flashcards
+          </Text>
+        </Pressable>
+      </View>
+
+      <LanguagePickerModal
+        visible={languageModalVisible}
+        languages={languages}
+        selectedCode={selectedLanguageCode}
+        onClose={() => setLanguageModalVisible(false)}
+        onSelect={handleLanguageSelect}
+      />
+
+      <PlaylistPickerModal
+        visible={playlistModalVisible}
+        playlists={playlists}
+        selectedPlaylistId={selectedPlaylistId}
+        filteredTrackCounts={filteredTrackCounts}
+        languageLabel={
+          selectedLanguageCode ? languageCodeToLabel(selectedLanguageCode) : null
+        }
+        isLoading={false}
+        isLoadingCounts={isLoadingPlaylistCounts}
+        onClose={() => setPlaylistModalVisible(false)}
+        onSelect={handlePlaylistSelect}
+      />
+
+      <StatusBar style="light" />
+    </View>
+  );
+}

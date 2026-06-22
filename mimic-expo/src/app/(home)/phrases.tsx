@@ -1,0 +1,190 @@
+import { FontAwesome5 } from "@expo/vector-icons";
+import { router, useFocusEffect } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { useCallback, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { FlashcardPreviewModal } from "../../components/flashcards/FlashcardPreviewModal";
+import { FlashcardTrackGroup } from "../../components/flashcards/FlashcardTrackGroup";
+import { ApiError } from "../../lib/api/client";
+import { fetchFlashcards, type Flashcard } from "../../lib/api/flashcards";
+import {
+  computeFlashcardStats,
+  groupFlashcardsByTrack,
+  isFlashcardComplete,
+} from "../../lib/flashcards/browse";
+import { fetchLanguagePreference } from "../../lib/api/languagePreference";
+import {
+  flashcardToDraft,
+  setFlashcardDraft,
+} from "../../lib/flashcards/draft";
+import { setPhraseFlashcardStats } from "../../lib/flashcards/stats";
+
+type PhrasesView = "phrases" | "completed";
+
+export default function PhrasesScreen() {
+  const insets = useSafeAreaInsets();
+  const [activeView, setActiveView] = useState<PhrasesView>("phrases");
+  const [phraseCards, setPhraseCards] = useState<Flashcard[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [previewCard, setPreviewCard] = useState<Flashcard | null>(null);
+
+  const loadPhraseFlashcards = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+
+    try {
+      const languagePreference = await fetchLanguagePreference();
+      const response = await fetchFlashcards({
+        language: languagePreference.language ?? undefined,
+        includeSuspended: false,
+      });
+
+      const cards = response.flashcards.filter(
+        (card) => card.selection_type === "verse",
+      );
+
+      setPhraseCards(cards);
+      setPhraseFlashcardStats(computeFlashcardStats(cards));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        router.replace("/");
+        return;
+      }
+
+      setLoadError("Could not load phrases.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadPhraseFlashcards();
+    }, [loadPhraseFlashcards]),
+  );
+
+  const stats = useMemo(() => computeFlashcardStats(phraseCards), [phraseCards]);
+
+  const visibleCards = useMemo(() => {
+    if (activeView === "completed") {
+      return phraseCards.filter(isFlashcardComplete);
+    }
+
+    return phraseCards;
+  }, [activeView, phraseCards]);
+
+  const trackGroups = useMemo(
+    () => groupFlashcardsByTrack(visibleCards),
+    [visibleCards],
+  );
+
+  const handleEditCard = useCallback((card: Flashcard) => {
+    setFlashcardDraft(flashcardToDraft(card));
+    router.push("/track/card/edit");
+  }, []);
+
+  return (
+    <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
+      <View className="mx-4 mt-4">
+        <Text className="text-[24px] font-bold text-white">歌詞</Text>
+      </View>
+
+      <View className="flex-row border border-white mx-4 mt-4">
+        <Pressable
+          className={`flex-1 items-center py-3 active:opacity-80 ${
+            activeView === "phrases" ? "bg-white" : "bg-black"
+          }`}
+          onPress={() => setActiveView("phrases")}
+        >
+          <Text
+            className={`text-[14px] font-bold ${
+              activeView === "phrases" ? "text-black" : "text-white"
+            }`}
+          >
+            Phrases {stats.inProgress}/{stats.total}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          className={`flex-1 items-center border-l border-white py-3 active:opacity-80 ${
+            activeView === "completed" ? "bg-white" : "bg-black"
+          }`}
+          onPress={() => setActiveView("completed")}
+        >
+          <Text
+            className={`text-[14px] font-bold ${
+              activeView === "completed" ? "text-black" : "text-white"
+            }`}
+          >
+            Completed
+          </Text>
+        </Pressable>
+      </View>
+
+      {isLoading ? (
+        <View className="flex-1 items-center justify-center">
+          <ActivityIndicator color="#ffffff" size="large" />
+        </View>
+      ) : loadError ? (
+        <View className="flex-1 items-center justify-center px-6">
+          <Text className="mb-4 text-center text-[16px] text-[#888888]">
+            {loadError}
+          </Text>
+          <Pressable
+            className="border border-white px-6 py-3 active:opacity-80"
+            onPress={loadPhraseFlashcards}
+          >
+            <Text className="text-[16px] font-bold text-white">Retry</Text>
+          </Pressable>
+        </View>
+      ) : visibleCards.length === 0 ? (
+        <View className="flex-1 items-center justify-center px-6">
+          <FontAwesome5 name="comment" size={28} color="#666666" />
+          <Text className="mt-4 text-center text-[18px] font-bold text-white">
+            {activeView === "completed"
+              ? "No completed phrases yet"
+              : "No phrase cards yet"}
+          </Text>
+          <Text className="mt-2 text-center text-[16px] leading-7 text-[#888888]">
+            {activeView === "completed"
+              ? "Finish reviewing cards to see them here."
+              : "Create line flashcards from a song's lyrics to start studying."}
+          </Text>
+        </View>
+      ) : (
+        <ScrollView
+          className="flex-1 px-4 pt-6"
+          contentContainerClassName="pb-6"
+          showsVerticalScrollIndicator={false}
+        >
+          {trackGroups.map((group) => (
+            <FlashcardTrackGroup
+              key={group.spotifyTrackId}
+              group={group}
+              variant="verse"
+              onPreview={setPreviewCard}
+              onEdit={handleEditCard}
+            />
+          ))}
+        </ScrollView>
+      )}
+
+      <FlashcardPreviewModal
+        card={previewCard}
+        visible={previewCard !== null}
+        onClose={() => setPreviewCard(null)}
+      />
+
+      <StatusBar style="light" />
+    </View>
+  );
+}

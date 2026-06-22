@@ -1,0 +1,166 @@
+import logging
+import uuid
+from datetime import datetime
+from typing import Annotated
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.deps import get_current_user
+from app.db.models import Playlist, User
+from app.db.session import get_session
+from app.services.playlists import sync_user_playlists, sync_user_playlists_task
+from app.services.spotify_api import SpotifyApiError
+from app.services.tracks import list_playlist_tracks_with_lyrics
+
+router = APIRouter(prefix="/playlists", tags=["playlists"])
+logger = logging.getLogger(__name__)
+
+
+class PlaylistTrackResponse(BaseModel):
+    id: uuid.UUID
+    spotify_track_id: str
+    name: str
+    artists: list[str]
+    album_name: str | None = None
+    duration_ms: int | None = None
+    spotify_uri: str | None = None
+    position: int
+    added_at: datetime | None = None
+    lyrics_language: str | None = None
+
+
+class PlaylistResponse(BaseModel):
+    id: uuid.UUID
+    spotify_id: str
+    name: str
+    description: str | None = None
+    spotify_uri: str | None = None
+    public: bool
+    collaborative: bool
+    track_count: int
+    image_url: str | None = None
+    synced_at: datetime | None = None
+
+
+class PlaylistDetailResponse(PlaylistResponse):
+    preferred_language: str | None = None
+    tracks: list[PlaylistTrackResponse]
+
+
+class SkippedPlaylist(BaseModel):
+    spotify_id: str
+    name: str
+    reason: str
+
+
+class SyncResponse(BaseModel):
+    playlists_synced: int
+    tracks_synced: int
+    playlists_removed: int
+    playlists_skipped: int
+    skipped_playlists: list[SkippedPlaylist]
+    synced_at: str
+
+
+@router.get("", response_model=list[PlaylistResponse])
+async def list_playlists(
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    result = await session.execute(
+        select(Playlist)
+        .where(Playlist.user_id == current_user.id)
+        .order_by(Playlist.name.asc())
+    )
+    return result.scalars().all()
+
+
+@router.get("/{playlist_id}", response_model=PlaylistDetailResponse)
+async def get_playlist(
+    playlist_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    result = await session.execute(
+        select(Playlist).where(Playlist.id == playlist_id, Playlist.user_id == current_user.id)
+    )
+    playlist = result.scalar_one_or_none()
+    if playlist is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Playlist not found")
+
+    tracks: list[PlaylistTrackResponse] = []
+    if current_user.preferred_language:
+        filtered = await list_playlist_tracks_with_lyrics(
+            session,
+            playlist_id,
+            current_user.id,
+            language=current_user.preferred_language,
+        )
+        tracks = [
+            PlaylistTrackResponse(
+                id=track.id,
+                spotify_track_id=track.spotify_track_id,
+                name=track.name,
+                artists=track.artists,
+                album_name=track.album_name,
+                duration_ms=track.duration_ms,
+                spotify_uri=track.spotify_uri,
+                position=track.position,
+                added_at=track.added_at,
+                lyrics_language=track.lyrics_language,
+            )
+            for track in filtered
+        ]
+
+    return PlaylistDetailResponse(
+        id=playlist.id,
+        spotify_id=playlist.spotify_id,
+        name=playlist.name,
+        description=playlist.description,
+        spotify_uri=playlist.spotify_uri,
+        public=playlist.public,
+        collaborative=playlist.collaborative,
+        track_count=len(tracks),
+        image_url=playlist.image_url,
+        synced_at=playlist.synced_at,
+        preferred_language=current_user.preferred_language,
+        tracks=tracks,
+    )
+
+
+@router.post("/sync", response_model=SyncResponse)
+async def sync_playlists(
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    try:
+        logger.info("Manual playlist sync requested by user %s", current_user.id)
+        return await sync_user_playlists(session, current_user.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except SpotifyApiError as exc:
+        if exc.status_code == 403:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "Spotify denied access. Re-authorize at /auth/spotify/login?consent=true "
+                    "to grant playlist permissions."
+                ),
+            )
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Spotify request failed: {exc.message}",
+        )
+
+
+@router.post("/sync/background", status_code=status.HTTP_202_ACCEPTED)
+async def sync_playlists_background(
+    background_tasks: BackgroundTasks,
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    logger.info("Background playlist sync requested by user %s", current_user.id)
+    background_tasks.add_task(sync_user_playlists_task, current_user.id)
+    return {"status": "sync_started"}

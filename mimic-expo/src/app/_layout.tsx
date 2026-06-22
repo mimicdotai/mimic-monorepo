@@ -1,0 +1,24 @@
+import "../global.css";
+
+import { Stack } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+
+WebBrowser.maybeCompleteAuthSession();
+
+export default function Layout() {
+  return (
+    <SafeAreaProvider>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="index" />
+        <Stack.Screen name="language" />
+        <Stack.Screen name="(home)" />
+        <Stack.Screen name="track/[spotifyTrackId]" />
+        <Stack.Screen name="track/lyrics/[spotifyTrackId]" />
+        <Stack.Screen name="track/card/edit" />
+        <Stack.Screen name="review/daily" />
+        <Stack.Screen name="review/session" />
+      </Stack>
+    </SafeAreaProvider>
+  );
+}

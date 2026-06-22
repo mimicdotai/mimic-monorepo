@@ -1,0 +1,42 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import TYPE_CHECKING
+
+from sqlalchemy import DateTime, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+
+if TYPE_CHECKING:
+    from app.db.models.flashcard import Flashcard
+    from app.db.models.playlist import Playlist
+    from app.db.models.spotify_credential import SpotifyCredential
+
+
+class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    __tablename__ = "users"
+
+    spotify_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    display_name: Mapped[str | None] = mapped_column(String(256))
+    email: Mapped[str | None] = mapped_column(String(320))
+    spotify_uri: Mapped[str | None] = mapped_column(String(128))
+    country: Mapped[str | None] = mapped_column(String(2))
+    product: Mapped[str | None] = mapped_column(String(32))
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    preferred_language: Mapped[str | None] = mapped_column(String(16))
+
+    spotify_credentials: Mapped[SpotifyCredential | None] = relationship(
+        back_populates="user",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+    playlists: Mapped[list[Playlist]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
+    flashcards: Mapped[list[Flashcard]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )

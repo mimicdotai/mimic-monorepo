@@ -1,0 +1,556 @@
+import logging
+import uuid
+from datetime import UTC, datetime
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.deps import get_current_user
+from app.data.supported_languages import validate_language_code
+from app.db.models import Flashcard, User
+from app.db.session import get_session
+from app.services.flashcard_generation import (
+    FlashcardConfigError,
+    FlashcardDraft,
+    FlashcardRateLimitError,
+    generate_flashcard_draft,
+    load_track_context,
+)
+from app.services.openai_client import OpenAIError
+from app.services.flashcard_srs import (
+    ReviewRating,
+    format_scheduled_label,
+    get_daily_overview,
+    get_deck_stats,
+    get_review_queue,
+    record_review,
+)
+
+router = APIRouter(prefix="/flashcards", tags=["flashcards"])
+logger = logging.getLogger(__name__)
+
+
+class GenerateFlashcardRequest(BaseModel):
+    spotify_track_id: str = Field(min_length=1, max_length=64)
+    selection_type: Literal["word", "verse"]
+    selected_text: str = Field(min_length=1)
+    context_line: str = Field(min_length=1)
+    language: str | None = None
+
+
+class FlashcardSourceResponse(BaseModel):
+    spotify_track_id: str
+    track_name: str
+    artist_name: str
+    lyric_snippet_start_ms: int | None = None
+    lyric_snippet_label: str | None = None
+
+
+class FlashcardAudioResponse(BaseModel):
+    word_url: str | None = None
+    example_url: str | None = None
+    snippet_url: str | None = None
+
+
+class FlashcardDraftResponse(BaseModel):
+    front_word: str
+    reading: str | None = None
+    meaning: str
+    example_lyric: str
+    example_translation: str
+    notes: str | None = None
+    source: FlashcardSourceResponse
+    audio: FlashcardAudioResponse
+
+
+class GenerateFlashcardResponse(BaseModel):
+    draft: FlashcardDraftResponse
+
+
+class SaveFlashcardRequest(BaseModel):
+    spotify_track_id: str = Field(min_length=1, max_length=64)
+    selection_type: Literal["word", "verse"]
+    front_word: str = Field(min_length=1, max_length=512)
+    reading: str | None = Field(default=None, max_length=512)
+    meaning: str = Field(min_length=1)
+    example_lyric: str = Field(min_length=1)
+    example_translation: str = Field(min_length=1)
+    language: str
+    is_suspended: bool = False
+    notes: str | None = None
+    track_name: str | None = Field(default=None, max_length=512)
+    artist_name: str | None = Field(default=None, max_length=512)
+    lyric_snippet_start_ms: int | None = None
+    lyric_snippet_label: str | None = Field(default=None, max_length=32)
+    audio_word_url: str | None = Field(default=None, max_length=2048)
+    audio_example_url: str | None = Field(default=None, max_length=2048)
+    audio_snippet_url: str | None = Field(default=None, max_length=2048)
+
+
+class SaveFlashcardResponse(BaseModel):
+    id: uuid.UUID
+    reps_completed: int
+    reps_total: int
+    created_at: datetime
+
+
+class FlashcardResponse(BaseModel):
+    id: uuid.UUID
+    spotify_track_id: str
+    selection_type: Literal["word", "verse"]
+    front_word: str
+    reading: str | None = None
+    meaning: str
+    example_lyric: str
+    example_translation: str
+    notes: str | None = None
+    language: str
+    is_suspended: bool
+    reps_completed: int
+    reps_total: int
+    source: FlashcardSourceResponse
+    audio: FlashcardAudioResponse
+    created_at: datetime
+    updated_at: datetime
+
+
+class FlashcardsListResponse(BaseModel):
+    total: int
+    flashcards: list[FlashcardResponse]
+
+
+class FlashcardSrsResponse(BaseModel):
+    srs_state: Literal["new", "learning", "review", "mastered"]
+    due_at: datetime
+    interval_seconds: int | None = None
+    interval_days: float
+    ease_factor: float
+    review_count: int
+    lapse_count: int
+    last_reviewed_at: datetime | None = None
+    last_rating: ReviewRating | None = None
+    scheduled_label: str | None = None
+
+
+class FlashcardReviewResponse(FlashcardResponse):
+    srs: FlashcardSrsResponse
+
+
+class DeckStatsResponse(BaseModel):
+    deck_type: Literal["vocabulary", "phrases"]
+    selection_type: Literal["word", "verse"]
+    label: str
+    description: str
+    mastered: int
+    total: int
+    new: int
+    learning: int
+    review: int
+    due_today: int
+    reviewed_today: int
+    remaining_today: int
+
+
+class DailyFlashcardsResponse(BaseModel):
+    date: datetime
+    language: str | None = None
+    decks: list[DeckStatsResponse]
+
+
+class ReviewSessionResponse(BaseModel):
+    selection_type: Literal["word", "verse"]
+    deck_type: Literal["vocabulary", "phrases"]
+    label: str
+    due_today: int
+    reviewed_today: int
+    remaining_today: int
+    queue: list[FlashcardReviewResponse]
+
+
+class SubmitReviewRequest(BaseModel):
+    rating: ReviewRating
+
+
+class SubmitReviewResponse(BaseModel):
+    flashcard_id: uuid.UUID
+    rating: ReviewRating
+    srs_state: Literal["new", "learning", "review", "mastered"]
+    due_at: datetime
+    scheduled_label: str
+    deck_progress: DeckStatsResponse
+
+
+def _resolve_language(user: User, language: str | None) -> str:
+    if language is not None:
+        return validate_language_code(language)
+    if user.preferred_language is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="language is required when no preferred_language is set on the user profile",
+        )
+    return validate_language_code(user.preferred_language)
+
+
+def _draft_to_response(draft: FlashcardDraft) -> FlashcardDraftResponse:
+    return FlashcardDraftResponse(
+        front_word=draft.front_word,
+        reading=draft.reading,
+        meaning=draft.meaning,
+        example_lyric=draft.example_lyric,
+        example_translation=draft.example_translation,
+        notes=draft.notes,
+        source=FlashcardSourceResponse(**draft.source),
+        audio=FlashcardAudioResponse(**draft.audio),
+    )
+
+
+def _flashcard_to_response(card: Flashcard) -> FlashcardResponse:
+    return FlashcardResponse(
+        id=card.id,
+        spotify_track_id=card.spotify_track_id,
+        selection_type=card.selection_type,  # type: ignore[arg-type]
+        front_word=card.front_word,
+        reading=card.reading,
+        meaning=card.meaning,
+        example_lyric=card.example_lyric,
+        example_translation=card.example_translation,
+        notes=card.notes,
+        language=card.language,
+        is_suspended=card.is_suspended,
+        reps_completed=card.reps_completed,
+        reps_total=card.reps_total,
+        source=FlashcardSourceResponse(
+            spotify_track_id=card.spotify_track_id,
+            track_name=card.track_name or "",
+            artist_name=card.artist_name or "",
+            lyric_snippet_start_ms=card.lyric_snippet_start_ms,
+            lyric_snippet_label=card.lyric_snippet_label,
+        ),
+        audio=FlashcardAudioResponse(
+            word_url=card.audio_word_url,
+            example_url=card.audio_example_url,
+            snippet_url=card.audio_snippet_url,
+        ),
+        created_at=card.created_at,
+        updated_at=card.updated_at,
+    )
+
+
+def _srs_to_response(card: Flashcard) -> FlashcardSrsResponse:
+    return FlashcardSrsResponse(
+        srs_state=card.srs_state,  # type: ignore[arg-type]
+        due_at=card.due_at,
+        interval_seconds=card.interval_seconds,
+        interval_days=card.interval_days,
+        ease_factor=card.ease_factor,
+        review_count=card.review_count,
+        lapse_count=card.lapse_count,
+        last_reviewed_at=card.last_reviewed_at,
+        last_rating=card.last_rating,  # type: ignore[arg-type]
+        scheduled_label=format_scheduled_label(
+            due_at=card.due_at,
+            interval_seconds=card.interval_seconds,
+            interval_days=card.interval_days,
+        ),
+    )
+
+
+def _flashcard_to_review_response(card: Flashcard) -> FlashcardReviewResponse:
+    return FlashcardReviewResponse(
+        **_flashcard_to_response(card).model_dump(),
+        srs=_srs_to_response(card),
+    )
+
+
+def _deck_stats_to_response(stats) -> DeckStatsResponse:
+    return DeckStatsResponse(
+        deck_type=stats.deck_type,  # type: ignore[arg-type]
+        selection_type=stats.selection_type,  # type: ignore[arg-type]
+        label=stats.label,
+        description=stats.description,
+        mastered=stats.mastered,
+        total=stats.total,
+        new=stats.new,
+        learning=stats.learning,
+        review=stats.review,
+        due_today=stats.due_today,
+        reviewed_today=stats.reviewed_today,
+        remaining_today=max(0, stats.due_today - stats.reviewed_today),
+    )
+
+
+def _resolve_list_language(user: User, language: str | None) -> str | None:
+    raw = language or user.preferred_language
+    if raw is None:
+        return None
+    return validate_language_code(raw)
+
+
+@router.get("/daily", response_model=DailyFlashcardsResponse)
+async def get_daily_flashcards(
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    language: Annotated[
+        str | None,
+        Query(description="Filter decks by language (defaults to preferred language)"),
+    ] = None,
+) -> DailyFlashcardsResponse:
+    try:
+        normalized_language = _resolve_list_language(user, language)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    day_start, decks = await get_daily_overview(
+        session,
+        user.id,
+        language=normalized_language,
+    )
+    return DailyFlashcardsResponse(
+        date=day_start,
+        language=normalized_language,
+        decks=[_deck_stats_to_response(deck) for deck in decks],
+    )
+
+
+@router.get("/review/session", response_model=ReviewSessionResponse)
+async def get_review_session(
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    selection_type: Annotated[Literal["word", "verse"], Query()],
+    language: Annotated[str | None, Query()] = None,
+    limit: Annotated[int | None, Query(ge=1, le=100)] = None,
+) -> ReviewSessionResponse:
+    try:
+        normalized_language = _resolve_list_language(user, language)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    stats = await get_deck_stats(
+        session,
+        user.id,
+        selection_type=selection_type,
+        language=normalized_language,
+    )
+    queue = await get_review_queue(
+        session,
+        user.id,
+        selection_type=selection_type,
+        language=normalized_language,
+        limit=limit,
+    )
+
+    deck_type: Literal["vocabulary", "phrases"] = (
+        "vocabulary" if selection_type == "word" else "phrases"
+    )
+    return ReviewSessionResponse(
+        selection_type=selection_type,
+        deck_type=deck_type,
+        label=stats.label,
+        due_today=stats.due_today,
+        reviewed_today=stats.reviewed_today,
+        remaining_today=max(0, stats.due_today - stats.reviewed_today),
+        queue=[_flashcard_to_review_response(card) for card in queue],
+    )
+
+
+@router.post("/{flashcard_id}/review", response_model=SubmitReviewResponse)
+async def submit_flashcard_review(
+    flashcard_id: uuid.UUID,
+    body: SubmitReviewRequest,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> SubmitReviewResponse:
+    result = await session.execute(
+        select(Flashcard).where(
+            Flashcard.id == flashcard_id,
+            Flashcard.user_id == user.id,
+        )
+    )
+    card = result.scalar_one_or_none()
+    if card is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Flashcard not found")
+    if card.is_suspended:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Flashcard is suspended")
+
+    srs_state_before = card.srs_state
+    review_result = await record_review(
+        session,
+        user.id,
+        card,
+        rating=body.rating,
+        srs_state_before=srs_state_before,
+    )
+    await session.commit()
+    await session.refresh(card)
+
+    deck_stats = await get_deck_stats(
+        session,
+        user.id,
+        selection_type=card.selection_type,
+        language=card.language,
+    )
+
+    return SubmitReviewResponse(
+        flashcard_id=card.id,
+        rating=body.rating,
+        srs_state=review_result.srs_state,
+        due_at=review_result.due_at,
+        scheduled_label=review_result.scheduled_label,
+        deck_progress=_deck_stats_to_response(deck_stats),
+    )
+
+
+@router.get("", response_model=FlashcardsListResponse)
+async def list_flashcards(
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    language: Annotated[
+        str | None,
+        Query(description="Filter by language code (e.g. ja)"),
+    ] = None,
+    include_suspended: Annotated[
+        bool,
+        Query(description="Include suspended cards"),
+    ] = False,
+) -> FlashcardsListResponse:
+    stmt = select(Flashcard).where(Flashcard.user_id == user.id)
+
+    if language is not None:
+        try:
+            normalized_language = validate_language_code(language)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        stmt = stmt.where(Flashcard.language == normalized_language)
+
+    if not include_suspended:
+        stmt = stmt.where(Flashcard.is_suspended.is_(False))
+
+    stmt = stmt.order_by(Flashcard.created_at.desc())
+    result = await session.execute(stmt)
+    cards = result.scalars().all()
+
+    return FlashcardsListResponse(
+        total=len(cards),
+        flashcards=[_flashcard_to_response(card) for card in cards],
+    )
+
+
+@router.post("/generate", response_model=GenerateFlashcardResponse)
+async def generate_flashcard(
+    body: GenerateFlashcardRequest,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> GenerateFlashcardResponse:
+    try:
+        language = _resolve_language(user, body.language)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    try:
+        draft = await generate_flashcard_draft(
+            session,
+            user.id,
+            spotify_track_id=body.spotify_track_id.strip(),
+            selection_type=body.selection_type,
+            selected_text=body.selected_text,
+            context_line=body.context_line,
+            language=language,
+        )
+    except FlashcardConfigError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    except FlashcardRateLimitError as exc:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except OpenAIError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    return GenerateFlashcardResponse(draft=_draft_to_response(draft))
+
+
+@router.post("", response_model=SaveFlashcardResponse, status_code=status.HTTP_201_CREATED)
+async def save_flashcard(
+    body: SaveFlashcardRequest,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> SaveFlashcardResponse:
+    try:
+        language = validate_language_code(body.language)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    track = await load_track_context(session, user.id, body.spotify_track_id.strip())
+    if track is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Track or lyrics not found",
+        )
+
+    track_name = body.track_name or track.track_name
+    artist_name = body.artist_name or track.artist_name
+    now = datetime.now(UTC)
+
+    flashcard = Flashcard(
+        user_id=user.id,
+        spotify_track_id=body.spotify_track_id.strip(),
+        selection_type=body.selection_type,
+        front_word=body.front_word.strip(),
+        reading=body.reading.strip() if body.reading else None,
+        meaning=body.meaning.strip(),
+        example_lyric=body.example_lyric.strip(),
+        example_translation=body.example_translation.strip(),
+        notes=body.notes.strip() if body.notes else None,
+        language=language,
+        is_suspended=body.is_suspended,
+        reps_completed=0,
+        reps_total=2,
+        track_name=track_name,
+        artist_name=artist_name,
+        lyric_snippet_start_ms=body.lyric_snippet_start_ms,
+        lyric_snippet_label=body.lyric_snippet_label,
+        audio_word_url=body.audio_word_url,
+        audio_example_url=body.audio_example_url,
+        audio_snippet_url=body.audio_snippet_url,
+        srs_state="new",
+        due_at=now,
+        interval_days=0.0,
+        ease_factor=2.5,
+        review_count=0,
+        lapse_count=0,
+    )
+    session.add(flashcard)
+    await session.commit()
+    await session.refresh(flashcard)
+
+    return SaveFlashcardResponse(
+        id=flashcard.id,
+        reps_completed=flashcard.reps_completed,
+        reps_total=flashcard.reps_total,
+        created_at=flashcard.created_at,
+    )
+
+
+@router.delete("/{flashcard_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_flashcard(
+    flashcard_id: uuid.UUID,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> None:
+    result = await session.execute(
+        select(Flashcard).where(
+            Flashcard.id == flashcard_id,
+            Flashcard.user_id == user.id,
+        )
+    )
+    card = result.scalar_one_or_none()
+    if card is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Flashcard not found")
+
+    await session.delete(card)
+    await session.commit()
+    logger.info("Deleted flashcard %s for user %s", flashcard_id, user.id)

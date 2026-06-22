@@ -1,0 +1,221 @@
+import logging
+from datetime import datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.deps import get_current_user
+from app.config import get_settings
+from app.data.supported_languages import validate_language_code
+from app.db.models import User
+from app.db.session import get_session
+from app.services.spotify_api import SpotifyApiError
+from app.services.tracks import list_user_tracks_with_lyrics
+from app.services.track_images import fetch_track_image_bytes, resolve_track_image_redirect
+from app.services.track_meaning import TrackMeaningConfigError, get_or_generate_track_meaning
+from app.services.openai_client import OpenAIError
+
+router = APIRouter(prefix="/tracks", tags=["tracks"])
+logger = logging.getLogger(__name__)
+
+
+class TrackLyricsDetail(BaseModel):
+    body: str
+    language: str | None = None
+    musixmatch_track_id: int | None = None
+    synced_at: datetime | None = None
+
+
+class TrackResponse(BaseModel):
+    spotify_track_id: str
+    name: str
+    artists: list[str]
+    album_name: str | None = None
+    duration_ms: int | None = None
+    spotify_uri: str | None = None
+    lyrics: TrackLyricsDetail
+
+
+class TracksListResponse(BaseModel):
+    total: int
+    language: str | None = None
+    tracks: list[TrackResponse]
+
+
+class TrackMeaningResponse(BaseModel):
+    spotify_track_id: str
+    track_name: str
+    artist_name: str
+    language: str
+    meaning: str
+    cached: bool
+    model_name: str | None = None
+    created_at: datetime
+
+
+def _resolve_meaning_language(user: User, language: str | None) -> str:
+    raw = language or user.preferred_language
+    if raw is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="language is required when no preferred_language is set on the user profile",
+        )
+    try:
+        return validate_language_code(raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+
+def _image_cache_control() -> dict[str, str]:
+    max_age = get_settings().track_image_cache_ttl_seconds
+    return {"Cache-Control": f"public, max-age={max_age}"}
+
+
+@router.get("/{spotify_track_id}/image")
+async def get_track_image(
+    spotify_track_id: str,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    redirect: Annotated[
+        bool,
+        Query(description="If true, redirect to Spotify CDN URL instead of proxying bytes"),
+    ] = False,
+    size: Annotated[
+        int | None,
+        Query(ge=16, le=2048, description="Preferred image height in pixels"),
+    ] = None,
+):
+    try:
+        if redirect:
+            image_url, _ = await resolve_track_image_redirect(
+                session,
+                current_user.id,
+                spotify_track_id,
+                preferred_size=size,
+            )
+            return RedirectResponse(
+                url=image_url,
+                status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+                headers=_image_cache_control(),
+            )
+
+        data, media_type = await fetch_track_image_bytes(
+            session,
+            current_user.id,
+            spotify_track_id,
+            preferred_size=size,
+        )
+        return Response(
+            content=data,
+            media_type=media_type,
+            headers=_image_cache_control(),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except SpotifyApiError as exc:
+        if exc.status_code == 404:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Track not found") from exc
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Failed to fetch track image from Spotify",
+        ) from exc
+
+
+@router.get("/{spotify_track_id}/meaning", response_model=TrackMeaningResponse)
+async def get_track_meaning(
+    spotify_track_id: str,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    language: Annotated[
+        str | None,
+        Query(description="Learner language context (defaults to user's preferred language)"),
+    ] = None,
+) -> TrackMeaningResponse:
+    normalized_language = _resolve_meaning_language(current_user, language)
+
+    try:
+        row, cached = await get_or_generate_track_meaning(
+            session,
+            spotify_track_id=spotify_track_id.strip(),
+            language=normalized_language,
+        )
+    except TrackMeaningConfigError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except OpenAIError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    return TrackMeaningResponse(
+        spotify_track_id=row.spotify_track_id,
+        track_name=row.track_name,
+        artist_name=row.artist_name,
+        language=row.language,
+        meaning=row.meaning,
+        cached=cached,
+        model_name=row.model_name,
+        created_at=row.created_at,
+    )
+
+
+@router.get("", response_model=TracksListResponse)
+async def list_tracks(
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    language: Annotated[
+        str | None,
+        Query(description="Override lyrics language filter (defaults to user's preferred language)"),
+    ] = None,
+):
+    language_filter = language or current_user.preferred_language
+    normalized_language = None
+    if language_filter:
+        try:
+            normalized_language = validate_language_code(language_filter)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    if normalized_language is None:
+        logger.info("No language preference set for user %s — returning empty track list", current_user.id)
+        return TracksListResponse(total=0, language=None, tracks=[])
+
+    rows = await list_user_tracks_with_lyrics(
+        session,
+        current_user.id,
+        language=normalized_language,
+    )
+    logger.info(
+        "Listed %d tracks with lyrics for user %s (language=%s)",
+        len(rows),
+        current_user.id,
+        normalized_language,
+    )
+
+    tracks = [
+        TrackResponse(
+            spotify_track_id=row.spotify_track_id,
+            name=row.name,
+            artists=row.artists,
+            album_name=row.album_name,
+            duration_ms=row.duration_ms,
+            spotify_uri=row.spotify_uri,
+            lyrics=TrackLyricsDetail(
+                body=row.lyrics_body,
+                language=row.lyrics_language,
+                musixmatch_track_id=row.musixmatch_track_id,
+                synced_at=row.lyrics_synced_at,
+            ),
+        )
+        for row in rows
+    ]
+
+    return TracksListResponse(
+        total=len(tracks),
+        language=normalized_language,
+        tracks=tracks,
+    )

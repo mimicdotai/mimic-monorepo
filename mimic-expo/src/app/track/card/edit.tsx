@@ -1,0 +1,480 @@
+import { FontAwesome5 } from "@expo/vector-icons";
+import { router } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { TrackImage } from "../../../components/track/TrackImage";
+import { ApiError } from "../../../lib/api/client";
+import { createFlashcard, deleteFlashcard } from "../../../lib/api/flashcards";
+import { playAudioUrl, stopActiveAudio } from "../../../lib/flashcards/audio";
+import {
+  clearFlashcardDraft,
+  draftToCreateRequest,
+  getFlashcardDraft,
+  type FlashcardDraft,
+} from "../../../lib/flashcards/draft";
+import { getFlashcardErrorMessage } from "../../../lib/flashcards/errors";
+
+function FieldLabel({ children }: { children: string }) {
+  return (
+    <Text className="mb-2 text-[11px] font-bold tracking-wide text-[#888888]">
+      {children}
+    </Text>
+  );
+}
+
+function BorderedInput({
+  value,
+  onChangeText,
+  placeholder,
+  multiline = false,
+}: {
+  value: string;
+  onChangeText: (text: string) => void;
+  placeholder?: string;
+  multiline?: boolean;
+}) {
+  return (
+    <TextInput
+      className="border border-[#333333] px-3 py-3 text-[16px] text-white"
+      placeholder={placeholder}
+      placeholderTextColor="#666666"
+      value={value}
+      onChangeText={onChangeText}
+      multiline={multiline}
+      textAlignVertical={multiline ? "top" : "center"}
+      style={multiline ? { minHeight: 88 } : undefined}
+    />
+  );
+}
+
+export default function EditCardScreen() {
+  const insets = useSafeAreaInsets();
+  const [draft, setDraft] = useState<FlashcardDraft | null>(null);
+  const [isSuspended, setIsSuspended] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [isPlayingSnippet, setIsPlayingSnippet] = useState(false);
+
+  useEffect(() => {
+    const pending = getFlashcardDraft();
+    if (!pending) {
+      router.back();
+      return;
+    }
+
+    setDraft(pending);
+
+    return () => {
+      stopActiveAudio();
+    };
+  }, []);
+
+  const updateDraft = useCallback(
+    (patch: Partial<FlashcardDraft>) => {
+      setDraft((current) => (current ? { ...current, ...patch } : current));
+    },
+    [],
+  );
+
+  const handleCancel = useCallback(() => {
+    clearFlashcardDraft();
+    router.back();
+  }, []);
+
+  const handleSave = useCallback(async () => {
+    if (!draft || isSaving) {
+      return;
+    }
+
+    setIsSaving(true);
+
+    try {
+      const saved = await createFlashcard(draftToCreateRequest(draft, isSuspended));
+      clearFlashcardDraft();
+      Alert.alert(
+        "Card saved",
+        `"${draft.frontWord}" was added to your deck (${saved.reps_completed}/${saved.reps_total} reps).`,
+      );
+      router.back();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        router.replace("/");
+        return;
+      }
+
+      Alert.alert("Save failed", getFlashcardErrorMessage(error, "save"));
+    } finally {
+      setIsSaving(false);
+    }
+  }, [draft, isSaving, isSuspended]);
+
+  const handleDelete = useCallback(() => {
+    if (!draft || isDeleting) {
+      return;
+    }
+
+    const isSavedCard = Boolean(draft.id);
+
+    Alert.alert(
+      isSavedCard ? "Delete card" : "Discard card",
+      isSavedCard
+        ? "This will permanently delete the flashcard and its review history."
+        : "Discard this unsaved flashcard?",
+      [
+        { text: "Keep editing", style: "cancel" },
+        {
+          text: isSavedCard ? "Delete" : "Discard",
+          style: "destructive",
+          onPress: async () => {
+            if (isSavedCard && draft.id) {
+              setIsDeleting(true);
+              try {
+                await deleteFlashcard(draft.id);
+                clearFlashcardDraft();
+                router.back();
+              } catch (error) {
+                if (error instanceof ApiError && error.status === 401) {
+                  router.replace("/");
+                  return;
+                }
+
+                Alert.alert("Delete failed", getFlashcardErrorMessage(error, "delete"));
+              } finally {
+                setIsDeleting(false);
+              }
+              return;
+            }
+
+            clearFlashcardDraft();
+            router.back();
+          },
+        },
+      ],
+    );
+  }, [draft, isDeleting]);
+
+  const handlePlaySnippet = useCallback(async () => {
+    if (!draft) {
+      return;
+    }
+
+    const audioUrl = draft.audioSnippetUrl ?? draft.audioExampleUrl;
+    if (!audioUrl) {
+      Alert.alert("No audio", "Audio for this snippet is not available yet.");
+      return;
+    }
+
+    try {
+      setIsPlayingSnippet(true);
+      await playAudioUrl(audioUrl);
+    } catch {
+      Alert.alert("Playback failed", "Could not play the audio snippet.");
+    } finally {
+      setIsPlayingSnippet(false);
+    }
+  }, [draft]);
+
+  const handlePlayExample = useCallback(async () => {
+    if (!draft?.audioExampleUrl) {
+      return;
+    }
+
+    try {
+      await playAudioUrl(draft.audioExampleUrl);
+    } catch {
+      Alert.alert("Playback failed", "Could not play example audio.");
+    }
+  }, [draft]);
+
+  const handlePlayWord = useCallback(async () => {
+    if (!draft?.audioWordUrl) {
+      return;
+    }
+
+    try {
+      await playAudioUrl(draft.audioWordUrl);
+    } catch {
+      Alert.alert("Playback failed", "Could not play word audio.");
+    }
+  }, [draft]);
+
+  const handleOpenLyrics = useCallback(() => {
+    if (!draft) {
+      return;
+    }
+
+    router.push({
+      pathname: "/track/lyrics/[spotifyTrackId]",
+      params: {
+        spotifyTrackId: draft.spotifyTrackId,
+        trackName: draft.trackName,
+        artistName: draft.artistName,
+      },
+    });
+  }, [draft]);
+
+  if (!draft) {
+    return <View className="flex-1 bg-black" />;
+  }
+
+  const readingPreview = draft.reading ? `(${draft.reading})` : "";
+  const sourceLabel = `${draft.trackName} — ${draft.artistName}`;
+  const snippetTimeLabel = draft.lyricSnippetLabel ?? "—";
+
+  return (
+    <KeyboardAvoidingView
+      className="flex-1 bg-black"
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      style={{ paddingTop: insets.top }}
+    >
+      <View className="flex-row items-center justify-between px-4 py-4">
+        <Pressable
+          className="h-10 w-10 items-center justify-center active:opacity-70"
+          onPress={handleCancel}
+        >
+          <FontAwesome5 name="arrow-left" size={18} color="#ffffff" />
+        </Pressable>
+
+        <Text className="text-[18px] font-bold text-white">Edit card</Text>
+
+        <View className="h-10 w-10 items-center justify-center rounded-full border border-dashed border-[#1DB954]">
+          <Text className="text-[12px] font-bold text-[#1DB954]">
+            {draft.repsCompleted}/{draft.repsTotal}
+          </Text>
+        </View>
+      </View>
+
+      <ScrollView
+        className="flex-1 px-4"
+        contentContainerClassName="pb-6"
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View className="mb-6 flex-row gap-3">
+          <View className="flex-1 border border-[#333333] px-4 py-5">
+            <Text className="mb-4 text-[11px] font-bold text-[#888888]">FRONT</Text>
+            <Text className="text-center text-[28px] font-bold text-white">
+              {draft.frontWord || "—"}
+            </Text>
+            {readingPreview ? (
+              <Text className="mt-2 text-center text-[16px] text-[#888888]">
+                {readingPreview}
+              </Text>
+            ) : null}
+          </View>
+
+          <View className="flex-1 items-center justify-center border border-[#333333] px-4 py-5">
+            <Text className="mb-4 self-start text-[11px] font-bold text-[#888888]">
+              BACK
+            </Text>
+            <Text className="text-center text-[22px] font-bold text-white">
+              {draft.meaning || "—"}
+            </Text>
+          </View>
+        </View>
+
+        <FieldLabel>FRONT - WORD</FieldLabel>
+        <BorderedInput
+          value={draft.frontWord}
+          onChangeText={(frontWord) => updateDraft({ frontWord })}
+        />
+
+        <View className="mt-4 flex-row gap-3">
+          <View className="flex-1">
+            <FieldLabel>READING</FieldLabel>
+            <View className="flex-row items-center border border-[#333333]">
+              <TextInput
+                className="flex-1 px-3 py-3 text-[16px] text-white"
+                placeholder="いけん"
+                placeholderTextColor="#666666"
+                value={draft.reading}
+                onChangeText={(reading) => updateDraft({ reading })}
+              />
+              {draft.audioWordUrl ? (
+                <Pressable
+                  className="h-11 w-11 items-center justify-center active:opacity-70"
+                  onPress={handlePlayWord}
+                >
+                  <FontAwesome5 name="volume-up" size={16} color="#1DB954" />
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+          <View className="flex-1">
+            <FieldLabel>BACK - MEANING</FieldLabel>
+            <BorderedInput
+              value={draft.meaning}
+              onChangeText={(meaning) => updateDraft({ meaning })}
+              placeholder="Opinion"
+            />
+          </View>
+        </View>
+
+        <View className="mt-4">
+          <View className="mb-2 flex-row items-center justify-between">
+            <FieldLabel>EXAMPLE - FROM LYRICS</FieldLabel>
+            {draft.audioExampleUrl ? (
+              <Pressable
+                className="flex-row items-center active:opacity-70"
+                onPress={handlePlayExample}
+              >
+                <FontAwesome5 name="volume-up" size={14} color="#1DB954" />
+                <Text className="ml-2 text-[12px] font-bold text-[#1DB954]">
+                  Play
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+          <BorderedInput
+            value={draft.exampleLyric}
+            onChangeText={(exampleLyric) => updateDraft({ exampleLyric })}
+            multiline
+          />
+          <View className="mt-3">
+            <BorderedInput
+              value={draft.exampleTranslation}
+              onChangeText={(exampleTranslation) =>
+                updateDraft({ exampleTranslation })
+              }
+              placeholder="Please state your opinion"
+            />
+          </View>
+        </View>
+
+        {draft.notes ? (
+          <View className="mt-4">
+            <FieldLabel>NOTES</FieldLabel>
+            <BorderedInput
+              value={draft.notes}
+              onChangeText={(notes) => updateDraft({ notes })}
+              multiline
+            />
+          </View>
+        ) : null}
+
+        <Text className="mb-3 mt-8 text-[11px] font-bold tracking-wide text-[#888888]">
+          SOURCE
+        </Text>
+        <View className="border border-[#333333] px-4 py-4">
+          <View className="flex-row items-center justify-between">
+            <View className="mr-3 flex-1 flex-row items-center">
+              <TrackImage
+                spotifyTrackId={draft.spotifyTrackId}
+                className="h-10 w-10"
+                imageSize={64}
+                fallbackIconSize={14}
+              />
+              <Text className="ml-3 flex-1 text-[15px] text-white" numberOfLines={2}>
+                {sourceLabel}
+              </Text>
+            </View>
+            <Pressable onPress={handleOpenLyrics} className="active:opacity-70">
+              <Text className="text-[14px] font-bold text-[#1DB954]">
+                Open lyrics
+              </Text>
+            </Pressable>
+          </View>
+
+          <Pressable
+            className="mt-4 flex-row items-center justify-between border border-[#333333] px-3 py-3 active:opacity-80 disabled:opacity-50"
+            disabled={isPlayingSnippet || !(draft.audioSnippetUrl ?? draft.audioExampleUrl)}
+            onPress={handlePlaySnippet}
+          >
+            <View className="flex-row items-center">
+              <View className="mr-3 h-9 w-9 items-center justify-center border border-[#333333]">
+                {isPlayingSnippet ? (
+                  <ActivityIndicator color="#ffffff" size="small" />
+                ) : (
+                  <FontAwesome5 name="play" size={12} color="#ffffff" />
+                )}
+              </View>
+              <Text className="text-[15px] text-white">Lyric snippet</Text>
+            </View>
+            <Text className="text-[15px] text-[#888888]">{snippetTimeLabel}</Text>
+          </Pressable>
+        </View>
+
+        <Text className="mb-3 mt-8 text-[11px] font-bold tracking-wide text-[#888888]">
+          STUDY
+        </Text>
+        <View className="border border-[#333333]">
+          <View className="flex-row items-center justify-between px-4 py-4">
+            <View className="flex-1 pr-4">
+              <Text className="text-[16px] font-bold text-white">Suspend card</Text>
+              <Text className="mt-1 text-[14px] text-[#888888]">
+                Skip in reviews without deleting
+              </Text>
+            </View>
+            <Switch
+              value={isSuspended}
+              onValueChange={setIsSuspended}
+              trackColor={{ false: "#333333", true: "#1DB954" }}
+              thumbColor="#ffffff"
+            />
+          </View>
+
+          <View className="flex-row items-center justify-between border-t border-[#333333] px-4 py-4">
+            <View className="flex-row items-center">
+              <FontAwesome5 name="undo" size={14} color="#ffffff" />
+              <Text className="ml-3 text-[16px] font-bold text-white">
+                Reset progress
+              </Text>
+            </View>
+            <Text className="text-[14px] text-[#888888]">
+              {draft.repsCompleted}/{draft.repsTotal} reps
+            </Text>
+          </View>
+
+          <Pressable
+            className="items-center border-t border-[#333333] py-4 active:opacity-80 disabled:opacity-50"
+            disabled={isDeleting || isSaving}
+            onPress={handleDelete}
+          >
+            {isDeleting ? (
+              <ActivityIndicator color="#ff4444" />
+            ) : (
+              <Text className="text-[16px] font-bold text-[#ff4444]">Delete card</Text>
+            )}
+          </Pressable>
+        </View>
+      </ScrollView>
+
+      <View
+        className="flex-row items-center justify-between border-t border-[#222222] px-4 pt-4"
+        style={{ paddingBottom: Math.max(insets.bottom, 16) }}
+      >
+        <Pressable className="px-2 py-3 active:opacity-70" onPress={handleCancel}>
+          <Text className="text-[16px] font-bold text-white">Cancel</Text>
+        </Pressable>
+
+        <Pressable
+          className="flex-1 ml-4 items-center bg-white py-4 active:opacity-90 disabled:opacity-60"
+          disabled={isSaving}
+          onPress={handleSave}
+        >
+          {isSaving ? (
+            <ActivityIndicator color="#000000" />
+          ) : (
+            <Text className="text-[16px] font-bold text-black">Save card</Text>
+          )}
+        </Pressable>
+      </View>
+
+      <StatusBar style="light" />
+    </KeyboardAvoidingView>
+  );
+}

@@ -1,0 +1,238 @@
+import logging
+import uuid
+from typing import Annotated
+
+import httpx
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.deps import get_current_user
+from app.data.supported_languages import SUPPORTED_LANGUAGES, validate_language_code
+from app.auth.exchange_codes import consume_exchange_code, create_exchange_code
+from app.auth.redirects import build_app_redirect, validate_redirect_uri
+from app.auth.spotify import (
+    build_authorization_url,
+    create_user_access_token,
+    exchange_code_for_tokens,
+    fetch_spotify_profile,
+    parse_oauth_state,
+)
+from app.db.models import User
+from app.db.session import get_session
+from app.services.playlists import sync_user_playlists_task
+from app.services.users import upsert_user_from_spotify
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+logger = logging.getLogger(__name__)
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+
+class ExchangeRequest(BaseModel):
+    code: str
+
+
+class UserResponse(BaseModel):
+    id: uuid.UUID
+    spotify_id: str
+    display_name: str | None = None
+    email: str | None = None
+    spotify_uri: str | None = None
+    country: str | None = None
+    product: str | None = None
+    preferred_language: str | None = None
+
+
+class LanguagePreferenceResponse(BaseModel):
+    language: str | None = None
+    language_name: str | None = None
+
+
+class UpdateLanguagePreferenceRequest(BaseModel):
+    language: str
+
+
+def _redirect_or_raise(
+    redirect_uri: str | None,
+    *,
+    error: str,
+    error_description: str | None = None,
+) -> RedirectResponse:
+    if redirect_uri is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=error_description or error,
+        )
+    return RedirectResponse(
+        url=build_app_redirect(
+            redirect_uri,
+            error=error,
+            error_description=error_description,
+        ),
+        status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+    )
+
+
+@router.get("/spotify/login")
+def spotify_login(
+    consent: Annotated[bool, Query()] = False,
+    redirect_uri: Annotated[str | None, Query()] = None,
+    client: Annotated[str | None, Query()] = None,
+):
+    if redirect_uri is not None:
+        try:
+            validate_redirect_uri(redirect_uri)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    logger.info(
+        "Spotify login redirect (consent=%s, client=%s, redirect_uri=%s)",
+        consent,
+        client,
+        redirect_uri,
+    )
+    authorization_url = build_authorization_url(
+        force_consent=consent,
+        redirect_uri=redirect_uri,
+        client=client,
+    )
+    return RedirectResponse(url=authorization_url, status_code=status.HTTP_307_TEMPORARY_REDIRECT)
+
+
+@router.get("/spotify/callback")
+async def spotify_callback(
+    background_tasks: BackgroundTasks,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    state: Annotated[str | None, Query()] = None,
+    code: Annotated[str | None, Query()] = None,
+    error: Annotated[str | None, Query()] = None,
+    error_description: Annotated[str | None, Query()] = None,
+):
+    oauth_context: dict[str, str | None] = {"redirect_uri": None, "client": None}
+
+    try:
+        if not state:
+            raise ValueError("Missing OAuth state")
+
+        oauth_context = parse_oauth_state(state)
+        redirect_uri = oauth_context.get("redirect_uri")
+
+        if error:
+            logger.warning("Spotify OAuth denied: %s (%s)", error, error_description)
+            return _redirect_or_raise(
+                redirect_uri,
+                error=error,
+                error_description=error_description,
+            )
+
+        if not code:
+            raise ValueError("Missing Spotify authorization code")
+
+        token_data = await exchange_code_for_tokens(code)
+        profile = await fetch_spotify_profile(token_data["access_token"])
+        user = await upsert_user_from_spotify(session, profile=profile, token_data=token_data)
+        logger.info("Spotify OAuth complete for user %s (%s)", user.id, user.spotify_id)
+
+        background_tasks.add_task(sync_user_playlists_task, user.id)
+        logger.info("Queued background playlist sync for user %s", user.id)
+
+        if redirect_uri:
+            exchange_code = create_exchange_code(user.id)
+            logger.info("Redirecting mobile client to %s", redirect_uri)
+            return RedirectResponse(
+                url=build_app_redirect(redirect_uri, code=exchange_code),
+                status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+            )
+
+        access_token = create_user_access_token(user)
+        return TokenResponse(access_token=access_token)
+    except ValueError as exc:
+        return _redirect_or_raise(
+            oauth_context.get("redirect_uri"),
+            error="invalid_request",
+            error_description=str(exc),
+        )
+    except httpx.HTTPStatusError as exc:
+        return _redirect_or_raise(
+            oauth_context.get("redirect_uri"),
+            error="server_error",
+            error_description=f"Spotify request failed: {exc.response.text}",
+        )
+
+
+@router.post("/exchange", response_model=TokenResponse)
+async def exchange_auth_code(
+    body: ExchangeRequest,
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    try:
+        user_id = consume_exchange_code(body.code)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    result = await session.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    logger.info("Exchange code redeemed for user %s", user.id)
+    return TokenResponse(access_token=create_user_access_token(user))
+
+
+def _language_name(code: str | None) -> str | None:
+    if code is None:
+        return None
+    for lang in SUPPORTED_LANGUAGES:
+        if lang.code == code:
+            return lang.name
+    return None
+
+
+@router.get("/me", response_model=UserResponse)
+async def read_current_user(current_user: Annotated[User, Depends(get_current_user)]):
+    return UserResponse(
+        id=current_user.id,
+        spotify_id=current_user.spotify_id,
+        display_name=current_user.display_name,
+        email=current_user.email,
+        spotify_uri=current_user.spotify_uri,
+        country=current_user.country,
+        product=current_user.product,
+        preferred_language=current_user.preferred_language,
+    )
+
+
+@router.get("/me/language", response_model=LanguagePreferenceResponse)
+async def get_language_preference(current_user: Annotated[User, Depends(get_current_user)]):
+    return LanguagePreferenceResponse(
+        language=current_user.preferred_language,
+        language_name=_language_name(current_user.preferred_language),
+    )
+
+
+@router.put("/me/language", response_model=LanguagePreferenceResponse)
+async def update_language_preference(
+    body: UpdateLanguagePreferenceRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    try:
+        language = validate_language_code(body.language)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    current_user.preferred_language = language
+    await session.commit()
+    await session.refresh(current_user)
+
+    logger.info("Updated language preference for user %s to %s", current_user.id, language)
+    return LanguagePreferenceResponse(
+        language=current_user.preferred_language,
+        language_name=_language_name(current_user.preferred_language),
+    )

@@ -1,0 +1,49 @@
+import logging
+import time
+
+from fastapi import FastAPI
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+from starlette.responses import Response
+
+from app.config import get_settings
+from app.logging_config import setup_logging
+from app.routers import auth, flashcards, lyrics, playlists, public, tracks
+
+setup_logging()
+logger = logging.getLogger(__name__)
+logger.info(
+    "Spotify OAuth callback URL: %s",
+    get_settings().spotify_redirect_uri,
+)
+
+
+class RequestLoggingMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next) -> Response:
+        start = time.perf_counter()
+        response = await call_next(request)
+        duration_ms = (time.perf_counter() - start) * 1000
+        logger.info(
+            "%s %s -> %s (%.0fms)",
+            request.method,
+            request.url.path,
+            response.status_code,
+            duration_ms,
+        )
+        return response
+
+
+app = FastAPI(title="Mimic API")
+app.add_middleware(RequestLoggingMiddleware)
+
+app.include_router(auth.router)
+app.include_router(playlists.router)
+app.include_router(tracks.router)
+app.include_router(lyrics.router)
+app.include_router(flashcards.router)
+app.include_router(public.router)
+
+
+@app.get("/")
+def read_root():
+    return {"status": "ok"}

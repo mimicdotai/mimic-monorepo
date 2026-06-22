@@ -1,0 +1,377 @@
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Literal
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import Flashcard, FlashcardReview
+
+SRSState = Literal["new", "learning", "review", "mastered"]
+ReviewRating = Literal["again", "hard", "good", "easy"]
+SelectionType = Literal["word", "verse"]
+
+SELECTION_TO_DECK: dict[str, tuple[str, str, str]] = {
+    "word": ("vocabulary", "Vocabulary", "Single words from your songs"),
+    "verse": ("phrases", "Phrases", "Full lyric lines, in context"),
+}
+
+MASTERED_INTERVAL_DAYS = 21.0
+LEARNING_AGAIN_SECONDS = 60
+LEARNING_HARD_SECONDS = 6 * 60
+LEARNING_GOOD_SECONDS = 10 * 60
+EASY_INTERVAL_DAYS = 3.0
+
+
+@dataclass
+class DeckStats:
+    deck_type: str
+    selection_type: str
+    label: str
+    description: str
+    mastered: int
+    total: int
+    new: int
+    learning: int
+    review: int
+    due_today: int
+    reviewed_today: int
+
+
+@dataclass
+class ReviewResult:
+    flashcard: Flashcard
+    rating: ReviewRating
+    srs_state: SRSState
+    due_at: datetime
+    scheduled_label: str
+    reviewed_today: int
+    due_today: int
+
+
+def utc_day_bounds(now: datetime | None = None) -> tuple[datetime, datetime]:
+    now = now or datetime.now(UTC)
+    start = datetime(now.year, now.month, now.day, tzinfo=UTC)
+    end = start + timedelta(days=1)
+    return start, end
+
+
+def format_scheduled_label(*, due_at: datetime, interval_seconds: int | None, interval_days: float) -> str:
+    now = datetime.now(UTC)
+    delta = due_at - now
+    if interval_seconds is not None or delta.total_seconds() < 86400:
+        minutes = max(1, int(delta.total_seconds() // 60))
+        if minutes < 60:
+            return f"<{minutes}min" if minutes > 1 else "<1min"
+        hours = max(1, int(minutes // 60))
+        return f"<{hours}h"
+    days = max(1, int(round(interval_days)))
+    if days == 1:
+        return "1d"
+    return f"{days}d"
+
+
+def _base_filters(user_id: uuid.UUID, selection_type: str, language: str | None):
+    filters = [
+        Flashcard.user_id == user_id,
+        Flashcard.selection_type == selection_type,
+        Flashcard.is_suspended.is_(False),
+    ]
+    if language is not None:
+        filters.append(Flashcard.language == language)
+    return filters
+
+
+def _is_due(card: Flashcard, *, end_of_day: datetime) -> bool:
+    if card.srs_state == "mastered" and card.due_at > end_of_day:
+        return False
+    return card.due_at <= end_of_day
+
+
+async def _count_reviews_today(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    selection_type: str,
+    language: str | None,
+    day_start: datetime,
+    day_end: datetime,
+) -> int:
+    stmt = (
+        select(func.count())
+        .select_from(FlashcardReview)
+        .join(Flashcard, Flashcard.id == FlashcardReview.flashcard_id)
+        .where(
+            FlashcardReview.user_id == user_id,
+            FlashcardReview.reviewed_at >= day_start,
+            FlashcardReview.reviewed_at < day_end,
+            Flashcard.selection_type == selection_type,
+        )
+    )
+    if language is not None:
+        stmt = stmt.where(Flashcard.language == language)
+    result = await session.execute(stmt)
+    return int(result.scalar_one())
+
+
+async def get_deck_stats(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    selection_type: str,
+    language: str | None,
+    now: datetime | None = None,
+) -> DeckStats:
+    now = now or datetime.now(UTC)
+    day_start, day_end = utc_day_bounds(now)
+    deck_type, label, description = SELECTION_TO_DECK[selection_type]
+    base = _base_filters(user_id, selection_type, language)
+
+    cards_result = await session.execute(select(Flashcard).where(*base))
+    cards = cards_result.scalars().all()
+
+    total = len(cards)
+    mastered = sum(1 for card in cards if card.srs_state == "mastered")
+    new = sum(1 for card in cards if card.srs_state == "new")
+    learning = sum(1 for card in cards if card.srs_state == "learning")
+    review = sum(1 for card in cards if card.srs_state == "review")
+    due_today = sum(1 for card in cards if _is_due(card, end_of_day=day_end))
+    reviewed_today = await _count_reviews_today(
+        session,
+        user_id,
+        selection_type,
+        language,
+        day_start,
+        day_end,
+    )
+
+    return DeckStats(
+        deck_type=deck_type,
+        selection_type=selection_type,
+        label=label,
+        description=description,
+        mastered=mastered,
+        total=total,
+        new=new,
+        learning=learning,
+        review=review,
+        due_today=due_today,
+        reviewed_today=reviewed_today,
+    )
+
+
+async def get_daily_overview(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    language: str | None,
+    now: datetime | None = None,
+) -> tuple[datetime, list[DeckStats]]:
+    now = now or datetime.now(UTC)
+    day_start, _ = utc_day_bounds(now)
+    decks = [
+        await get_deck_stats(session, user_id, selection_type="word", language=language, now=now),
+        await get_deck_stats(session, user_id, selection_type="verse", language=language, now=now),
+    ]
+    return day_start, decks
+
+
+async def get_review_queue(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    selection_type: str,
+    language: str | None,
+    limit: int | None = None,
+    now: datetime | None = None,
+) -> list[Flashcard]:
+    now = now or datetime.now(UTC)
+    base = _base_filters(user_id, selection_type, language)
+
+    stmt = (
+        select(Flashcard)
+        .where(
+            *base,
+            or_(
+                Flashcard.srs_state == "new",
+                Flashcard.due_at <= now,
+            ),
+        )
+        .order_by(Flashcard.due_at.asc(), Flashcard.created_at.asc())
+    )
+    if limit is not None:
+        stmt = stmt.limit(limit)
+
+    result = await session.execute(stmt)
+    cards = list(result.scalars().all())
+
+    state_rank = {"learning": 0, "review": 1, "new": 2}
+    cards.sort(key=lambda card: (state_rank.get(card.srs_state, 3), card.due_at, card.created_at))
+    if limit is not None:
+        cards = cards[:limit]
+    return cards
+
+
+def _schedule_learning(*, rating: ReviewRating, now: datetime) -> tuple[SRSState, datetime, int | None, float]:
+    if rating == "again":
+        return "learning", now + timedelta(seconds=LEARNING_AGAIN_SECONDS), LEARNING_AGAIN_SECONDS, 0.0
+    if rating == "hard":
+        return "learning", now + timedelta(seconds=LEARNING_HARD_SECONDS), LEARNING_HARD_SECONDS, 0.0
+    if rating == "good":
+        return "learning", now + timedelta(seconds=LEARNING_GOOD_SECONDS), LEARNING_GOOD_SECONDS, 0.0
+    return "review", now + timedelta(days=EASY_INTERVAL_DAYS), None, EASY_INTERVAL_DAYS
+
+
+def _graduate_to_review(*, rating: ReviewRating, ease_factor: float, now: datetime) -> tuple[SRSState, datetime, int | None, float, float]:
+    if rating == "easy":
+        interval_days = EASY_INTERVAL_DAYS
+        ease_factor = min(ease_factor + 0.15, 3.0)
+    else:
+        interval_days = 1.0
+    srs_state: SRSState = "mastered" if interval_days >= MASTERED_INTERVAL_DAYS else "review"
+    return srs_state, now + timedelta(days=interval_days), None, interval_days, ease_factor
+
+
+def _schedule_review(
+    *,
+    rating: ReviewRating,
+    ease_factor: float,
+    interval_days: float,
+    now: datetime,
+) -> tuple[SRSState, datetime, int | None, float, float]:
+    if rating == "again":
+        return "learning", now + timedelta(seconds=LEARNING_AGAIN_SECONDS), LEARNING_AGAIN_SECONDS, 0.0, max(1.3, ease_factor - 0.2)
+
+    if rating == "hard":
+        next_interval = max(1.0, interval_days * 1.2)
+        ease_factor = max(1.3, ease_factor - 0.15)
+    elif rating == "good":
+        next_interval = max(1.0, interval_days * ease_factor)
+    else:
+        next_interval = max(1.0, interval_days * ease_factor * 1.3)
+        ease_factor = min(ease_factor + 0.15, 3.0)
+
+    srs_state: SRSState = "mastered" if next_interval >= MASTERED_INTERVAL_DAYS else "review"
+    return srs_state, now + timedelta(days=next_interval), None, next_interval, ease_factor
+
+
+def apply_review(card: Flashcard, *, rating: ReviewRating, now: datetime | None = None) -> ReviewResult:
+    now = now or datetime.now(UTC)
+    state_before = card.srs_state
+    ease_factor = card.ease_factor
+    srs_state: SRSState
+    due_at: datetime
+    interval_seconds: int | None
+    interval_days: float
+
+    if card.srs_state == "new":
+        if rating == "easy":
+            srs_state, due_at, interval_seconds, interval_days, ease_factor = _graduate_to_review(
+                rating=rating,
+                ease_factor=ease_factor,
+                now=now,
+            )
+        else:
+            srs_state, due_at, interval_seconds, interval_days = _schedule_learning(rating=rating, now=now)
+    elif card.srs_state == "learning":
+        if rating == "easy":
+            srs_state, due_at, interval_seconds, interval_days, ease_factor = _graduate_to_review(
+                rating=rating,
+                ease_factor=ease_factor,
+                now=now,
+            )
+        else:
+            srs_state, due_at, interval_seconds, interval_days = _schedule_learning(rating=rating, now=now)
+    elif card.srs_state in {"review", "mastered"}:
+        if rating == "again":
+            card.lapse_count += 1
+            srs_state = "learning"
+            due_at = now + timedelta(seconds=LEARNING_AGAIN_SECONDS)
+            interval_seconds = LEARNING_AGAIN_SECONDS
+            interval_days = 0.0
+            ease_factor = max(1.3, ease_factor - 0.2)
+        else:
+            srs_state, due_at, interval_seconds, interval_days, ease_factor = _schedule_review(
+                rating=rating,
+                ease_factor=ease_factor,
+                interval_days=max(card.interval_days, 1.0),
+                now=now,
+            )
+    else:
+        srs_state, due_at, interval_seconds, interval_days = _schedule_learning(rating=rating, now=now)
+
+    card.srs_state = srs_state
+    card.due_at = due_at
+    card.interval_seconds = interval_seconds
+    card.interval_days = interval_days
+    card.ease_factor = ease_factor
+    card.review_count += 1
+    card.last_reviewed_at = now
+    card.last_rating = rating
+
+    if state_before == "new" and srs_state in {"review", "mastered"}:
+        card.reps_completed = min(card.reps_total, card.reps_completed + 1)
+    elif srs_state == "mastered":
+        card.reps_completed = card.reps_total
+
+    scheduled_label = format_scheduled_label(
+        due_at=due_at,
+        interval_seconds=interval_seconds,
+        interval_days=interval_days,
+    )
+
+    return ReviewResult(
+        flashcard=card,
+        rating=rating,
+        srs_state=srs_state,  # type: ignore[arg-type]
+        due_at=due_at,
+        scheduled_label=scheduled_label,
+        reviewed_today=0,
+        due_today=0,
+    )
+
+
+async def record_review(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    card: Flashcard,
+    *,
+    rating: ReviewRating,
+    srs_state_before: str,
+    now: datetime | None = None,
+) -> ReviewResult:
+    now = now or datetime.now(UTC)
+    result = apply_review(card, rating=rating, now=now)
+
+    review_log = FlashcardReview(
+        flashcard_id=card.id,
+        user_id=user_id,
+        rating=rating,
+        srs_state_before=srs_state_before,
+        srs_state_after=result.srs_state,
+        due_at_after=result.due_at,
+        reviewed_at=now,
+    )
+    session.add(review_log)
+    await session.flush()
+
+    day_start, day_end = utc_day_bounds(now)
+    result.reviewed_today = await _count_reviews_today(
+        session,
+        user_id,
+        card.selection_type,
+        card.language,
+        day_start,
+        day_end,
+    )
+    stats = await get_deck_stats(
+        session,
+        user_id,
+        selection_type=card.selection_type,
+        language=card.language,
+        now=now,
+    )
+    result.due_today = stats.due_today
+    return result

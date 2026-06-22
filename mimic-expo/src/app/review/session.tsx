@@ -1,0 +1,457 @@
+import { FontAwesome5 } from "@expo/vector-icons";
+import { router, useLocalSearchParams } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  Text,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { ReviewCardContent } from "../../components/review/ReviewCardContent";
+import { ReviewRatingButtons } from "../../components/review/ReviewRatingButtons";
+import { ReviewSessionHeader } from "../../components/review/ReviewSessionHeader";
+import { SessionCompleteView } from "../../components/review/SessionCompleteView";
+import { ApiError } from "../../lib/api/client";
+import {
+  fetchReviewSession,
+  submitFlashcardReview,
+  type FlashcardSelectionType,
+  type ReviewQueueCard,
+  type ReviewRating,
+  type ReviewSessionResponse,
+  type SubmitReviewResponse,
+} from "../../lib/api/flashcards";
+import { fetchLanguagePreference } from "../../lib/api/languagePreference";
+import { playAudioUrl, stopActiveAudio } from "../../lib/flashcards/audio";
+import {
+  filterAvailableCards,
+  formatRatingLabel,
+  scheduleAgainReinsert,
+  shouldReinsertOnRating,
+  type LocalReviewCard,
+} from "../../lib/flashcards/reviewQueue";
+
+type ReviewPhase = "front" | "back" | "feedback" | "complete";
+
+function normalizeSelectionType(
+  raw: string | string[] | undefined,
+): FlashcardSelectionType | null {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+
+  if (value === "word" || value === "verse") {
+    return value;
+  }
+
+  return null;
+}
+
+export default function ReviewSessionScreen() {
+  const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ selectionType?: string | string[] }>();
+  const selectionType = useMemo(
+    () => normalizeSelectionType(params.selectionType),
+    [params.selectionType],
+  );
+
+  const [sessionMeta, setSessionMeta] = useState<ReviewSessionResponse | null>(null);
+  const [localQueue, setLocalQueue] = useState<LocalReviewCard[]>([]);
+  const [phase, setPhase] = useState<ReviewPhase>("front");
+  const [lastReview, setLastReview] = useState<SubmitReviewResponse | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [clock, setClock] = useState(Date.now());
+
+  const hasLoadedRef = useRef(false);
+  const againTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reviewedCardRef = useRef<ReviewQueueCard | null>(null);
+
+  const availableQueue = useMemo(
+    () => filterAvailableCards(localQueue),
+    [localQueue, clock],
+  );
+
+  const currentCard = availableQueue[0] ?? null;
+
+  const clearAgainTimers = useCallback(() => {
+    againTimersRef.current.forEach(clearTimeout);
+    againTimersRef.current = [];
+  }, []);
+
+  const loadSession = useCallback(async () => {
+    if (!selectionType) {
+      setLoadError("Invalid review deck.");
+      setIsLoading(false);
+      return null;
+    }
+
+    setIsLoading(true);
+    setLoadError(null);
+
+    try {
+      const languagePreference = await fetchLanguagePreference();
+      const response = await fetchReviewSession(selectionType, {
+        language: languagePreference.language ?? undefined,
+      });
+
+      setSessionMeta(response);
+      setLocalQueue(response.queue);
+      setPhase(response.queue.length > 0 ? "front" : "complete");
+      setLastReview(null);
+
+      return response;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        router.replace("/");
+        return null;
+      }
+
+      setLoadError("Could not start review session.");
+      return null;
+    } finally {
+      setIsLoading(false);
+    }
+  }, [selectionType]);
+
+  useEffect(() => {
+    if (!selectionType || hasLoadedRef.current) {
+      return;
+    }
+
+    hasLoadedRef.current = true;
+    loadSession();
+
+    return () => {
+      stopActiveAudio();
+      clearAgainTimers();
+      if (feedbackTimerRef.current) {
+        clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, [clearAgainTimers, loadSession, selectionType]);
+
+  useEffect(() => {
+    const hasPendingAgain = localQueue.some(
+      (card) => card.availableAt && card.availableAt > Date.now(),
+    );
+
+    if (!hasPendingAgain) {
+      return;
+    }
+
+    const intervalId = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(intervalId);
+  }, [localQueue]);
+
+  const tryLoadMoreCards = useCallback(async (): Promise<ReviewQueueCard[]> => {
+    if (!selectionType) {
+      return [];
+    }
+
+    try {
+      const languagePreference = await fetchLanguagePreference();
+      const response = await fetchReviewSession(selectionType, {
+        language: languagePreference.language ?? undefined,
+      });
+
+      setSessionMeta((current) =>
+        current
+          ? {
+              ...current,
+              due_today: response.due_today,
+              reviewed_today: response.reviewed_today,
+              remaining_today: response.remaining_today,
+              new: response.new,
+              learning: response.learning,
+              review: response.review,
+            }
+          : response,
+      );
+
+      return response.queue;
+    } catch {
+      return [];
+    }
+  }, [selectionType]);
+
+  const finishFeedback = useCallback(async () => {
+    if (feedbackTimerRef.current) {
+      clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+
+    const reviewedCard = reviewedCardRef.current;
+    const rating = lastReview?.rating;
+
+    if (!reviewedCard) {
+      setPhase("front");
+      return;
+    }
+
+    let nextQueue = localQueue.filter((card) => card.id !== reviewedCard.id);
+
+    if (rating && shouldReinsertOnRating(rating)) {
+      const timerId = setTimeout(() => {
+        setLocalQueue((current) => {
+          if (current.some((card) => card.id === reviewedCard.id)) {
+            return current;
+          }
+
+          return [...current, scheduleAgainReinsert(reviewedCard)];
+        });
+      }, 60_000);
+
+      againTimersRef.current.push(timerId);
+    }
+
+    let available = filterAvailableCards(nextQueue);
+
+    if (available.length === 0) {
+      const existingIds = new Set(nextQueue.map((card) => card.id));
+      const fetched = await tryLoadMoreCards();
+      const additions = fetched.filter((card) => !existingIds.has(card.id));
+      nextQueue = [...nextQueue, ...additions];
+      available = filterAvailableCards(nextQueue);
+    }
+
+    reviewedCardRef.current = null;
+    setLastReview(null);
+    setLocalQueue(nextQueue);
+    setPhase(available.length > 0 ? "front" : "complete");
+  }, [lastReview?.rating, localQueue, tryLoadMoreCards]);
+
+  useEffect(() => {
+    if (phase !== "feedback") {
+      return;
+    }
+
+    feedbackTimerRef.current = setTimeout(() => {
+      finishFeedback();
+    }, 1600);
+
+    return () => {
+      if (feedbackTimerRef.current) {
+        clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, [finishFeedback, phase]);
+
+  const updateSessionProgress = useCallback(
+    (deckProgress: SubmitReviewResponse["deck_progress"]) => {
+      setSessionMeta((current) =>
+        current
+          ? {
+              ...current,
+              due_today: deckProgress.due_today,
+              reviewed_today: deckProgress.reviewed_today,
+              remaining_today: deckProgress.remaining_today,
+              new: deckProgress.new,
+              learning: deckProgress.learning,
+              review: deckProgress.review,
+            }
+          : current,
+      );
+    },
+    [],
+  );
+
+  const handlePlayAudio = useCallback(async () => {
+    if (!currentCard) {
+      return;
+    }
+
+    const audioUrl =
+      phase === "back"
+        ? currentCard.audio.example_url ?? currentCard.audio.word_url
+        : currentCard.audio.word_url;
+
+    if (!audioUrl) {
+      return;
+    }
+
+    try {
+      await playAudioUrl(audioUrl);
+    } catch {
+      Alert.alert("Playback failed", "Could not play audio.");
+    }
+  }, [currentCard, phase]);
+
+  const handleRate = useCallback(
+    async (rating: ReviewRating) => {
+      if (!currentCard || isSubmitting) {
+        return;
+      }
+
+      setIsSubmitting(true);
+      reviewedCardRef.current = currentCard;
+
+      try {
+        const response = await submitFlashcardReview(currentCard.id, rating);
+        setLastReview(response);
+        updateSessionProgress(response.deck_progress);
+        setPhase("feedback");
+      } catch (error) {
+        reviewedCardRef.current = null;
+
+        if (error instanceof ApiError && error.status === 401) {
+          router.replace("/");
+          return;
+        }
+
+        if (error instanceof ApiError && error.status === 404) {
+          setLocalQueue((current) =>
+            current.filter((card) => card.id !== currentCard.id),
+          );
+          setPhase("front");
+          Alert.alert("Card removed", "This card no longer exists.");
+          return;
+        }
+
+        Alert.alert("Review failed", "Could not save your rating. Please try again.");
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [currentCard, isSubmitting, updateSessionProgress],
+  );
+
+  const handleDone = useCallback(() => {
+    router.replace("/review/daily");
+  }, []);
+
+  const pendingAgainCount = localQueue.filter(
+    (card) => card.availableAt && card.availableAt > Date.now(),
+  ).length;
+
+  return (
+    <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
+      <View className="flex-row items-center justify-between px-4 py-3">
+        <Pressable
+          className="h-10 w-10 items-center justify-center active:opacity-70"
+          onPress={() => router.back()}
+        >
+          <FontAwesome5 name="arrow-left" size={18} color="#ffffff" />
+        </Pressable>
+
+        {sessionMeta && phase !== "complete" ? (
+          <Text className="text-[13px] text-[#888888]">
+            {availableQueue.length} in this session
+          </Text>
+        ) : (
+          <View className="w-10" />
+        )}
+      </View>
+
+      {sessionMeta && phase !== "complete" ? (
+        <ReviewSessionHeader
+          label={sessionMeta.label}
+          reviewedToday={sessionMeta.reviewed_today}
+          dueToday={sessionMeta.due_today}
+          remainingToday={sessionMeta.remaining_today}
+          cardsInSession={availableQueue.length}
+          newCount={sessionMeta.new}
+          learningCount={sessionMeta.learning}
+          reviewCount={sessionMeta.review}
+        />
+      ) : null}
+
+      {isLoading ? (
+        <View className="flex-1 items-center justify-center">
+          <ActivityIndicator color="#ffffff" size="large" />
+          <Text className="mt-4 text-[16px] text-[#888888]">Loading your review…</Text>
+        </View>
+      ) : loadError ? (
+        <View className="flex-1 items-center justify-center px-6">
+          <Text className="mb-4 text-center text-[16px] text-[#888888]">{loadError}</Text>
+          <Pressable
+            className="border border-white px-6 py-3 active:opacity-80"
+            onPress={loadSession}
+          >
+            <Text className="text-[16px] font-bold text-white">Retry</Text>
+          </Pressable>
+        </View>
+      ) : phase === "complete" && sessionMeta ? (
+        <SessionCompleteView
+          label={sessionMeta.label}
+          reviewedToday={sessionMeta.reviewed_today}
+          dueToday={sessionMeta.due_today}
+          onDone={handleDone}
+        />
+      ) : currentCard && selectionType ? (
+        <>
+          <View className="flex-1 justify-center px-4">
+            <ReviewCardContent
+              card={currentCard}
+              selectionType={selectionType}
+              side={phase === "front" ? "front" : "back"}
+              onPlayAudio={handlePlayAudio}
+              audioUrl={
+                phase === "back"
+                  ? currentCard.audio.example_url ?? currentCard.audio.word_url
+                  : currentCard.audio.word_url
+              }
+            />
+
+            {pendingAgainCount > 0 ? (
+              <Text className="mt-6 text-center text-[13px] text-[#888888]">
+                {pendingAgainCount} card{pendingAgainCount === 1 ? "" : "s"} will return
+                in about a minute
+              </Text>
+            ) : null}
+          </View>
+
+          <View
+            className="border-t border-[#222222] pt-4"
+            style={{ paddingBottom: Math.max(insets.bottom, 16) }}
+          >
+            {phase === "front" ? (
+              <Pressable
+                className="mx-4 items-center bg-white py-4 active:opacity-90"
+                onPress={() => setPhase("back")}
+              >
+                <Text className="text-[16px] font-bold text-black">Show answer</Text>
+              </Pressable>
+            ) : phase === "back" ? (
+              <ReviewRatingButtons disabled={isSubmitting} onRate={handleRate} />
+            ) : (
+              <Pressable
+                className="mx-4 items-center border border-[#1DB954] py-4 active:opacity-80"
+                onPress={finishFeedback}
+              >
+                <Text className="text-[16px] font-bold text-[#1DB954]">
+                  Scheduled · {formatRatingLabel(lastReview?.rating ?? "good")}
+                  {lastReview?.scheduled_label
+                    ? ` (${lastReview.scheduled_label})`
+                    : ""}
+                </Text>
+                <Text className="mt-1 text-[12px] text-[#888888]">Next card…</Text>
+              </Pressable>
+            )}
+          </View>
+        </>
+      ) : (
+        <View className="flex-1 items-center justify-center px-6">
+          <Text className="text-center text-[18px] font-bold text-white">
+            Nothing due right now
+          </Text>
+          <Text className="mt-2 text-center text-[16px] leading-7 text-[#888888]">
+            Check back later or return to daily review.
+          </Text>
+          <Pressable
+            className="mt-6 border border-white px-6 py-3 active:opacity-80"
+            onPress={handleDone}
+          >
+            <Text className="text-[16px] font-bold text-white">Back to daily review</Text>
+          </Pressable>
+        </View>
+      )}
+
+      <StatusBar style="light" />
+    </View>
+  );
+}

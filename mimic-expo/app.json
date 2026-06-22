@@ -1,0 +1,49 @@
+{
+  "expo": {
+    "scheme": "acme",
+    "userInterfaceStyle": "automatic",
+    "orientation": "default",
+    "name": "Mimic",
+    "slug": "expo-uniwind-app",
+    "icon": "./assets/mimic-logo.png",
+    "splash": {
+      "image": "./assets/mimic-logo.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#000000"
+    },
+    "web": {
+      "output": "static",
+      "favicon": "./assets/mimic-logo.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-web-browser",
+      "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/mimic-logo.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#000000"
+        }
+      ]
+    ],
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "21b95fd1-db21-490b-aac1-096b30571c00"
+      }
+    },
+    "android": {
+      "package": "com.mimic.learn",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/mimic-logo.png",
+        "backgroundColor": "#000000"
+      }
+    },
+    "ios": {
+      "bundleIdentifier": "com.mimic.learn"
+    }
+  }
+}
