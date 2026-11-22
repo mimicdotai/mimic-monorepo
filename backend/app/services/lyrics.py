@@ -1,118 +1,138 @@
 import logging
+import time
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
-from app.db.models import Playlist, PlaylistTrack, TrackLyrics
+from app.db.models import Playlist, PlaylistTrack, TrackLyrics, TrackMeaning
 from app.db.session import async_session_factory
-from app.services.musixmatch_api import MusixmatchApiError, get_track_lyrics, search_track
+from app.services.lrclib_api import (
+    FetchedLyrics,
+    LrclibError,
+    LrclibTransientError,
+    create_lrclib_client,
+    fetch_track_lyrics,
+)
 
 logger = logging.getLogger(__name__)
 
-# Once stored with one of these statuses, we never call Musixmatch again for that track.
+# Once stored with one of these statuses, a track is not looked up again unless needs_refetch is set.
 FINAL_LYRICS_STATUSES = frozenset({"found", "not_found", "instrumental", "error"})
+# A new answer only replaces a stored one that is not more informative.
+STATUS_RANK = {"error": 0, "not_found": 1, "instrumental": 2, "found": 3}
+# Stop a sync after this many provider failures in a row: the provider is down, not the tracks.
+MAX_CONSECUTIVE_TRANSIENT_FAILURES = 3
+
+PendingTrack = tuple[str, str, list[str], int | None]
 
 
 def _primary_artist(artists: list[str]) -> str:
     return artists[0] if artists else "Unknown Artist"
 
 
-async def _fetch_lyrics_for_track(track_name: str, artist_name: str) -> dict:
-    musixmatch_track = await search_track(track_name, artist_name)
-    if musixmatch_track is None:
-        return {
-            "musixmatch_track_id": None,
-            "lyrics_body": None,
-            "lyrics_language": None,
-            "status": "not_found",
-        }
-
-    musixmatch_track_id = int(musixmatch_track["track_id"])
-    lyrics = await get_track_lyrics(musixmatch_track_id)
-    if lyrics is None:
-        return {
-            "musixmatch_track_id": musixmatch_track_id,
-            "lyrics_body": None,
-            "lyrics_language": None,
-            "status": "not_found",
-        }
-
-    lyrics_body = (lyrics.get("lyrics_body") or "").strip()
-    if not lyrics_body or lyrics_body.lower() == "instrumental":
-        return {
-            "musixmatch_track_id": musixmatch_track_id,
-            "lyrics_body": lyrics_body or None,
-            "lyrics_language": lyrics.get("lyrics_language"),
-            "status": "instrumental" if lyrics_body.lower() == "instrumental" else "not_found",
-        }
-
-    return {
-        "musixmatch_track_id": musixmatch_track_id,
-        "lyrics_body": lyrics_body,
-        "lyrics_language": lyrics.get("lyrics_language"),
-        "status": "found",
-    }
+def _canonical_language(code: str | None) -> str:
+    normalized = (code or "").strip().lower()
+    return {"nb": "no", "nn": "no"}.get(normalized, normalized)
 
 
-async def _upsert_track_lyrics(
+def _should_replace(existing: TrackLyrics, fetched: FetchedLyrics) -> bool:
+    if STATUS_RANK.get(fetched.status, 0) < STATUS_RANK.get(existing.status, 0):
+        return False  # never trade lyrics for a miss
+    crossing_providers = existing.lyrics_provider != fetched.provider
+    if crossing_providers and existing.status == "found" and fetched.status == "found":
+        old_language = _canonical_language(existing.lyrics_language)
+        if old_language and fetched.lyrics_language != old_language:
+            return False  # probably a different recording or a romanised copy
+        if len(fetched.lyrics_body or "") < len(existing.lyrics_body or ""):
+            return False
+    return True
+
+
+async def _apply_fetched_lyrics(
     session: AsyncSession,
     *,
     spotify_track_id: str,
     track_name: str,
     artist_name: str,
-    lyrics_data: dict,
+    fetched: FetchedLyrics,
     synced_at: datetime,
-) -> None:
+) -> str:
+    """Merge one provider answer into track_lyrics. Returns the row's status afterwards."""
+    result = await session.execute(
+        select(TrackLyrics)
+        .where(TrackLyrics.spotify_track_id == spotify_track_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    existing = result.scalar_one_or_none()
+
+    if existing is not None and not _should_replace(existing, fetched):
+        existing.needs_refetch = False
+        await session.flush()
+        return existing.status
+
+    if existing is not None and existing.status == "found" and existing.lyrics_body != fetched.lyrics_body:
+        # Meanings were written from the old text.
+        await session.execute(delete(TrackMeaning).where(TrackMeaning.spotify_track_id == spotify_track_id))
+
     row = {
         "id": uuid.uuid4(),
         "spotify_track_id": spotify_track_id,
         "track_name": track_name,
         "artist_name": artist_name,
-        "musixmatch_track_id": lyrics_data["musixmatch_track_id"],
-        "lyrics_body": lyrics_data["lyrics_body"],
-        "lyrics_language": lyrics_data["lyrics_language"],
-        "status": lyrics_data["status"],
+        "lyrics_provider": fetched.provider,
+        "provider_track_id": fetched.provider_track_id,
+        "lyrics_body": fetched.lyrics_body,
+        "synced_lyrics": fetched.synced_lyrics,
+        "lyrics_language": fetched.lyrics_language,
+        "status": fetched.status,
+        "needs_refetch": False,
         "synced_at": synced_at,
     }
     insert_stmt = insert(TrackLyrics).values(**row)
     upsert_stmt = insert_stmt.on_conflict_do_update(
         constraint="uq_track_lyrics_spotify_track_id",
-        set_={
-            "track_name": insert_stmt.excluded.track_name,
-            "artist_name": insert_stmt.excluded.artist_name,
-            "musixmatch_track_id": insert_stmt.excluded.musixmatch_track_id,
-            "lyrics_body": insert_stmt.excluded.lyrics_body,
-            "lyrics_language": insert_stmt.excluded.lyrics_language,
-            "status": insert_stmt.excluded.status,
-            "synced_at": insert_stmt.excluded.synced_at,
-        },
+        set_={key: insert_stmt.excluded[key] for key in row if key not in ("id", "spotify_track_id")},
     )
     await session.execute(upsert_stmt)
+    return fetched.status
 
 
-async def _tracks_needing_lyrics(session: AsyncSession, user_id: uuid.UUID) -> list[tuple[str, str, list[str]]]:
-    cached_ids = select(TrackLyrics.spotify_track_id).where(
-        TrackLyrics.status.in_(FINAL_LYRICS_STATUSES)
+async def _tracks_needing_lyrics(session: AsyncSession, user_id: uuid.UUID) -> list[PendingTrack]:
+    settled_ids = select(TrackLyrics.spotify_track_id).where(
+        TrackLyrics.status.in_(FINAL_LYRICS_STATUSES),
+        TrackLyrics.needs_refetch.is_(False),
     )
 
     tracks_result = await session.execute(
-        select(PlaylistTrack.spotify_track_id, PlaylistTrack.name, PlaylistTrack.artists)
+        select(
+            PlaylistTrack.spotify_track_id,
+            PlaylistTrack.name,
+            PlaylistTrack.artists,
+            PlaylistTrack.duration_ms,
+        )
         .join(Playlist, Playlist.id == PlaylistTrack.playlist_id)
+        .outerjoin(TrackLyrics, TrackLyrics.spotify_track_id == PlaylistTrack.spotify_track_id)
         .where(Playlist.user_id == user_id)
-        .where(PlaylistTrack.spotify_track_id.not_in(cached_ids))
+        .where(PlaylistTrack.spotify_track_id.not_in(settled_ids))
+        # Never-fetched tracks first, then cached excerpts to upgrade, then old misses.
+        .order_by(
+            TrackLyrics.id.is_not(None),
+            func.coalesce(TrackLyrics.status, "") != "found",
+            PlaylistTrack.spotify_track_id,
+        )
     )
 
-    pending: list[tuple[str, str, list[str]]] = []
+    pending: list[PendingTrack] = []
     seen: set[str] = set()
-    for spotify_track_id, name, artists in tracks_result.all():
+    for spotify_track_id, name, artists, duration_ms in tracks_result.all():
         if spotify_track_id in seen:
             continue
         seen.add(spotify_track_id)
-        pending.append((spotify_track_id, name, artists))
+        pending.append((spotify_track_id, name, artists or [], duration_ms))
     return pending
 
 
@@ -120,10 +140,17 @@ async def count_tracks_needing_lyrics(session: AsyncSession, user_id: uuid.UUID)
     return len(await _tracks_needing_lyrics(session, user_id))
 
 
-async def sync_user_lyrics(session: AsyncSession, user_id: uuid.UUID) -> dict:
-    if not get_settings().musixmatch_api_key:
-        raise ValueError("MUSIXMATCH_API_KEY is not configured")
+async def sync_user_lyrics(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    max_seconds: float | None = None,
+) -> dict:
+    """Fetch lyrics for the user's tracks that have none cached.
 
+    ``max_seconds`` bounds how long one call may run; tracks not reached stay pending and are
+    reported in ``tracks_pending``.
+    """
     synced_at = datetime.now(UTC)
     pending_tracks = await _tracks_needing_lyrics(session, user_id)
     if not pending_tracks:
@@ -137,72 +164,71 @@ async def sync_user_lyrics(session: AsyncSession, user_id: uuid.UUID) -> dict:
             "synced_at": synced_at.isoformat(),
         }
 
-    logger.info("Fetching lyrics for %d new tracks (user %s)", len(pending_tracks), user_id)
+    logger.info("Fetching lyrics for %d tracks (user %s)", len(pending_tracks), user_id)
 
     lyrics_found = 0
     lyrics_missing = 0
     lyrics_failed = 0
+    consecutive_failures = 0
+    started = time.monotonic()
 
-    for index, (spotify_track_id, track_name, artists) in enumerate(pending_tracks, start=1):
-        artist_name = _primary_artist(artists)
-        logger.info(
-            "Fetching lyrics %d/%d: %s — %s",
-            index,
-            len(pending_tracks),
-            track_name,
-            artist_name,
-        )
+    async with create_lrclib_client() as client:
+        for index, (spotify_track_id, track_name, artists, duration_ms) in enumerate(pending_tracks, start=1):
+            if max_seconds is not None and time.monotonic() - started > max_seconds:
+                logger.info("Lyrics sync time budget reached for user %s — the rest stays pending", user_id)
+                break
 
-        try:
-            lyrics_data = await _fetch_lyrics_for_track(track_name, artist_name)
-        except MusixmatchApiError as exc:
-            logger.error(
-                "Musixmatch error for %s — %s: %s",
+            artist_name = _primary_artist(artists)
+            logger.info(
+                "Fetching lyrics %d/%d: %s — %s",
+                index,
+                len(pending_tracks),
                 track_name,
                 artist_name,
-                exc.message,
             )
-            lyrics_failed += 1
-            if exc.status_code != 403:
-                await _upsert_track_lyrics(
-                    session,
-                    spotify_track_id=spotify_track_id,
+
+            try:
+                fetched = await fetch_track_lyrics(
+                    client,
                     track_name=track_name,
-                    artist_name=artist_name,
-                    lyrics_data={
-                        "musixmatch_track_id": None,
-                        "lyrics_body": None,
-                        "lyrics_language": None,
-                        "status": "error",
-                    },
-                    synced_at=synced_at,
+                    artists=artists,
+                    duration_ms=duration_ms,
                 )
-                await session.commit()
-            if exc.status_code == 403:
-                break
-            continue
+            except LrclibTransientError as exc:
+                # Nothing is stored, so the track is tried again on the next sync.
+                logger.warning("LRCLIB unavailable for %s — %s: %s", track_name, artist_name, exc.message)
+                lyrics_failed += 1
+                consecutive_failures += 1
+                if exc.status_code == 429 or consecutive_failures >= MAX_CONSECUTIVE_TRANSIENT_FAILURES:
+                    logger.warning("Stopping lyrics sync for user %s: LRCLIB is not answering", user_id)
+                    break
+                continue
+            except LrclibError as exc:
+                logger.error("LRCLIB rejected %s — %s: %s", track_name, artist_name, exc.message)
+                fetched = FetchedLyrics(status="error")
 
-        await _upsert_track_lyrics(
-            session,
-            spotify_track_id=spotify_track_id,
-            track_name=track_name,
-            artist_name=artist_name,
-            lyrics_data=lyrics_data,
-            synced_at=synced_at,
-        )
-        await session.commit()
+            consecutive_failures = 0
+            status_after = await _apply_fetched_lyrics(
+                session,
+                spotify_track_id=spotify_track_id,
+                track_name=track_name,
+                artist_name=artist_name,
+                fetched=fetched,
+                synced_at=synced_at,
+            )
+            await session.commit()
 
-        if lyrics_data["status"] == "found":
-            lyrics_found += 1
-        else:
-            lyrics_missing += 1
+            if status_after == "found":
+                lyrics_found += 1
+            else:
+                lyrics_missing += 1
 
     result = {
         "tracks_processed": lyrics_found + lyrics_missing,
         "lyrics_found": lyrics_found,
         "lyrics_missing": lyrics_missing,
         "lyrics_failed": lyrics_failed,
-        "tracks_pending": len(pending_tracks) - lyrics_found - lyrics_missing - lyrics_failed,
+        "tracks_pending": len(pending_tracks) - lyrics_found - lyrics_missing,
         "synced_at": synced_at.isoformat(),
     }
     logger.info("Lyrics sync complete for user %s: %s", user_id, result)
@@ -210,10 +236,6 @@ async def sync_user_lyrics(session: AsyncSession, user_id: uuid.UUID) -> dict:
 
 
 async def sync_user_lyrics_task(user_id: uuid.UUID) -> None:
-    if not get_settings().musixmatch_api_key:
-        logger.warning("Skipping lyrics sync for user %s: MUSIXMATCH_API_KEY not set", user_id)
-        return
-
     logger.info("Background lyrics sync started for user %s", user_id)
     async with async_session_factory() as session:
         try:

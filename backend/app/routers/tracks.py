@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 class TrackLyricsDetail(BaseModel):
     body: str
     language: str | None = None
-    musixmatch_track_id: int | None = None
+    provider: str
     synced_at: datetime | None = None
 
 
@@ -207,7 +207,7 @@ async def list_tracks(
             lyrics=TrackLyricsDetail(
                 body=row.lyrics_body,
                 language=row.lyrics_language,
-                musixmatch_track_id=row.musixmatch_track_id,
+                provider=row.lyrics_provider,
                 synced_at=row.lyrics_synced_at,
             ),
         )

@@ -7,7 +7,7 @@ class SupportedLanguage(BaseModel):
     flag_url: str
 
 
-# ISO 639-1 codes match Musixmatch lyrics_language / translation parameters.
+# ISO 639-1 codes, the same codes lyrics language detection stores in track_lyrics.lyrics_language.
 SUPPORTED_LANGUAGE_CODES = frozenset({"ja", "it", "fr", "ne", "no"})
 
 SUPPORTED_LANGUAGES: list[SupportedLanguage] = [

@@ -2,6 +2,7 @@ import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
 import type { Flashcard } from "../../lib/api/flashcards";
 import {
+  lyricLineKey,
   tokenizeLyricLine,
   verseSelectionId,
   wordSelectionId,
@@ -170,6 +171,8 @@ type TappableLyricsProps = {
   stanzas: string[];
   selectedId: string | null;
   flashcardWords?: Set<string>;
+  /** Lyric line key -> English translation; shown under each line when set. */
+  translations?: ReadonlyMap<string, string> | null;
   onWordPress: (
     word: string,
     stanzaIndex: number,
@@ -183,6 +186,7 @@ export function TappableLyrics({
   stanzas,
   selectedId,
   flashcardWords,
+  translations,
   onWordPress,
   onVersePress,
 }: TappableLyricsProps) {
@@ -195,13 +199,23 @@ export function TappableLyrics({
             const isVerseSelected = selectedId === verseId;
             const tokens = tokenizeLyricLine(line);
             const selectVerse = () => onVersePress(line, stanzaIndex, lineIndex);
+            const lineKey = lyricLineKey(line);
+            const candidate = translations?.get(lineKey);
+            // A translation identical to the line adds nothing.
+            const translation =
+              candidate && candidate.toLowerCase() !== lineKey.toLowerCase()
+                ? candidate
+                : null;
 
             return (
               <Pressable
                 key={`line-${stanzaIndex}-${lineIndex}`}
-                className={`mb-2 rounded-sm px-0.5 active:opacity-90 ${
-                  isVerseSelected ? "bg-white/20" : ""
-                }`}
+                accessibilityLabel={
+                  translation ? `${line}. Translation: ${translation}` : undefined
+                }
+                className={`rounded-sm px-0.5 active:opacity-90 ${
+                  translations ? "mb-4" : "mb-2"
+                } ${isVerseSelected ? "bg-white/20" : ""}`}
                 delayLongPress={450}
                 onLongPress={selectVerse}
               >
@@ -262,6 +276,16 @@ export function TappableLyrics({
                     );
                   })}
                 </View>
+                {translation ? (
+                  <Text
+                    className={`mt-0.5 px-0.5 text-left text-[15px] leading-[22px] ${
+                      isVerseSelected ? "text-[#cccccc]" : "text-[#888888]"
+                    }`}
+                    style={{ writingDirection: "ltr" }}
+                  >
+                    {translation}
+                  </Text>
+                ) : null}
               </Pressable>
             );
           })}

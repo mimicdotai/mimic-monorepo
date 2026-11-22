@@ -2,6 +2,7 @@ from app.db.models.flashcard import Flashcard
 from app.db.models.flashcard_review import FlashcardReview
 from app.db.models.playlist import Playlist, PlaylistTrack
 from app.db.models.spotify_credential import SpotifyCredential
+from app.db.models.track_lyric_translation import TrackLyricTranslation
 from app.db.models.track_lyrics import TrackLyrics
 from app.db.models.track_meaning import TrackMeaning
 from app.db.models.user import User
@@ -12,6 +13,7 @@ __all__ = [
     "Playlist",
     "PlaylistTrack",
     "TrackLyrics",
+    "TrackLyricTranslation",
     "TrackMeaning",
     "Flashcard",
     "FlashcardReview",

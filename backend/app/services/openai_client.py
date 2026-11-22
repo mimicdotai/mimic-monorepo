@@ -191,3 +191,72 @@ async def synthesize_speech(text: str) -> bytes:
         )
 
     return response.content
+
+
+async def generate_lyric_line_translations(
+    *,
+    track_name: str,
+    artist_name: str,
+    lyrics_language: str | None,
+    lines: list[dict],
+) -> dict[str, str]:
+    """Translate lyric lines to English. ``lines`` is [{"id": "1", "text": "..."}]; returns {id: English}."""
+    settings = get_settings()
+    if not settings.openai_compatible_key:
+        raise OpenAIError(status_code=503, message="OpenAI is not configured")
+
+    system_prompt = (
+        "You translate song lyrics into English for language learners. "
+        'Return ONLY valid JSON of the form {"translations": {"<id>": "<English translation>"}} '
+        "with exactly one entry for every input line id. Rules: translate each line on its own; "
+        "never merge, split, reorder or skip lines; write natural English that stays close to the "
+        "original wording so a learner can match the two; keep explicit language as it is; "
+        "a line that is already English, or is only vocal sounds such as 'la la la', is returned unchanged; "
+        "do not add romanisation, notes, quotation marks or explanations; "
+        "the lines may be an excerpt of the song, so do not continue or complete them."
+    )
+    user_prompt = {
+        "track_name": track_name,
+        "artist_name": artist_name,
+        "lyrics_language": lyrics_language,
+        "lines": lines,
+    }
+    payload = {
+        "model": settings.model_name,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": json.dumps(user_prompt, ensure_ascii=False)},
+        ],
+        "response_format": {"type": "json_object"},
+    }
+
+    timeout = settings.openai_request_timeout_seconds
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.post(
+                f"{_base_url()}/chat/completions",
+                headers=_headers(),
+                json=payload,
+            )
+    except httpx.TimeoutException as exc:
+        raise OpenAIError(status_code=504, message="OpenAI request timed out") from exc
+    except httpx.HTTPError as exc:
+        raise OpenAIError(status_code=502, message="OpenAI request failed") from exc
+
+    if response.status_code in {408, 504}:
+        raise OpenAIError(status_code=504, message="OpenAI request timed out")
+    if response.is_error:
+        # Never pass the provider's own status on: a 401 from it would sign the app user out.
+        logger.error("OpenAI translation request failed (%s): %s", response.status_code, response.text[:500])
+        raise OpenAIError(status_code=502, message="OpenAI request failed")
+
+    try:
+        choice = response.json()["choices"][0]
+        data = json.loads(choice["message"]["content"])
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise OpenAIError(status_code=502, message="OpenAI returned an unreadable translation") from exc
+
+    translations = data.get("translations") if isinstance(data, dict) else None
+    if not isinstance(translations, dict):
+        raise OpenAIError(status_code=502, message="OpenAI returned an unreadable translation")
+    return {str(key): value for key, value in translations.items() if isinstance(value, str)}

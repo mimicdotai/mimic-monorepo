@@ -3,7 +3,7 @@ import { apiFetch } from "./client";
 export type TrackLyricsDetail = {
   body: string;
   language: string | null;
-  musixmatch_track_id: number | null;
+  provider: string;
   synced_at: string | null;
 };
 

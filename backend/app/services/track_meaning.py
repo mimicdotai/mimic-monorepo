@@ -75,7 +75,7 @@ async def get_or_generate_track_meaning(
         track_name=lyrics.track_name,
         artist_name=lyrics.artist_name,
         lyrics_body=lyrics.lyrics_body,
-        lyrics_language=lyrics.lyrics_language,
+        lyrics_language=None if lyrics.lyrics_language == "und" else lyrics.lyrics_language,
         target_language=language,
     )
 

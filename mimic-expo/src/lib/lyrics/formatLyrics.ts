@@ -1,7 +1,18 @@
-const MUSIXMATCH_FOOTER_PATTERN = /\*{2,}.*$/s;
+// Lyrics cached from the previous provider can still end with its licence notice.
+const LEGACY_FOOTER_PATTERN =
+  /\s*\*+ This Lyrics is NOT for Commercial use \*+[\s\S]*$/;
 
 export function cleanLyricsBody(lyricsBody: string): string {
-  return lyricsBody.replace(MUSIXMATCH_FOOTER_PATTERN, "").trim();
+  return lyricsBody.replace(LEGACY_FOOTER_PATTERN, "").trim();
+}
+
+/**
+ * Key used to match a lyric line to its translation: whitespace runs become one
+ * space and the ends are trimmed. Must stay identical to lyric_line_key() in
+ * backend/app/services/lyric_translation.py.
+ */
+export function lyricLineKey(line: string): string {
+  return line.replace(/\s+/g, " ").trim();
 }
 
 export function splitLyricsStanzas(lyricsBody: string): string[] {
