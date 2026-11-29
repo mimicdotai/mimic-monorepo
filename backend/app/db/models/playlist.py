@@ -59,6 +59,8 @@ class PlaylistTrack(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     name: Mapped[str] = mapped_column(String(512), nullable=False)
     artists: Mapped[list[str]] = mapped_column(JSON, nullable=False)
     album_name: Mapped[str | None] = mapped_column(String(512))
+    # Spotify album artwork as sent with the playlist: [{"url", "height", "width"}].
+    album_images: Mapped[list[dict] | None] = mapped_column(JSON)
     duration_ms: Mapped[int | None] = mapped_column(Integer)
     spotify_uri: Mapped[str | None] = mapped_column(String(256))
     position: Mapped[int] = mapped_column(Integer, nullable=False)

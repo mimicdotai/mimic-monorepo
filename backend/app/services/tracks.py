@@ -18,7 +18,7 @@ class UserTrackWithLyrics:
     spotify_uri: str | None
     lyrics_body: str
     lyrics_language: str | None
-    musixmatch_track_id: int | None
+    lyrics_provider: str
     lyrics_synced_at: datetime | None
 
 
@@ -35,7 +35,7 @@ class PlaylistTrackWithLyrics:
     added_at: datetime | None
     lyrics_body: str
     lyrics_language: str | None
-    musixmatch_track_id: int | None
+    lyrics_provider: str
     lyrics_synced_at: datetime | None
 
 
@@ -57,7 +57,7 @@ def _map_user_track(playlist_track: PlaylistTrack, track_lyrics: TrackLyrics) ->
         spotify_uri=playlist_track.spotify_uri,
         lyrics_body=track_lyrics.lyrics_body or "",
         lyrics_language=track_lyrics.lyrics_language,
-        musixmatch_track_id=track_lyrics.musixmatch_track_id,
+        lyrics_provider=track_lyrics.lyrics_provider,
         lyrics_synced_at=track_lyrics.synced_at,
     )
 
@@ -75,7 +75,7 @@ def _map_playlist_track(playlist_track: PlaylistTrack, track_lyrics: TrackLyrics
         added_at=playlist_track.added_at,
         lyrics_body=track_lyrics.lyrics_body or "",
         lyrics_language=track_lyrics.lyrics_language,
-        musixmatch_track_id=track_lyrics.musixmatch_track_id,
+        lyrics_provider=track_lyrics.lyrics_provider,
         lyrics_synced_at=track_lyrics.synced_at,
     )
 

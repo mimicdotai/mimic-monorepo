@@ -60,6 +60,15 @@ def _playlist_row(user_id: uuid.UUID, playlist_data: dict, *, synced_at: datetim
     }
 
 
+def _album_images(album: dict) -> list[dict] | None:
+    images = [
+        {"url": image["url"], "height": image.get("height"), "width": image.get("width")}
+        for image in album.get("images") or []
+        if isinstance(image, dict) and image.get("url")
+    ]
+    return images or None
+
+
 def _map_track(playlist_id: uuid.UUID, item: dict, position: int) -> PlaylistTrack | None:
     track = extract_track_from_item(item)
     if track is None:
@@ -74,6 +83,7 @@ def _map_track(playlist_id: uuid.UUID, item: dict, position: int) -> PlaylistTra
         name=track.get("name") or "Unknown track",
         artists=artists,
         album_name=album.get("name"),
+        album_images=_album_images(album),
         duration_ms=track.get("duration_ms"),
         spotify_uri=track.get("uri"),
         position=position,

@@ -38,7 +38,10 @@ class Settings(BaseSettings):
     # Get this by logging in once and copying the refresh token from the OAuth response.
     spotify_service_refresh_token: str | None = None
 
-    musixmatch_api_key: str | None = None
+    # Lyrics come from LRCLIB (free, no key). It asks clients to identify themselves:
+    # set LRCLIB_USER_AGENT to "<app>/<version> (<homepage or contact email>)".
+    lrclib_api_url: str = "https://lrclib.net"
+    lrclib_user_agent: str = "Mimic/0.1.0"
 
     openai_compatible_url: str = "https://api.openai.com/v1"
     openai_compatible_key: str | None = None

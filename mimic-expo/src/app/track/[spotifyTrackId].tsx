@@ -11,6 +11,11 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import {
+  TranslateButton,
+  TranslationFootnote,
+  TranslationNotice,
+} from "../../components/track/LyricsTranslationControls";
 import { FlashcardPreviewModal } from "../../components/flashcards/FlashcardPreviewModal";
 import {
   FlashcardPreview,
@@ -32,6 +37,7 @@ import {
   type Lyrics,
 } from "../../lib/api/lyrics";
 import { splitLyricsStanzas } from "../../lib/lyrics/formatLyrics";
+import { useLyricsTranslation } from "../../lib/lyrics/useLyricsTranslation";
 
 function getTrackMeaningErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -63,7 +69,6 @@ export default function TrackDetailScreen() {
   const [activeTab, setActiveTab] = useState<SongDetailTab>("meaning");
   const [trackFlashcards, setTrackFlashcards] = useState<Flashcard[]>([]);
   const [isBookmarked, setIsBookmarked] = useState(false);
-  const [showTranslation, setShowTranslation] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isFlashcardsLoading, setIsFlashcardsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -237,6 +242,13 @@ export default function TrackDetailScreen() {
 
   const activePreviewCard = previewCard ?? flashcardsPreviewCard;
 
+  const hasLyricLines =
+    activeTab === "lyrics" && !isLoading && !loadError && stanzas.length > 0;
+  const translation = useLyricsTranslation({
+    spotifyTrackId,
+    active: hasLyricLines,
+  });
+
   return (
     <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
       <View className="flex-row items-center justify-between px-4 py-4">
@@ -334,24 +346,22 @@ export default function TrackDetailScreen() {
             stanzas.length > 0 ? (
               <View>
                 <Text className="mb-6 text-[16px] leading-7 text-[#888888]">
-                  Create and tap flashcards here. Tap a word to select it, or
-                  press and hold a line to select the full verse. Green words
-                  already have a saved card.
+                  Tap a word to select it, or press and hold a line to select
+                  the whole line. Green words already have a saved card. Use
+                  the translate button below to show English under every line.
                 </Text>
 
                 <TappableLyrics
                   stanzas={stanzas}
                   selectedId={selection?.id ?? null}
                   flashcardWords={flashcardWords}
+                  translations={translation.translations}
                   onWordPress={handleWordPress}
                   onVersePress={handleVersePress}
                 />
 
-                {showTranslation ? (
-                  <Text className="mt-8 text-[14px] leading-6 text-[#888888]">
-                    Line-by-line translations will appear here once the
-                    translation API is connected.
-                  </Text>
+                {translation.translations ? (
+                  <TranslationFootnote partial={translation.partial} />
                 ) : null}
 
                 {selection ? (
@@ -395,6 +405,10 @@ export default function TrackDetailScreen() {
       ) : null}
 
       {activeTab === "lyrics" ? (
+        <TranslationNotice message={translation.notice} />
+      ) : null}
+
+      {activeTab === "lyrics" ? (
         <View
           className="flex-row items-center gap-3 border-t border-[#222222] px-4 pt-4"
           style={{ paddingBottom: Math.max(insets.bottom, 16) }}
@@ -413,18 +427,11 @@ export default function TrackDetailScreen() {
             )}
           </Pressable>
 
-          <Pressable
-            className={`h-[52px] w-[52px] items-center justify-center border active:opacity-80 ${
-              showTranslation ? "border-[#1DB954] bg-[#1DB954]/10" : "border-white"
-            }`}
-            onPress={() => setShowTranslation((value) => !value)}
-          >
-            <FontAwesome5
-              name="language"
-              size={18}
-              color={showTranslation ? "#1DB954" : "#ffffff"}
-            />
-          </Pressable>
+          <TranslateButton
+            status={translation.status}
+            disabled={!hasLyricLines}
+            onPress={translation.toggle}
+          />
         </View>
       ) : null}
 

@@ -14,6 +14,7 @@ from app.db.models.track_lyrics import TrackLyrics  # noqa: F401
 from app.db.models.flashcard import Flashcard  # noqa: F401
 from app.db.models.flashcard_review import FlashcardReview  # noqa: F401
 from app.db.models.track_meaning import TrackMeaning  # noqa: F401
+from app.db.models.track_lyric_translation import TrackLyricTranslation  # noqa: F401
 
 config = context.config
 settings = get_settings()

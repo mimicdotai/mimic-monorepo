@@ -155,7 +155,7 @@ http://127.0.0.1:8000/auth/spotify/login?consent=true&redirect_uri=acme://auth/c
 | `spotify_credentials` | Encrypted access/refresh tokens, expiry, scopes |
 | `playlists` | User playlist metadata synced from Spotify |
 | `playlist_tracks` | Tracks within each playlist |
-| `track_lyrics` | Lyrics fetched from Musixmatch, keyed by Spotify track ID |
+| `track_lyrics` | Lyrics fetched from LRCLIB, keyed by Spotify track ID |
 | `track_meanings` | AI-generated song meaning per track + learner language (cached) |
 | `flashcards` | User vocabulary flashcards generated from lyrics selections |
 
@@ -175,13 +175,15 @@ Some Spotify playlists (e.g. Discover Weekly) still cannot have tracks fetched v
 
 ## Lyrics
 
-After playlist sync, lyrics are fetched automatically in the background via the [Musixmatch API](https://developer.musixmatch.com/). Add your API key to `.env`:
+After playlist sync, lyrics are fetched automatically in the background from [LRCLIB](https://lrclib.net), a free lyrics API that needs no key. LRCLIB asks clients to identify themselves, so set a contact in `.env`:
 
 ```
-MUSIXMATCH_API_KEY=your_musixmatch_api_key
+LRCLIB_USER_AGENT=Mimic/0.1.0 (you@example.com)
 ```
 
-Lyrics are stored in `track_lyrics` (one row per unique Spotify track). Tracks with no match are stored with `status: not_found` so they aren't retried on every sync.
+LRCLIB does not say what language a lyric is in, so the API detects it from the text (`app/services/lyrics_language.py`) and stores an ISO 639-1 code, or `und` when it is not sure.
+
+Lyrics are stored in `track_lyrics` (one row per unique Spotify track). Tracks with no match are stored with `status: not_found` so they aren't retried on every sync. If LRCLIB is unreachable nothing is stored and the track is tried again next time. `POST /lyrics/sync` works for about 45 seconds per call and reports the rest in `tracks_pending`.
 
 ```bash
 curl -X POST -H "Authorization: Bearer <jwt>" http://127.0.0.1:8000/lyrics/sync
@@ -423,6 +425,7 @@ Use `get_valid_spotify_access_token(session, user_id)` from `app.services.spotif
 | POST | `/playlists/sync` | Bearer JWT | Sync all playlists from Spotify |
 | POST | `/playlists/sync/background` | Bearer JWT | Start sync in background |
 | GET | `/lyrics/{spotify_track_id}` | Bearer JWT | Get stored lyrics for a track |
+| GET | `/lyrics/{spotify_track_id}/translation` | Bearer JWT | English translation of each lyric line (generated once per track, then cached; needs OpenAI) |
 | POST | `/lyrics/sync` | Bearer JWT | Fetch lyrics for all unsynced tracks |
 | POST | `/lyrics/sync/background` | Bearer JWT | Start lyrics sync in background |
 | POST | `/flashcards/generate` | Bearer JWT | AI-generate flashcard draft + TTS audio URLs |
