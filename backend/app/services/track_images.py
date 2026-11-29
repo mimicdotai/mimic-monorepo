@@ -2,11 +2,13 @@ import logging
 import uuid
 
 import httpx
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.db.models import PlaylistTrack
 from app.services.image_cache import get_cached_image, store_cached_image
-from app.services.spotify_api import SpotifyApiError, fetch_track
+from app.services.spotify_api import fetch_track
 from app.services.spotify_tokens import get_valid_spotify_access_token
 
 logger = logging.getLogger(__name__)
@@ -32,6 +34,47 @@ def pick_album_image_url(album: dict, *, preferred_size: int | None = None) -> s
         return (abs(height - preferred_size), -height)
 
     return min(images, key=sort_key).get("url")
+
+
+async def _stored_track_image_url(
+    session: AsyncSession,
+    spotify_track_id: str,
+    *,
+    preferred_size: int | None,
+) -> str | None:
+    """Artwork URL saved with the playlist sync, so showing a cover needs no Spotify API call."""
+    result = await session.execute(
+        select(PlaylistTrack.album_images)
+        .where(
+            PlaylistTrack.spotify_track_id == spotify_track_id,
+            PlaylistTrack.album_images.is_not(None),
+        )
+        .limit(1)
+    )
+    images = result.scalar_one_or_none()
+    if not isinstance(images, list) or not images:
+        return None
+    return pick_album_image_url({"images": images}, preferred_size=preferred_size)
+
+
+async def _find_track_image_url(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    spotify_track_id: str,
+    *,
+    preferred_size: int | None,
+) -> tuple[str, str]:
+    cached = get_cached_image(_cache_key(spotify_track_id, preferred_size))
+    if cached is not None:
+        return cached.source_url, cached.media_type
+
+    stored_url = await _stored_track_image_url(session, spotify_track_id, preferred_size=preferred_size)
+    if stored_url:
+        return stored_url, DEFAULT_IMAGE_MEDIA_TYPE
+
+    # Tracks synced before artwork was stored: ask Spotify for this one track.
+    access_token = await get_valid_spotify_access_token(session, user_id)
+    return await resolve_track_image_url(access_token, spotify_track_id, preferred_size=preferred_size)
 
 
 async def resolve_track_image_url(
@@ -77,9 +120,9 @@ async def fetch_track_image_bytes(
     if cached is not None and cached.data is not None:
         return cached.data, cached.media_type
 
-    access_token = await get_valid_spotify_access_token(session, user_id)
-    image_url, media_type = await resolve_track_image_url(
-        access_token,
+    image_url, media_type = await _find_track_image_url(
+        session,
+        user_id,
         spotify_track_id,
         preferred_size=preferred_size,
     )
@@ -112,12 +155,9 @@ async def resolve_track_image_redirect(
     *,
     preferred_size: int | None = None,
 ) -> tuple[str, str]:
-    access_token = await get_valid_spotify_access_token(session, user_id)
-    try:
-        return await resolve_track_image_url(
-            access_token,
-            spotify_track_id,
-            preferred_size=preferred_size,
-        )
-    except SpotifyApiError as exc:
-        raise exc
+    return await _find_track_image_url(
+        session,
+        user_id,
+        spotify_track_id,
+        preferred_size=preferred_size,
+    )
