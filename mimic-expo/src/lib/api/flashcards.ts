@@ -173,6 +173,7 @@ export type DailyFlashcardsResponse = {
 
 export type ReviewQueueCard = {
   id: string;
+  language: string;
   front_word: string;
   reading: string | null;
   meaning: string;

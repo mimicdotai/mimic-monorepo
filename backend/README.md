@@ -259,7 +259,7 @@ Response (`200`):
 
 ## Flashcards
 
-Generate AI-filled flashcard drafts from lyrics selections (OpenAI text + TTS). Audio files are stored in Cloudflare R2. Configure in `.env`:
+Generate AI-filled flashcard drafts from lyrics selections (OpenAI text). The app reads cards aloud with the phone's own voice, so no audio files are generated and the `audio` URLs in responses are `null`; the R2 settings below are no longer needed for flashcards. Configure in `.env`:
 
 ```
 OPENAI_COMPATIBLE_KEY=your_openai_api_key

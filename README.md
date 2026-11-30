@@ -12,7 +12,7 @@ mimic-monorepo/
 
 | Package | Stack | Purpose |
 |---------|-------|---------|
-| [`backend/`](backend/) | Python 3.12, FastAPI, PostgreSQL, Alembic | Spotify OAuth, playlist sync, LRCLIB lyrics, OpenAI flashcard generation, Cloudflare R2 audio storage |
+| [`backend/`](backend/) | Python 3.12, FastAPI, PostgreSQL, Alembic | Spotify OAuth, playlist sync, LRCLIB lyrics, OpenAI flashcard generation |
 | [`mimic-expo/`](mimic-expo/) | Expo 56, React Native, Expo Router, Uniwind | iOS/Android app — onboarding, track browsing, flashcard creation, daily review |
 
 For full API documentation, auth flows, and endpoint reference, see [`backend/README.md`](backend/README.md).
@@ -22,7 +22,7 @@ For full API documentation, auth flows, and endpoint reference, see [`backend/RE
 - **Spotify login** — OAuth with deep-link support for mobile
 - **Playlist sync** — Import playlists and Liked Songs from Spotify
 - **Lyrics** — Fetched from LRCLIB (free, no API key), with the language detected from the text and matched to your target language
-- **Flashcards** — Tap words or lines in lyrics to generate AI-filled cards with TTS audio
+- **Flashcards** — Tap words or lines in lyrics to generate AI-filled cards, read aloud with the phone's built-in voice
 - **Spaced repetition** — Daily review decks and session-based SRS
 - **Song meanings** — AI-generated summaries of what a song is about (cached per track + language)
 - **Supported languages** — Japanese, Italian, French, Nepali, Norwegian (ISO 639-1)
@@ -33,7 +33,7 @@ For full API documentation, auth flows, and endpoint reference, see [`backend/RE
 - [Python 3.12+](https://www.python.org/) and [uv](https://docs.astral.sh/uv/) for the API
 - [PostgreSQL](https://www.postgresql.org/)
 - A [Spotify Developer app](https://developer.spotify.com/dashboard)
-- Optional: OpenAI API key, Cloudflare R2 bucket (for flashcard audio)
+- Optional: OpenAI API key
 
 ## Quick start
 
@@ -133,7 +133,7 @@ flowchart LR
 1. User logs in with Spotify via the mobile app.
 2. Backend stores encrypted tokens and syncs playlists in the background.
 3. Lyrics are fetched from LRCLIB for tracks in the user's target language.
-4. User selects words or lines in lyrics to generate flashcard drafts (AI + TTS).
+4. User selects words or lines in lyrics to generate flashcard drafts (AI). The app speaks them with the phone's text-to-speech.
 5. Saved flashcards enter an SRS queue for daily review.
 
 ## Development
