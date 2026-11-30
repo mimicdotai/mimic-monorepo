@@ -1,8 +1,10 @@
 from functools import lru_cache
 from typing import Self
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.database_url import DEFAULT_DATABASE_URL, resolve_database_url
 
 LOCALHOST_SPOTIFY_CALLBACKS = frozenset(
     {
@@ -13,7 +15,12 @@ LOCALHOST_SPOTIFY_CALLBACKS = frozenset(
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        # Settings hold secrets: never echo a rejected value into an error message or a log.
+        hide_input_in_errors=True,
+    )
 
     spotify_client_id: str
     spotify_client_secret: str
@@ -31,7 +38,7 @@ class Settings(BaseSettings):
         "playlist-read-collaborative user-library-read"
     )
 
-    database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/mimic"
+    database_url: str = Field(default=DEFAULT_DATABASE_URL, validate_default=True)
     token_encryption_key: str
 
     # Optional dedicated Spotify account for server-side public playlist lookups.
@@ -83,14 +90,11 @@ class Settings(BaseSettings):
 
     @field_validator("database_url", mode="before")
     @classmethod
-    def normalize_database_url(cls, value: str) -> str:
-        if value.startswith("postgresql://"):
-            value = value.replace("postgresql://", "postgresql+asyncpg://", 1)
-        value = value.replace("sslmode=require", "ssl=require")
-        value = value.replace("&channel_binding=require", "")
-        value = value.replace("?channel_binding=require&", "?")
-        value = value.replace("?channel_binding=require", "")
-        return value.strip("'\"")
+    def normalize_database_url(cls, value: object) -> str:
+        # Repairs common paste mistakes and falls back to other database variables; see
+        # app/database_url.py. Raises with a description of the problem, never the value.
+        raw = None if value == DEFAULT_DATABASE_URL else value
+        return resolve_database_url(raw).url
 
 
 @lru_cache
