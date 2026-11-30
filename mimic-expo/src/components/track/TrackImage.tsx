@@ -7,8 +7,7 @@ import {
   type ViewStyle,
 } from "react-native";
 
-import { getTrackImageUrl } from "../../lib/api/trackImages";
-import { getAccessToken } from "../../lib/auth/token";
+import { fetchTrackImageUrl } from "../../lib/api/trackImages";
 
 type TrackImageProps = {
   spotifyTrackId: string;
@@ -27,10 +26,7 @@ export function TrackImage({
   fallbackIconSize = 18,
   resizeMode = "cover",
 }: TrackImageProps) {
-  const [source, setSource] = useState<{
-    uri: string;
-    headers: Record<string, string>;
-  } | null>(null);
+  const [source, setSource] = useState<{ uri: string } | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -39,16 +35,17 @@ export function TrackImage({
     setFailed(false);
     setSource(null);
 
-    getAccessToken().then((token) => {
-      if (cancelled || !token) {
-        return;
-      }
-
-      setSource({
-        uri: getTrackImageUrl(spotifyTrackId, { size: imageSize }),
-        headers: { Authorization: `Bearer ${token}` },
+    fetchTrackImageUrl(spotifyTrackId, imageSize)
+      .then((uri) => {
+        if (!cancelled) {
+          setSource({ uri });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setFailed(true);
+        }
       });
-    });
 
     return () => {
       cancelled = true;
