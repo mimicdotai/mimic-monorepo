@@ -126,6 +126,42 @@ async def get_track_image(
         ) from exc
 
 
+class TrackImageUrlResponse(BaseModel):
+    url: str
+
+
+@router.get("/{spotify_track_id}/image-url", response_model=TrackImageUrlResponse)
+async def get_track_image_url(
+    spotify_track_id: str,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    size: Annotated[
+        int | None,
+        Query(ge=16, le=2048, description="Preferred image height in pixels"),
+    ] = None,
+) -> TrackImageUrlResponse:
+    """Public artwork address for a track, for clients that cannot send a login with image requests."""
+    try:
+        image_url, _ = await resolve_track_image_redirect(
+            session,
+            current_user.id,
+            spotify_track_id,
+            preferred_size=size,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except SpotifyApiError as exc:
+        if exc.status_code == 404:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Track not found") from exc
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Failed to fetch track image from Spotify",
+        ) from exc
+    return TrackImageUrlResponse(url=image_url)
+
+
 @router.get("/{spotify_track_id}/meaning", response_model=TrackMeaningResponse)
 async def get_track_meaning(
     spotify_track_id: str,

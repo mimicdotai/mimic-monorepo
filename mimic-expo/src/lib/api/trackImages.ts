@@ -1,27 +1,42 @@
-import { API_BASE_URL } from "../config";
+import { apiFetch } from "./client";
 
-export type TrackImageOptions = {
-  size?: number;
-  redirect?: boolean;
-};
+// Artwork addresses are public Spotify CDN links, so they can be kept for the session.
+const resolvedUrls = new Map<string, string>();
+const inFlight = new Map<string, Promise<string>>();
 
-export function getTrackImageUrl(
+/**
+ * Public address of a track's album artwork.
+ *
+ * The app asks the API for the address (with the user's login) and then loads the
+ * picture straight from Spotify's CDN, because image requests on Android do not
+ * reliably carry the Authorization header.
+ */
+export function fetchTrackImageUrl(
   spotifyTrackId: string,
-  options: TrackImageOptions = {},
-): string {
-  const params = new URLSearchParams();
+  size?: number,
+): Promise<string> {
+  const key = `${spotifyTrackId}:${size ?? "default"}`;
 
-  if (options.redirect) {
-    params.set("redirect", "true");
+  const known = resolvedUrls.get(key);
+  if (known) {
+    return Promise.resolve(known);
+  }
+  const running = inFlight.get(key);
+  if (running) {
+    return running;
   }
 
-  if (options.size !== undefined) {
-    params.set("size", String(options.size));
-  }
-
-  const query = params.toString();
-  const encodedId = encodeURIComponent(spotifyTrackId);
-  console.log("getTrackImageUrl", `${API_BASE_URL}/tracks/${encodedId}/image${query ? `?${query}` : ""}`);
-
-  return `${API_BASE_URL}/tracks/${encodedId}/image${query ? `?${query}` : ""}`;
+  const query = size !== undefined ? `?size=${size}` : "";
+  const request = apiFetch<{ url: string }>(
+    `/tracks/${encodeURIComponent(spotifyTrackId)}/image-url${query}`,
+  )
+    .then((response) => {
+      resolvedUrls.set(key, response.url);
+      return response.url;
+    })
+    .finally(() => {
+      inFlight.delete(key);
+    });
+  inFlight.set(key, request);
+  return request;
 }
