@@ -1,6 +1,9 @@
 #!/bin/sh
 set -e
 
+# Report a missing or malformed setting in one readable message instead of a traceback.
+python -m app.preflight
+
 if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
   echo "Running database migrations..."
   alembic upgrade head
