@@ -1,4 +1,3 @@
-import asyncio
 import hashlib
 import logging
 import uuid
@@ -11,8 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.data.supported_languages import validate_language_code
 from app.db.models import Playlist, PlaylistTrack, TrackLyrics
-from app.services.openai_client import OpenAIError, generate_flashcard_content, synthesize_speech
-from app.services.r2_storage import upload_audio
+from app.services.openai_client import OpenAIError, generate_flashcard_content
 
 logger = logging.getLogger(__name__)
 
@@ -59,9 +57,6 @@ def ensure_flashcard_services_configured() -> None:
         name
         for name, value in {
             "OPENAI_COMPATIBLE_KEY": settings.openai_compatible_key,
-            "S3_URL": settings.s3_url,
-            "S3_ACCESS_ID": settings.s3_access_id,
-            "S3_SECRET_ACCESS_KEY": settings.s3_secret_access_key,
         }.items()
         if not value
     ]
@@ -204,25 +199,6 @@ async def generate_flashcard_draft(
     if not meaning or not example_translation:
         raise OpenAIError(status_code=503, message="OpenAI returned incomplete flashcard content")
 
-    audio_prefix = f"flashcards/{user_id}/{cache_key[:16]}"
-    word_tts = reading or front_word
-    word_audio, example_audio, snippet_audio = await asyncio.gather(
-        synthesize_speech(word_tts),
-        synthesize_speech(example_lyric),
-        synthesize_speech(context_line),
-    )
-
-    async def _maybe_upload(key: str, data: bytes) -> str | None:
-        if not data:
-            return None
-        return await upload_audio(key=key, data=data)
-
-    word_url, example_url, snippet_url = await asyncio.gather(
-        _maybe_upload(f"{audio_prefix}/word.mp3", word_audio),
-        _maybe_upload(f"{audio_prefix}/example.mp3", example_audio),
-        _maybe_upload(f"{audio_prefix}/snippet.mp3", snippet_audio),
-    )
-
     draft = FlashcardDraft(
         front_word=front_word,
         reading=reading,
@@ -237,10 +213,11 @@ async def generate_flashcard_draft(
             "lyric_snippet_start_ms": None,
             "lyric_snippet_label": None,
         },
+        # The app reads cards aloud with the phone's own voice, so no audio files are made.
         audio={
-            "word_url": word_url,
-            "example_url": example_url,
-            "snippet_url": snippet_url,
+            "word_url": None,
+            "example_url": None,
+            "snippet_url": None,
         },
     )
     _store_cached_draft(cache_key, draft)

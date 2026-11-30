@@ -399,7 +399,7 @@ export default function TrackDetailScreen() {
           <ActivityIndicator color="#ffffff" size="large" />
           <Text className="mt-4 text-[16px] text-white">Generating card…</Text>
           <Text className="mt-2 text-[14px] text-[#888888]">
-            Mimic is filling in meaning, reading, and audio
+            Mimic is filling in meaning and reading
           </Text>
         </View>
       ) : null}

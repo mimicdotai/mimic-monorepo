@@ -26,7 +26,7 @@ import {
   type SubmitReviewResponse,
 } from "../../lib/api/flashcards";
 import { fetchLanguagePreference } from "../../lib/api/languagePreference";
-import { playAudioUrl, stopActiveAudio } from "../../lib/flashcards/audio";
+import { speakText, stopActiveAudio } from "../../lib/flashcards/audio";
 import {
   filterAvailableCards,
   formatRatingLabel,
@@ -265,19 +265,16 @@ export default function ReviewSessionScreen() {
       return;
     }
 
-    const audioUrl =
+    // Front: the word or line being tested. Back: the example line from the song.
+    const text =
       phase === "back"
-        ? currentCard.audio.example_url ?? currentCard.audio.word_url
-        : currentCard.audio.word_url;
-
-    if (!audioUrl) {
-      return;
-    }
+        ? currentCard.example_lyric || currentCard.front_word
+        : currentCard.front_word;
 
     try {
-      await playAudioUrl(audioUrl);
+      await speakText(text, currentCard.language);
     } catch {
-      Alert.alert("Playback failed", "Could not play audio.");
+      Alert.alert("Playback failed", "Your phone has no voice for this language.");
     }
   }, [currentCard, phase]);
 
@@ -390,11 +387,7 @@ export default function ReviewSessionScreen() {
               selectionType={selectionType}
               side={phase === "front" ? "front" : "back"}
               onPlayAudio={handlePlayAudio}
-              audioUrl={
-                phase === "back"
-                  ? currentCard.audio.example_url ?? currentCard.audio.word_url
-                  : currentCard.audio.word_url
-              }
+              canPlayAudio
             />
 
             {pendingAgainCount > 0 ? (

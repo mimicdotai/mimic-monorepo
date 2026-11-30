@@ -1,54 +1,42 @@
-import {
-  createAudioPlayer,
-  setAudioModeAsync,
-  type AudioPlayer,
-} from "expo-audio";
+import * as Speech from "expo-speech";
 
-let activePlayer: AudioPlayer | null = null;
-let statusSubscription: { remove: () => void } | null = null;
-let audioModeConfigured = false;
+// The phone's own text-to-speech voices, keyed by the app's study-language codes.
+const SPEECH_LOCALES: Record<string, string> = {
+  ja: "ja-JP",
+  it: "it-IT",
+  fr: "fr-FR",
+  ne: "ne-NP",
+  no: "nb-NO",
+};
 
-async function ensureAudioMode(): Promise<void> {
-  if (audioModeConfigured) {
-    return;
+/**
+ * Read text aloud with the device's built-in voice for the given study language.
+ * Resolves when speaking ends or is interrupted; rejects if the device cannot speak it.
+ */
+export function speakText(text: string, language?: string | null): Promise<void> {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return Promise.resolve();
   }
 
-  await setAudioModeAsync({
-    playsInSilentMode: true,
-    interruptionMode: "duckOthers",
+  const code = (language ?? "").trim().toLowerCase();
+  const locale = SPEECH_LOCALES[code] ?? (code || undefined);
+
+  return new Promise((resolve, reject) => {
+    // Speech queues by default; stop first so a new tap replaces what is playing.
+    Speech.stop()
+      .catch(() => undefined)
+      .then(() => {
+        Speech.speak(trimmed, {
+          language: locale,
+          onDone: () => resolve(),
+          onStopped: () => resolve(),
+          onError: (error) => reject(error),
+        });
+      });
   });
-  audioModeConfigured = true;
-}
-
-function releaseActivePlayer(): void {
-  if (statusSubscription) {
-    statusSubscription.remove();
-    statusSubscription = null;
-  }
-
-  if (activePlayer) {
-    activePlayer.pause();
-    activePlayer.remove();
-    activePlayer = null;
-  }
-}
-
-export async function playAudioUrl(url: string): Promise<void> {
-  await ensureAudioMode();
-  releaseActivePlayer();
-
-  const player = createAudioPlayer(url);
-  activePlayer = player;
-
-  statusSubscription = player.addListener("playbackStatusUpdate", (status) => {
-    if (status.didJustFinish) {
-      releaseActivePlayer();
-    }
-  });
-
-  player.play();
 }
 
 export async function stopActiveAudio(): Promise<void> {
-  releaseActivePlayer();
+  await Speech.stop().catch(() => undefined);
 }

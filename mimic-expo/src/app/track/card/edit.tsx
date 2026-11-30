@@ -19,7 +19,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { TrackImage } from "../../../components/track/TrackImage";
 import { ApiError } from "../../../lib/api/client";
 import { createFlashcard, deleteFlashcard } from "../../../lib/api/flashcards";
-import { playAudioUrl, stopActiveAudio } from "../../../lib/flashcards/audio";
+import { speakText, stopActiveAudio } from "../../../lib/flashcards/audio";
 import {
   clearFlashcardDraft,
   draftToCreateRequest,
@@ -168,47 +168,42 @@ export default function EditCardScreen() {
   }, [draft, isDeleting]);
 
   const handlePlaySnippet = useCallback(async () => {
-    if (!draft) {
-      return;
-    }
-
-    const audioUrl = draft.audioSnippetUrl ?? draft.audioExampleUrl;
-    if (!audioUrl) {
-      Alert.alert("No audio", "Audio for this snippet is not available yet.");
+    if (!draft?.exampleLyric.trim()) {
+      Alert.alert("No audio", "There is no example line to read yet.");
       return;
     }
 
     try {
       setIsPlayingSnippet(true);
-      await playAudioUrl(audioUrl);
+      await speakText(draft.exampleLyric, draft.language);
     } catch {
-      Alert.alert("Playback failed", "Could not play the audio snippet.");
+      Alert.alert("Playback failed", "Your phone has no voice for this language.");
     } finally {
       setIsPlayingSnippet(false);
     }
   }, [draft]);
 
   const handlePlayExample = useCallback(async () => {
-    if (!draft?.audioExampleUrl) {
+    if (!draft?.exampleLyric.trim()) {
       return;
     }
 
     try {
-      await playAudioUrl(draft.audioExampleUrl);
+      await speakText(draft.exampleLyric, draft.language);
     } catch {
-      Alert.alert("Playback failed", "Could not play example audio.");
+      Alert.alert("Playback failed", "Your phone has no voice for this language.");
     }
   }, [draft]);
 
   const handlePlayWord = useCallback(async () => {
-    if (!draft?.audioWordUrl) {
+    if (!draft?.frontWord.trim()) {
       return;
     }
 
     try {
-      await playAudioUrl(draft.audioWordUrl);
+      await speakText(draft.frontWord, draft.language);
     } catch {
-      Alert.alert("Playback failed", "Could not play word audio.");
+      Alert.alert("Playback failed", "Your phone has no voice for this language.");
     }
   }, [draft]);
 
@@ -304,7 +299,7 @@ export default function EditCardScreen() {
                 value={draft.reading}
                 onChangeText={(reading) => updateDraft({ reading })}
               />
-              {draft.audioWordUrl ? (
+              {draft.frontWord.trim() ? (
                 <Pressable
                   className="h-11 w-11 items-center justify-center active:opacity-70"
                   onPress={handlePlayWord}
@@ -327,7 +322,7 @@ export default function EditCardScreen() {
         <View className="mt-4">
           <View className="mb-2 flex-row items-center justify-between">
             <FieldLabel>EXAMPLE - FROM LYRICS</FieldLabel>
-            {draft.audioExampleUrl ? (
+            {draft.exampleLyric.trim() ? (
               <Pressable
                 className="flex-row items-center active:opacity-70"
                 onPress={handlePlayExample}
@@ -391,7 +386,7 @@ export default function EditCardScreen() {
 
           <Pressable
             className="mt-4 flex-row items-center justify-between border border-[#333333] px-3 py-3 active:opacity-80 disabled:opacity-50"
-            disabled={isPlayingSnippet || !(draft.audioSnippetUrl ?? draft.audioExampleUrl)}
+            disabled={isPlayingSnippet || !draft.exampleLyric.trim()}
             onPress={handlePlaySnippet}
           >
             <View className="flex-row items-center">

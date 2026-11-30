@@ -8,7 +8,7 @@ type ReviewCardContentProps = {
   selectionType: FlashcardSelectionType;
   side: "front" | "back";
   onPlayAudio: () => void;
-  audioUrl: string | null;
+  canPlayAudio: boolean;
 };
 
 export function ReviewCardContent({
@@ -16,7 +16,7 @@ export function ReviewCardContent({
   selectionType,
   side,
   onPlayAudio,
-  audioUrl,
+  canPlayAudio,
 }: ReviewCardContentProps) {
   const readingLabel = card.reading ? `(${card.reading})` : "";
   const isWord = selectionType === "word";
@@ -26,7 +26,7 @@ export function ReviewCardContent({
       <View className="items-center px-2">
         <Pressable
           className="mb-8 h-16 w-16 items-center justify-center rounded-full border border-[#333333] active:opacity-80 disabled:opacity-40"
-          disabled={!audioUrl}
+          disabled={!canPlayAudio}
           onPress={onPlayAudio}
         >
           <FontAwesome5 name="volume-up" size={20} color="#ffffff" />
@@ -64,7 +64,7 @@ export function ReviewCardContent({
     <View className="items-center px-2">
       <Pressable
         className="mb-8 h-16 w-16 items-center justify-center rounded-full border border-[#333333] active:opacity-80 disabled:opacity-40"
-        disabled={!audioUrl}
+        disabled={!canPlayAudio}
         onPress={onPlayAudio}
       >
         <FontAwesome5 name="volume-up" size={20} color="#ffffff" />
