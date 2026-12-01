@@ -267,3 +267,14 @@ export function submitFlashcardReview(
     body: JSON.stringify({ rating }),
   });
 }
+
+export type ReviewStreak = {
+  current_streak: number;
+  reviews_today: number;
+  reviewed_today: boolean;
+};
+
+/** Days in a row with at least one card reviewed. */
+export function fetchReviewStreak(): Promise<ReviewStreak> {
+  return apiFetch<ReviewStreak>("/flashcards/streak");
+}

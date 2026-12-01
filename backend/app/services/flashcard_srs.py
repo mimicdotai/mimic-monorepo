@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 from sqlalchemy import func, or_, select
@@ -163,6 +163,39 @@ async def get_deck_stats(
         reviewed_today=reviewed_today,
         available_now=sum(1 for card in cards if card.srs_state == "new" or card.due_at <= now),
     )
+
+
+def streak_from_days(days: set[date], today: date) -> int:
+    """Days in a row with at least one review, counting back from today.
+
+    A day that has no review yet does not break the streak until it is over, so the count
+    starts from yesterday when today is still empty.
+    """
+    day = today if today in days else today - timedelta(days=1)
+    streak = 0
+    while day in days:
+        streak += 1
+        day -= timedelta(days=1)
+    return streak
+
+
+async def get_review_streak(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    now: datetime | None = None,
+) -> tuple[int, int]:
+    """(current streak in days, reviews done today), by UTC day like the rest of the schedule."""
+    now = now or datetime.now(UTC)
+    today = now.astimezone(UTC).date()
+    result = await session.execute(
+        select(FlashcardReview.reviewed_at).where(
+            FlashcardReview.user_id == user_id,
+            FlashcardReview.reviewed_at >= now - timedelta(days=400),
+        )
+    )
+    review_days = [reviewed_at.astimezone(UTC).date() for reviewed_at in result.scalars().all()]
+    return streak_from_days(set(review_days), today), sum(1 for day in review_days if day == today)
 
 
 async def get_daily_overview(

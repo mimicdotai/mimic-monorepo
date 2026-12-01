@@ -21,6 +21,7 @@ from app.services.flashcard_generation import (
 )
 from app.services.openai_client import OpenAIError
 from app.services.flashcard_srs import (
+    get_review_streak,
     ReviewRating,
     format_scheduled_label,
     get_daily_overview,
@@ -291,6 +292,26 @@ def _resolve_list_language(user: User, language: str | None) -> str | None:
     if raw is None:
         return None
     return validate_language_code(raw)
+
+
+class ReviewStreakResponse(BaseModel):
+    current_streak: int
+    reviews_today: int
+    reviewed_today: bool
+
+
+@router.get("/streak", response_model=ReviewStreakResponse)
+async def get_streak(
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> ReviewStreakResponse:
+    """How many days in a row the user has reviewed at least one card."""
+    current_streak, reviews_today = await get_review_streak(session, user.id)
+    return ReviewStreakResponse(
+        current_streak=current_streak,
+        reviews_today=reviews_today,
+        reviewed_today=reviews_today > 0,
+    )
 
 
 @router.get("/daily", response_model=DailyFlashcardsResponse)

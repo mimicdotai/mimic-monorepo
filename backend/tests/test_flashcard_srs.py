@@ -68,3 +68,17 @@ def test_cards_added_after_todays_reviews_are_still_available() -> None:
 
     stats = DeckStats("vocabulary", "word", "Vocabulary", "", 0, 6, 2, 1, 3, 3, 4, available_now=2)
     assert stats.available_now == 2
+
+
+def test_streak_counts_back_from_today_and_forgives_an_unfinished_today() -> None:
+    from datetime import date
+
+    from app.services.flashcard_srs import streak_from_days
+
+    today = date(2026, 3, 10)
+    assert streak_from_days(set(), today) == 0
+    assert streak_from_days({date(2026, 3, 10), date(2026, 3, 9), date(2026, 3, 8)}, today) == 3
+    # Nothing reviewed yet today: yesterday's run still stands.
+    assert streak_from_days({date(2026, 3, 9), date(2026, 3, 8)}, today) == 2
+    # A missed day ends it.
+    assert streak_from_days({date(2026, 3, 8), date(2026, 3, 7)}, today) == 0
