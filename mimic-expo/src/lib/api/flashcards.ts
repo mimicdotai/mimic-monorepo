@@ -270,6 +270,8 @@ export function submitFlashcardReview(
 
 export type ReviewStreak = {
   current_streak: number;
+  /** Best run so far. Missing on older servers. */
+  longest_streak?: number;
   reviews_today: number;
   reviewed_today: boolean;
 };

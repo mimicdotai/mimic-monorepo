@@ -49,8 +49,9 @@ export function flashcardDraftFromApi(
     selectionType,
     language,
     frontWord: draft.front_word,
-    reading: draft.reading,
-    meaning: draft.meaning,
+    // The server sends no reading for languages that do not need one.
+    reading: draft.reading ?? "",
+    meaning: draft.meaning ?? "",
     exampleLyric: draft.example_lyric,
     exampleTranslation: draft.example_translation,
     notes: draft.notes ?? "",

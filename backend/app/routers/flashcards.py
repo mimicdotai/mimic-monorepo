@@ -296,6 +296,8 @@ def _resolve_list_language(user: User, language: str | None) -> str | None:
 
 class ReviewStreakResponse(BaseModel):
     current_streak: int
+    # Best run so far; rewards stay unlocked after a streak ends.
+    longest_streak: int = 0
     reviews_today: int
     reviewed_today: bool
 
@@ -306,9 +308,10 @@ async def get_streak(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> ReviewStreakResponse:
     """How many days in a row the user has reviewed at least one card."""
-    current_streak, reviews_today = await get_review_streak(session, user.id)
+    current_streak, reviews_today, best = await get_review_streak(session, user.id)
     return ReviewStreakResponse(
         current_streak=current_streak,
+        longest_streak=max(best, current_streak),
         reviews_today=reviews_today,
         reviewed_today=reviews_today > 0,
     )

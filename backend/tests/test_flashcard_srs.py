@@ -82,3 +82,13 @@ def test_streak_counts_back_from_today_and_forgives_an_unfinished_today() -> Non
     assert streak_from_days({date(2026, 3, 9), date(2026, 3, 8)}, today) == 2
     # A missed day ends it.
     assert streak_from_days({date(2026, 3, 8), date(2026, 3, 7)}, today) == 0
+
+
+def test_longest_streak_finds_the_best_run() -> None:
+    from datetime import date
+
+    from app.services.flashcard_srs import longest_streak
+
+    days = {date(2026, 3, d) for d in (1, 2, 3, 7, 8, 20)}
+    assert longest_streak(days) == 3
+    assert longest_streak(set()) == 0

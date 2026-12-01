@@ -27,6 +27,16 @@
           "resizeMode": "contain",
           "backgroundColor": "#000000"
         }
+      ],
+      [
+        "expo-media-library",
+        {
+          "savePhotosPermission": "Mimic saves the wallpapers you download to your photos.",
+          "photosPermission": false,
+          "granularPermissions": [
+            "photo"
+          ]
+        }
       ]
     ],
     "extra": {
