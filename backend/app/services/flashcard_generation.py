@@ -208,7 +208,7 @@ async def generate_flashcard_draft(
     if track is None:
         raise LookupError("Track or lyrics not found")
 
-    use_ai = bool(get_settings().openai_compatible_key)
+    use_ai = get_settings().ai_enabled_for("cards")
     if use_ai:
         ai_data = await generate_flashcard_content(
             selection_type=selection_type,

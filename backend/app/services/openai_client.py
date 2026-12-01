@@ -97,6 +97,25 @@ async def generate_flashcard_content(
     return data
 
 
+def _meaning_from_content(content: object) -> str:
+    """Pull the meaning out of a model reply, whether or not it kept to the JSON format."""
+    if not isinstance(content, str):
+        return ""
+    text = content.strip()
+    # Some providers wrap JSON in a Markdown code fence.
+    if text.startswith("```"):
+        text = text.strip("`").strip()
+        if text[:4].lower() == "json":
+            text = text[4:].strip()
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return text
+    if isinstance(data, dict):
+        return str(data.get("meaning") or "").strip()
+    return text
+
+
 async def generate_track_meaning_text(
     *,
     track_name: str,
@@ -133,28 +152,34 @@ async def generate_track_meaning_text(
     }
 
     timeout = settings.openai_request_timeout_seconds
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        response = await client.post(
-            f"{_base_url()}/chat/completions",
-            headers=_headers(),
-            json=payload,
-        )
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.post(
+                f"{_base_url()}/chat/completions",
+                headers=_headers(),
+                json=payload,
+            )
+    except httpx.TimeoutException as exc:
+        raise OpenAIError(status_code=504, message="The AI service timed out") from exc
+    except httpx.HTTPError as exc:
+        raise OpenAIError(status_code=502, message="The AI service could not be reached") from exc
 
     if response.status_code in {408, 504}:
-        raise OpenAIError(status_code=504, message="OpenAI request timed out")
-    if response.status_code == 503:
-        raise OpenAIError(status_code=503, message="OpenAI service unavailable")
+        raise OpenAIError(status_code=504, message="The AI service timed out")
     if response.is_error:
-        raise OpenAIError(
-            status_code=response.status_code,
-            message=response.text[:500],
-        )
+        # Never pass the provider's own status on: a 401 from it would sign the app user out.
+        logger.error("AI meaning request failed (%s): %s", response.status_code, response.text[:500])
+        reason = "is out of free quota or rate limited" if response.status_code == 429 else "rejected the request"
+        raise OpenAIError(status_code=502, message=f"The AI service {reason}")
 
-    content = response.json()["choices"][0]["message"]["content"]
-    data = json.loads(content)
-    meaning = str(data.get("meaning") or "").strip()
+    try:
+        content = response.json()["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise OpenAIError(status_code=502, message="The AI service returned an unreadable answer") from exc
+
+    meaning = _meaning_from_content(content)
     if not meaning:
-        raise OpenAIError(status_code=503, message="OpenAI returned empty track meaning")
+        raise OpenAIError(status_code=502, message="The AI service returned an empty meaning")
     return meaning
 
 

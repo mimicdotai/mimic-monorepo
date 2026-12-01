@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     openai_tts_model: str = "tts-1"
     openai_tts_voice: str = "nova"
     openai_request_timeout_seconds: int = 60
+    # Which features use the AI model when a key is set: "all", or a comma-separated list of
+    # "meaning", "cards" and "translation". The rest use dictionaries and machine translation.
+    ai_features: str = "all"
 
     # Without OPENAI_COMPATIBLE_KEY, flashcards and line translations are filled from free
     # dictionaries and machine translation. DeepL is used when a key is set, otherwise MyMemory;
@@ -74,6 +77,12 @@ class Settings(BaseSettings):
     flashcard_generate_rate_window_seconds: int = 60
 
     track_image_cache_ttl_seconds: int = 86400
+
+    def ai_enabled_for(self, feature: str) -> bool:
+        if not self.openai_compatible_key:
+            return False
+        chosen = {item.strip().lower() for item in self.ai_features.split(",") if item.strip()}
+        return "all" in chosen or feature in chosen
 
     @field_validator("public_api_url", mode="before")
     @classmethod

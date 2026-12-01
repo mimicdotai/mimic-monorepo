@@ -4,8 +4,8 @@ import { Pressable, Text, View } from "react-native";
 export type SongDetailTab = "meaning" | "lyrics" | "flashcards";
 
 const TABS: { id: SongDetailTab; label: string }[] = [
-  { id: "meaning", label: "Meaning" },
   { id: "lyrics", label: "Lyrics" },
+  { id: "meaning", label: "Meaning" },
   { id: "flashcards", label: "Flash cards" },
 ];
 

@@ -238,7 +238,7 @@ async def get_or_generate_lyric_translation(
         )
 
     settings = get_settings()
-    use_ai = bool(settings.openai_compatible_key)
+    use_ai = settings.ai_enabled_for("translation")
 
     failed_at = _recent_failures.get(spotify_track_id)
     if failed_at is not None and datetime.now(UTC) - failed_at < FAILURE_COOLDOWN:

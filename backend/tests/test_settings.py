@@ -64,3 +64,16 @@ def test_validation_errors_do_not_echo_secret_values(monkeypatch: pytest.MonkeyP
     assert "hunter2" not in message
     assert "client-secret-value" not in message
     assert "token-key-value" not in message
+
+
+def test_ai_features_limits_which_features_use_the_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert load().ai_enabled_for("meaning") is False  # no key at all
+
+    monkeypatch.setenv("OPENAI_COMPATIBLE_KEY", "key")
+    assert load().ai_enabled_for("cards") is True  # default: everything
+
+    monkeypatch.setenv("AI_FEATURES", "meaning")
+    settings = load()
+    assert settings.ai_enabled_for("meaning") is True
+    assert settings.ai_enabled_for("cards") is False
+    assert settings.ai_enabled_for("translation") is False

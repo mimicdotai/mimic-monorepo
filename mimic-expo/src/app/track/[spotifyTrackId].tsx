@@ -67,7 +67,7 @@ export default function TrackDetailScreen() {
   const spotifyTrackId = params.spotifyTrackId;
 
   const [lyrics, setLyrics] = useState<Lyrics | null>(null);
-  const [activeTab, setActiveTab] = useState<SongDetailTab>("meaning");
+  const [activeTab, setActiveTab] = useState<SongDetailTab>("lyrics");
   const [trackFlashcards, setTrackFlashcards] = useState<Flashcard[]>([]);
   const [isBookmarked, setIsBookmarked] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
