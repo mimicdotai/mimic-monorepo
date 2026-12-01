@@ -11,7 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.deps import get_current_user
 from app.db.models import Playlist, User
 from app.db.session import get_session
+from app.services.lyrics import sync_user_lyrics_task
 from app.services.playlists import sync_user_playlists, sync_user_playlists_task
+from app.services.spotify_tokens import get_valid_spotify_access_token
+from app.services.starter_playlists import (
+    fetch_starter_playlist,
+    follow_playlist,
+    starter_playlist_id,
+)
 from app.services.spotify_api import SpotifyApiError
 from app.services.tracks import list_playlist_tracks_with_lyrics
 
@@ -76,6 +83,80 @@ async def list_playlists(
         .order_by(Playlist.name.asc())
     )
     return result.scalars().all()
+
+
+class StarterPlaylistResponse(BaseModel):
+    available: bool
+    spotify_id: str | None = None
+    name: str | None = None
+    description: str | None = None
+    image_url: str | None = None
+    saves: int | None = None
+    track_count: int | None = None
+
+
+class StarterPlaylistSaveResponse(BaseModel):
+    saved: bool
+    tracks_synced: int
+
+
+@router.get("/starter", response_model=StarterPlaylistResponse)
+async def get_starter_playlist(
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """The playlist suggested during onboarding for the user's study language, if one is set up."""
+    spotify_id = starter_playlist_id(current_user.preferred_language)
+    if spotify_id is None:
+        return StarterPlaylistResponse(available=False)
+    try:
+        access_token = await get_valid_spotify_access_token(session, current_user.id)
+        playlist = await fetch_starter_playlist(access_token, spotify_id)
+    except (ValueError, SpotifyApiError) as exc:
+        # A suggestion that cannot be shown must never block onboarding.
+        logger.warning("Starter playlist %s unavailable: %s", spotify_id, exc)
+        return StarterPlaylistResponse(available=False)
+    return StarterPlaylistResponse(
+        available=True,
+        spotify_id=playlist.spotify_id,
+        name=playlist.name,
+        description=playlist.description,
+        image_url=playlist.image_url,
+        saves=playlist.saves,
+        track_count=playlist.track_count,
+    )
+
+
+@router.post("/starter/save", response_model=StarterPlaylistSaveResponse)
+async def save_starter_playlist(
+    background_tasks: BackgroundTasks,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Save the starter playlist to the user's Spotify library and bring its songs into Mimic."""
+    spotify_id = starter_playlist_id(current_user.preferred_language)
+    if spotify_id is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No starter playlist for this language")
+    try:
+        access_token = await get_valid_spotify_access_token(session, current_user.id)
+        await follow_playlist(access_token, spotify_id)
+        result = await sync_user_playlists(session, current_user.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except SpotifyApiError as exc:
+        if exc.status_code in {401, 403}:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Spotify did not allow saving the playlist. Log out and log in again to grant permission.",
+            ) from exc
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Spotify could not save the playlist",
+        ) from exc
+
+    # Lyrics take a while; fetch them after answering.
+    background_tasks.add_task(sync_user_lyrics_task, current_user.id)
+    return StarterPlaylistSaveResponse(saved=True, tracks_synced=int(result.get("tracks_synced", 0)))
 
 
 @router.get("/{playlist_id}", response_model=PlaylistDetailResponse)

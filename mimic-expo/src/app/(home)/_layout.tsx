@@ -34,8 +34,7 @@ export default function HomeLayout() {
           return;
         }
 
-        router.replace("/language");
-        return;
+        // A network hiccup is no reason to send a signed-in user back through onboarding.
       }
 
       if (!cancelled) {

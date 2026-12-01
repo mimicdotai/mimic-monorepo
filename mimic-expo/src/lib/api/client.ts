@@ -13,8 +13,6 @@ export class ApiError extends Error {
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const token = await getAccessToken();
 
-  console.log("token", token);
-
   if (!token) {
     throw new ApiError(401, "Not authenticated");
   }

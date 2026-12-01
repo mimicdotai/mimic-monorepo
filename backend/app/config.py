@@ -33,10 +33,20 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 24 * 7  # 7 days
 
+    # The playlist-modify scopes are only used to save the onboarding starter playlist.
     spotify_scopes: str = (
         "user-read-email user-read-private playlist-read-private "
-        "playlist-read-collaborative user-library-read"
+        "playlist-read-collaborative user-library-read "
+        "playlist-modify-public playlist-modify-private"
     )
+
+    # Playlist suggested to new users, per study language: a Spotify playlist link or id.
+    # Leave unset to skip the suggestion for that language.
+    starter_playlist_ja: str | None = None
+    starter_playlist_it: str | None = None
+    starter_playlist_fr: str | None = None
+    starter_playlist_ne: str | None = None
+    starter_playlist_no: str | None = None
 
     database_url: str = Field(default=DEFAULT_DATABASE_URL, validate_default=True)
     token_encryption_key: str

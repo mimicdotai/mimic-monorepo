@@ -54,7 +54,8 @@ export default function OnboardingScreen() {
 
       if (result.type === "success") {
         await setAccessToken(result.accessToken);
-        router.push("/language");
+        // Home sends first-time users on to the language and starter-playlist steps.
+        router.replace("/");
         return;
       }
 

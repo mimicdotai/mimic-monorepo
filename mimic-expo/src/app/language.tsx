@@ -118,7 +118,8 @@ export default function LanguageScreen() {
 
     try {
       await updateLanguagePreference(selectedCode);
-      router.replace("/(home)");
+      // Next onboarding step; it forwards to the app when there is nothing to suggest.
+      router.replace("/starter-playlist");
     } catch (error) {
       if (error instanceof ApiError && error.status === 400) {
         Alert.alert("Invalid language", "Please choose a supported language.");

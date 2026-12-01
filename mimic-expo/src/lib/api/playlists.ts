@@ -50,3 +50,22 @@ export function fetchPlaylist(playlistId: string): Promise<PlaylistDetail> {
 export function syncPlaylists(): Promise<SyncResult> {
   return apiFetch<SyncResult>("/playlists/sync", { method: "POST" });
 }
+
+export type StarterPlaylist = {
+  available: boolean;
+  spotify_id: string | null;
+  name: string | null;
+  description: string | null;
+  image_url: string | null;
+  saves: number | null;
+  track_count: number | null;
+};
+
+/** The playlist suggested during onboarding for the chosen study language. */
+export function fetchStarterPlaylist(): Promise<StarterPlaylist> {
+  return apiFetch<StarterPlaylist>("/playlists/starter");
+}
+
+export function saveStarterPlaylist(): Promise<{ saved: boolean; tracks_synced: number }> {
+  return apiFetch("/playlists/starter/save", { method: "POST" });
+}
