@@ -1,11 +1,10 @@
 import { FontAwesome5 } from "@expo/vector-icons";
 import { Pressable, Text, View } from "react-native";
 
-export type SongDetailTab = "meaning" | "lyrics" | "flashcards";
+export type SongDetailTab = "lyrics" | "flashcards";
 
 const TABS: { id: SongDetailTab; label: string }[] = [
   { id: "lyrics", label: "Lyrics" },
-  { id: "meaning", label: "Meaning" },
   { id: "flashcards", label: "Flash cards" },
 ];
 

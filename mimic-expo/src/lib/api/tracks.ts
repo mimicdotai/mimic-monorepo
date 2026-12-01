@@ -30,31 +30,3 @@ export function fetchTracks(language?: string): Promise<TracksListResponse> {
 
   return apiFetch<TracksListResponse>(`/tracks${query}`);
 }
-
-export type TrackMeaning = {
-  spotify_track_id: string;
-  track_name: string;
-  artist_name: string;
-  language: string;
-  meaning: string;
-  cached: boolean;
-  model_name: string | null;
-  created_at: string;
-};
-
-export function fetchTrackMeaning(
-  spotifyTrackId: string,
-  language?: string,
-): Promise<TrackMeaning> {
-  const params = new URLSearchParams();
-  if (language) {
-    params.set("language", language);
-  }
-
-  const query = params.toString();
-  const encodedId = encodeURIComponent(spotifyTrackId);
-
-  return apiFetch<TrackMeaning>(
-    `/tracks/${encodedId}/meaning${query ? `?${query}` : ""}`,
-  );
-}

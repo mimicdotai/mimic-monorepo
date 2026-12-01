@@ -29,7 +29,6 @@ import {
 } from "../../components/track/SongDetailTabs";
 import { ApiError } from "../../lib/api/client";
 import { fetchFlashcards, type Flashcard } from "../../lib/api/flashcards";
-import { fetchTrackMeaning, type TrackMeaning } from "../../lib/api/tracks";
 import { useLyricsFlashcardCreation } from "../../lib/flashcards/useLyricsFlashcardCreation";
 import {
   fetchTrackLyrics,
@@ -39,22 +38,6 @@ import {
 import { splitLyricsStanzas } from "../../lib/lyrics/formatLyrics";
 import { useLyricWordTools } from "../../lib/lyrics/useLyricWordTools";
 import { useLyricsTranslation } from "../../lib/lyrics/useLyricsTranslation";
-
-function getTrackMeaningErrorMessage(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 404) {
-      return "Lyrics are not available for this track yet.";
-    }
-    if (error.status === 503) {
-      return "Meaning generation is not available right now.";
-    }
-    if (error.status === 504) {
-      return "Meaning generation timed out. Please try again.";
-    }
-  }
-
-  return "Could not load song meaning.";
-}
 
 export default function TrackDetailScreen() {
   const insets = useSafeAreaInsets();
@@ -76,9 +59,6 @@ export default function TrackDetailScreen() {
   const [flashcardsError, setFlashcardsError] = useState<string | null>(null);
   const [flashcardsPreviewCard, setFlashcardsPreviewCard] =
     useState<Flashcard | null>(null);
-  const [trackMeaning, setTrackMeaning] = useState<TrackMeaning | null>(null);
-  const [isMeaningLoading, setIsMeaningLoading] = useState(false);
-  const [meaningError, setMeaningError] = useState<string | null>(null);
 
   const loadLyrics = useCallback(async () => {
     if (!spotifyTrackId) {
@@ -108,30 +88,6 @@ export default function TrackDetailScreen() {
       setLoadError("Could not load song details.");
     } finally {
       setIsLoading(false);
-    }
-  }, [spotifyTrackId]);
-
-  const loadTrackMeaning = useCallback(async () => {
-    if (!spotifyTrackId) {
-      return;
-    }
-
-    setIsMeaningLoading(true);
-    setMeaningError(null);
-
-    try {
-      const meaning = await fetchTrackMeaning(spotifyTrackId);
-      setTrackMeaning(meaning);
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        router.replace("/");
-        return;
-      }
-
-      setTrackMeaning(null);
-      setMeaningError(getTrackMeaningErrorMessage(error));
-    } finally {
-      setIsMeaningLoading(false);
     }
   }, [spotifyTrackId]);
 
@@ -165,28 +121,6 @@ export default function TrackDetailScreen() {
   useEffect(() => {
     loadLyrics();
   }, [loadLyrics]);
-
-  useEffect(() => {
-    setTrackMeaning(null);
-    setMeaningError(null);
-  }, [spotifyTrackId]);
-
-  useEffect(() => {
-    if (
-      activeTab === "meaning" &&
-      spotifyTrackId &&
-      trackMeaning?.spotify_track_id !== spotifyTrackId &&
-      !isMeaningLoading
-    ) {
-      loadTrackMeaning();
-    }
-  }, [
-    activeTab,
-    spotifyTrackId,
-    trackMeaning?.spotify_track_id,
-    isMeaningLoading,
-    loadTrackMeaning,
-  ]);
 
   useEffect(() => {
     if (activeTab === "flashcards" || activeTab === "lyrics") {
@@ -323,34 +257,6 @@ export default function TrackDetailScreen() {
           contentContainerClassName="pb-6"
           showsVerticalScrollIndicator={false}
         >
-          {activeTab === "meaning" ? (
-            isMeaningLoading ? (
-              <View className="items-center py-12">
-                <ActivityIndicator color="#ffffff" size="large" />
-                <Text className="mt-4 text-[16px] text-white">Loading meaning…</Text>
-                <Text className="mt-2 text-center text-[14px] text-[#888888]">
-                  Mimic may explore the lyrics the first time you open this tab
-                </Text>
-              </View>
-            ) : meaningError ? (
-              <View className="items-center py-8">
-                <Text className="mb-4 text-center text-[16px] text-[#888888]">
-                  {meaningError}
-                </Text>
-                <Pressable
-                  className="border border-white px-6 py-3 active:opacity-80"
-                  onPress={loadTrackMeaning}
-                >
-                  <Text className="text-[16px] font-bold text-white">Retry</Text>
-                </Pressable>
-              </View>
-            ) : (
-              <Text className="text-[16px] leading-7 text-white">
-                {trackMeaning?.meaning}
-              </Text>
-            )
-          ) : null}
-
           {activeTab === "lyrics" ? (
             stanzas.length > 0 ? (
               <View>
