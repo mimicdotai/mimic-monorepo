@@ -259,7 +259,7 @@ Response (`200`):
 
 ## Flashcards
 
-Generate AI-filled flashcard drafts from lyrics selections (OpenAI text). The app reads cards aloud with the phone's own voice, so no audio files are generated and the `audio` URLs in responses are `null`; the R2 settings below are no longer needed for flashcards. Configure in `.env`:
+Generate flashcard drafts from lyrics selections. With `OPENAI_COMPATIBLE_KEY` set, an AI model fills the card. Without it, the card is filled from free sources: Jisho (Japanese words), English Wiktionary (other languages), `pykakasi` for kana readings, and machine translation for lines (DeepL if `DEEPL_API_KEY` is set, otherwise MyMemory; `MYMEMORY_EMAIL` raises its daily allowance). Anything those cannot supply is left blank for the user to type. Line translations (`GET /lyrics/{id}/translation`) follow the same rule. The app reads cards aloud with the phone's own voice, so no audio files are generated and the `audio` URLs in responses are `null`; the R2 settings below are no longer needed for flashcards. Configure in `.env`:
 
 ```
 OPENAI_COMPATIBLE_KEY=your_openai_api_key

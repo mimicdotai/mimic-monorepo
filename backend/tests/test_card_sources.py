@@ -1,0 +1,146 @@
+import asyncio
+
+import httpx
+import pytest
+
+from app.services import dictionary, flashcard_generation, translation
+from app.services.dictionary import WordEntry, parse_jisho, parse_wiktionary
+from app.services.readings import japanese_reading
+
+JISHO_PAYLOAD = {
+    "data": [
+        {
+            "slug": "語り合う",
+            "japanese": [{"word": "語り合う", "reading": "かたりあう"}],
+            "senses": [{"english_definitions": ["to talk together"], "parts_of_speech": ["Godan verb"]}],
+        }
+    ]
+}
+WIKTIONARY_PAYLOAD = {
+    "fr": [
+        {
+            "partOfSpeech": "Noun",
+            "language": "French",
+            "definitions": [
+                {"definition": '<a href="/wiki/suffering">suffering</a>, pain'},
+                {"definition": "<span>sufferance</span>&nbsp;(dated)"},
+            ],
+        }
+    ],
+    "en": [{"partOfSpeech": "Noun", "definitions": [{"definition": "not this one"}]}],
+}
+
+
+def test_parse_jisho_returns_meaning_reading_and_dictionary_form() -> None:
+    entry = parse_jisho(JISHO_PAYLOAD)
+    assert entry == WordEntry(
+        meaning="to talk together", reading="かたりあう", dictionary_form="語り合う", source="Jisho"
+    )
+
+
+def test_parse_jisho_handles_no_results() -> None:
+    assert parse_jisho({"data": []}) is None
+    assert parse_jisho("unexpected") is None
+
+
+def test_parse_wiktionary_picks_the_study_language_and_strips_markup() -> None:
+    entry = parse_wiktionary(WIKTIONARY_PAYLOAD, "fr")
+    assert entry is not None
+    assert entry.meaning == "suffering, pain; sufferance (dated)"
+
+
+def test_parse_wiktionary_norwegian_uses_bokmal_entries() -> None:
+    payload = {"nb": [{"definitions": [{"definition": "heart"}]}]}
+    entry = parse_wiktionary(payload, "no")
+    assert entry is not None and entry.meaning == "heart"
+    assert parse_wiktionary(payload, "it") is None
+
+
+def test_japanese_reading_only_for_text_with_kanji() -> None:
+    assert japanese_reading("汽笛") == "きてき"
+    assert japanese_reading("ラララ") is None
+    assert japanese_reading("hello") is None
+
+
+def _mymemory_client(handler) -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+def test_mymemory_translates_and_stops_when_the_allowance_runs_out() -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        text = request.url.params["q"]
+        calls.append(text)
+        if text == "deux":
+            return httpx.Response(
+                429,
+                json={"responseStatus": 429, "responseData": {"translatedText": "MYMEMORY WARNING: YOU USED ALL"}},
+            )
+        return httpx.Response(200, json={"responseStatus": 200, "responseData": {"translatedText": f"EN {text}"}})
+
+    async def run() -> list[str | None]:
+        async with _mymemory_client(handler) as client:
+            return await translation._translate_mymemory(client, ["un", "deux", "trois"], "fr")
+
+    assert asyncio.run(run()) == ["EN un", None, None]
+    assert calls == ["un", "deux"]  # nothing more is sent once the service says stop
+
+
+def test_deepl_maps_translations_back_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"].startswith("DeepL-Auth-Key ")
+        return httpx.Response(200, json={"translations": [{"text": "one"}, {"text": " "}]})
+
+    async def run() -> list[str | None]:
+        async with _mymemory_client(handler) as client:
+            return await translation._translate_deepl(client, ["a", "b"], "ja")
+
+    monkeypatch.setenv("DEEPL_API_KEY", "k")
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    try:
+        assert asyncio.run(run()) == ["one", None]
+    finally:
+        monkeypatch.delenv("DEEPL_API_KEY")
+        get_settings.cache_clear()
+
+
+def test_word_card_uses_dictionary_then_translation(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_lookup(word: str, language: str) -> WordEntry | None:
+        return WordEntry(meaning="to talk together", reading="かたりあう", dictionary_form="語り合う", source="Jisho")
+
+    async def fake_translate(text: str, language: str | None) -> str | None:
+        return "We talked about our dreams"
+
+    monkeypatch.setattr(flashcard_generation, "lookup_word", fake_lookup)
+    monkeypatch.setattr(flashcard_generation, "translate_text", fake_translate)
+
+    content = asyncio.run(
+        flashcard_generation._dictionary_flashcard_content(
+            selection_type="word", selected_text="語り合った", context_line="夢を語り合ったね", language="ja"
+        )
+    )
+    assert content["meaning"] == "to talk together"
+    assert content["reading"] == "かたりあう"
+    assert content["notes"] == "Dictionary form: 語り合う"
+    assert content["example_translation"] == "We talked about our dreams"
+
+
+def test_card_is_left_blank_when_every_service_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def nothing(*args: object) -> None:
+        return None
+
+    monkeypatch.setattr(flashcard_generation, "lookup_word", nothing)
+    monkeypatch.setattr(flashcard_generation, "translate_text", nothing)
+
+    content = asyncio.run(
+        flashcard_generation._dictionary_flashcard_content(
+            selection_type="word", selected_text="amore", context_line="Che confusione", language="it"
+        )
+    )
+    assert content["front_word"] == "amore"
+    assert content["meaning"] == ""
+    assert content["example_translation"] == ""
+    assert content["example_lyric"] == "Che confusione"

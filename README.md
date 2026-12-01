@@ -33,7 +33,7 @@ For full API documentation, auth flows, and endpoint reference, see [`backend/RE
 - [Python 3.12+](https://www.python.org/) and [uv](https://docs.astral.sh/uv/) for the API
 - [PostgreSQL](https://www.postgresql.org/)
 - A [Spotify Developer app](https://developer.spotify.com/dashboard)
-- Optional: OpenAI API key
+- Optional: OpenAI API key (without one, cards and translations use free dictionaries and machine translation)
 
 ## Quick start
 

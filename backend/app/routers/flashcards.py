@@ -77,7 +77,7 @@ class SaveFlashcardRequest(BaseModel):
     reading: str | None = Field(default=None, max_length=512)
     meaning: str = Field(min_length=1)
     example_lyric: str = Field(min_length=1)
-    example_translation: str = Field(min_length=1)
+    example_translation: str = ""
     language: str
     is_suspended: bool = False
     notes: str | None = None
