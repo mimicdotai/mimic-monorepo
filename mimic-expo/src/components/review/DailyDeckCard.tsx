@@ -14,8 +14,9 @@ type DailyDeckCardProps = {
 };
 
 export function DailyDeckCard({ deck, onPress }: DailyDeckCardProps) {
-  const progress =
-    deck.due_today > 0 ? Math.min(deck.reviewed_today / deck.due_today, 1) : 0;
+  // Share of today's work done: reviews finished against those still waiting.
+  const todayTotal = deck.reviewed_today + deck.remaining_today;
+  const progress = todayTotal > 0 ? deck.reviewed_today / todayTotal : 0;
   const canReview = deck.remaining_today > 0;
   const status = getDeckEmptyMessage(deck);
 

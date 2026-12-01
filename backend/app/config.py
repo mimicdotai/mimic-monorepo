@@ -39,7 +39,7 @@ class Settings(BaseSettings):
         "user-read-email user-read-private playlist-read-private "
         "playlist-read-collaborative user-library-read "
         "playlist-modify-public playlist-modify-private "
-        "user-modify-playback-state"
+        "user-modify-playback-state user-read-playback-state"
     )
 
     # Playlist suggested to new users, per study language: a Spotify playlist link or id.

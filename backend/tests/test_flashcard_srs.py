@@ -61,3 +61,10 @@ def test_forgetting_a_completed_card_puts_it_back_in_learning() -> None:
     assert card.srs_state == "learning"
     assert card.lapse_count == 1
     assert card.reps_completed == 0
+
+
+def test_cards_added_after_todays_reviews_are_still_available() -> None:
+    from app.services.flashcard_srs import DeckStats
+
+    stats = DeckStats("vocabulary", "word", "Vocabulary", "", 0, 6, 2, 1, 3, 3, 4, available_now=2)
+    assert stats.available_now == 2

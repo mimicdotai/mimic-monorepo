@@ -282,7 +282,7 @@ def _deck_stats_to_response(stats) -> DeckStatsResponse:
         review=stats.review,
         due_today=stats.due_today,
         reviewed_today=stats.reviewed_today,
-        remaining_today=max(0, stats.due_today - stats.reviewed_today),
+        remaining_today=stats.available_now,
     )
 
 
@@ -355,7 +355,7 @@ async def get_review_session(
         label=stats.label,
         due_today=stats.due_today,
         reviewed_today=stats.reviewed_today,
-        remaining_today=max(0, stats.due_today - stats.reviewed_today),
+        remaining_today=stats.available_now,
         queue=[_flashcard_to_review_response(card) for card in queue],
     )
 

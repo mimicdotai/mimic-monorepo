@@ -39,6 +39,8 @@ class DeckStats:
     review: int
     due_today: int
     reviewed_today: int
+    # Cards that can be studied right now: never-seen cards plus those whose time has come.
+    available_now: int = 0
 
 
 @dataclass
@@ -159,6 +161,7 @@ async def get_deck_stats(
         review=review,
         due_today=due_today,
         reviewed_today=reviewed_today,
+        available_now=sum(1 for card in cards if card.srs_state == "new" or card.due_at <= now),
     )
 
 
