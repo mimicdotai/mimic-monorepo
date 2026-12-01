@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.db.models import TrackLyrics, TrackLyricTranslation
 from app.services.openai_client import OpenAIError, generate_lyric_line_translations
+from app.services.translation import translate_texts, translation_provider_name
 
 logger = logging.getLogger(__name__)
 
@@ -173,6 +174,23 @@ async def _translate(track: TrackLyrics, source_lines: list[str], source_languag
     return lines
 
 
+async def _machine_translate(source_lines: list[str], source_language: str | None) -> list[dict]:
+    """Translate with a machine translation service (used when no AI key is configured)."""
+    translated = await translate_texts(source_lines, source_language)
+    missing = sum(1 for text in translated if text is None)
+    if missing > max(1, len(source_lines) // 10):
+        # Too patchy to keep: storing it would show gaps to everyone until the cache is cleared.
+        raise OpenAIError(status_code=503, message="The translation service is unavailable or out of quota")
+
+    lines: list[dict] = []
+    for source, text in zip(source_lines, translated, strict=True):
+        valid = _valid_translation(source, text)
+        if valid is not None and _comparable(valid) == _comparable(source):
+            valid = None
+        lines.append({"source": source, "translation": valid})
+    return lines
+
+
 async def get_or_generate_lyric_translation(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -220,8 +238,7 @@ async def get_or_generate_lyric_translation(
         )
 
     settings = get_settings()
-    if not settings.openai_compatible_key:
-        raise LyricTranslationConfigError("OpenAI is not configured")
+    use_ai = bool(settings.openai_compatible_key)
 
     failed_at = _recent_failures.get(spotify_track_id)
     if failed_at is not None and datetime.now(UTC) - failed_at < FAILURE_COOLDOWN:
@@ -243,7 +260,10 @@ async def get_or_generate_lyric_translation(
         await session.commit()
 
         try:
-            lines = await _translate(track, source_lines, source_language)
+            if use_ai:
+                lines = await _translate(track, source_lines, source_language)
+            else:
+                lines = await _machine_translate(source_lines, source_language)
         except OpenAIError:
             _recent_failures[spotify_track_id] = datetime.now(UTC)
             raise
@@ -254,7 +274,7 @@ async def get_or_generate_lyric_translation(
             "target_language": TARGET_LANGUAGE,
             "lines": lines,
             "prompt_version": PROMPT_VERSION,
-            "model_name": settings.model_name,
+            "model_name": settings.model_name if use_ai else translation_provider_name(source_language),
         }
         insert_stmt = insert(TrackLyricTranslation).values(**row)
         await session.execute(

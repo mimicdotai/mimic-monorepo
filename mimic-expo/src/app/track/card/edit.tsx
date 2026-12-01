@@ -100,6 +100,15 @@ export default function EditCardScreen() {
       return;
     }
 
+    // Without an AI model the meaning can come back empty; the card needs one to be useful.
+    if (!draft.meaning.trim()) {
+      Alert.alert(
+        "Add a meaning",
+        "We couldn't find a meaning for this one. Type it in the Meaning box, then save.",
+      );
+      return;
+    }
+
     setIsSaving(true);
 
     try {

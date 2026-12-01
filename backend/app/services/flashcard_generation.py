@@ -10,7 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.data.supported_languages import validate_language_code
 from app.db.models import Playlist, PlaylistTrack, TrackLyrics
+from app.services.dictionary import lookup_word
 from app.services.openai_client import OpenAIError, generate_flashcard_content
+from app.services.readings import japanese_reading
+from app.services.translation import translate_text
 
 logger = logging.getLogger(__name__)
 
@@ -52,16 +55,42 @@ _rate_limit_buckets: dict[uuid.UUID, list[datetime]] = {}
 
 
 def ensure_flashcard_services_configured() -> None:
-    settings = get_settings()
-    missing = [
-        name
-        for name, value in {
-            "OPENAI_COMPATIBLE_KEY": settings.openai_compatible_key,
-        }.items()
-        if not value
-    ]
-    if missing:
-        raise FlashcardConfigError(f"Missing configuration: {', '.join(missing)}")
+    """Nothing is required: without an AI key, cards are filled from dictionaries and translation."""
+
+
+async def _dictionary_flashcard_content(
+    *,
+    selection_type: str,
+    selected_text: str,
+    context_line: str,
+    language: str,
+) -> dict:
+    """Fill a card without an AI model. Any part that cannot be found is left for the user."""
+    reading = japanese_reading(selected_text) if language == "ja" else None
+    notes: str | None = None
+
+    if selection_type == "word":
+        entry = await lookup_word(selected_text, language)
+        if entry is not None:
+            meaning = entry.meaning
+            reading = entry.reading or reading
+            if entry.dictionary_form and entry.dictionary_form != selected_text:
+                notes = f"Dictionary form: {entry.dictionary_form}"
+        else:
+            meaning = await translate_text(selected_text, language) or ""
+        example_translation = await translate_text(context_line, language) or ""
+    else:
+        meaning = await translate_text(selected_text, language) or ""
+        example_translation = meaning
+
+    return {
+        "front_word": selected_text,
+        "reading": reading,
+        "meaning": meaning,
+        "example_lyric": context_line,
+        "example_translation": example_translation,
+        "notes": notes,
+    }
 
 
 def _selection_cache_key(
@@ -179,15 +208,24 @@ async def generate_flashcard_draft(
     if track is None:
         raise LookupError("Track or lyrics not found")
 
-    ai_data = await generate_flashcard_content(
-        selection_type=selection_type,
-        selected_text=selected_text,
-        context_line=context_line,
-        language=language,
-        track_name=track.track_name,
-        artist_name=track.artist_name,
-        full_lyrics=track.lyrics_body,
-    )
+    use_ai = bool(get_settings().openai_compatible_key)
+    if use_ai:
+        ai_data = await generate_flashcard_content(
+            selection_type=selection_type,
+            selected_text=selected_text,
+            context_line=context_line,
+            language=language,
+            track_name=track.track_name,
+            artist_name=track.artist_name,
+            full_lyrics=track.lyrics_body,
+        )
+    else:
+        ai_data = await _dictionary_flashcard_content(
+            selection_type=selection_type,
+            selected_text=selected_text,
+            context_line=context_line,
+            language=language,
+        )
 
     front_word = str(ai_data.get("front_word") or selected_text).strip()
     reading = ai_data.get("reading")
@@ -196,7 +234,7 @@ async def generate_flashcard_draft(
     example_translation = str(ai_data.get("example_translation") or "").strip()
     notes = ai_data.get("notes")
 
-    if not meaning or not example_translation:
+    if use_ai and (not meaning or not example_translation):
         raise OpenAIError(status_code=503, message="OpenAI returned incomplete flashcard content")
 
     draft = FlashcardDraft(
@@ -220,5 +258,7 @@ async def generate_flashcard_draft(
             "snippet_url": None,
         },
     )
-    _store_cached_draft(cache_key, draft)
+    if meaning:
+        # An incomplete draft is not kept, so asking again retries the look-ups.
+        _store_cached_draft(cache_key, draft)
     return draft

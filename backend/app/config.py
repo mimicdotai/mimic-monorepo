@@ -57,6 +57,13 @@ class Settings(BaseSettings):
     openai_tts_voice: str = "nova"
     openai_request_timeout_seconds: int = 60
 
+    # Without OPENAI_COMPATIBLE_KEY, flashcards and line translations are filled from free
+    # dictionaries and machine translation. DeepL is used when a key is set, otherwise MyMemory;
+    # MYMEMORY_EMAIL (any contact address) raises MyMemory's daily allowance.
+    deepl_api_key: str | None = None
+    deepl_api_url: str = "https://api-free.deepl.com"
+    mymemory_email: str | None = None
+
     s3_url: str | None = None
     s3_access_id: str | None = None
     s3_secret_access_key: str | None = None
