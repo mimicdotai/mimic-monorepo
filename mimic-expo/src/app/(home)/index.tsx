@@ -33,6 +33,7 @@ import {
   type PlaylistTrack,
 } from "../../lib/api/playlists";
 import {
+  fetchDailyFlashcards,
   fetchFlashcards,
   fetchReviewStreak,
   type ReviewStreak,
@@ -104,6 +105,7 @@ export default function HomeScreen() {
   const [showSaved, setShowSaved] = useState(false);
   const [savedTracks, setSavedTracks] = useState<PlaylistTrack[]>([]);
   const [streak, setStreak] = useState<ReviewStreak | null>(null);
+  const [reviewsToday, setReviewsToday] = useState(0);
 
   // Refreshed whenever the screen comes back into view, e.g. after a review session.
   useFocusEffect(
@@ -113,6 +115,16 @@ export default function HomeScreen() {
         .then((data) => {
           if (!cancelled) {
             setStreak(data);
+          }
+        })
+        .catch(() => {});
+      // Today's reviews are counted for the language being studied only.
+      fetchDailyFlashcards(selectedLanguageCode ?? undefined)
+        .then((data) => {
+          if (!cancelled) {
+            setReviewsToday(
+              data.decks.reduce((sum, deck) => sum + deck.reviewed_today, 0),
+            );
           }
         })
         .catch(() => {});
@@ -319,7 +331,7 @@ export default function HomeScreen() {
   );
 
   const dailyGoal = 10;
-  const dailyProgress = Math.min(streak?.reviews_today ?? 0, dailyGoal);
+  const dailyProgress = Math.min(reviewsToday, dailyGoal);
   const streakDays = streak?.current_streak ?? 0;
 
   const handleRewardPress = useCallback(() => {
