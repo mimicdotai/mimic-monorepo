@@ -62,7 +62,7 @@ export function useCardMoment({ spotifyTrackId, exampleLyric, savedStartMs }: Ca
 }
 
 function selectionLineIndex(selection: LyricsSelection): [number, number] | null {
-  const match = selection.id.match(/^(?:verse|word):(\d+)-(\d+)/);
+  const match = selection.id.match(/^(?:verse|word|range):(\d+)-(\d+)/);
   return match ? [Number(match[1]), Number(match[2])] : null;
 }
 

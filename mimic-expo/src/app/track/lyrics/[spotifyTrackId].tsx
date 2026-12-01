@@ -119,6 +119,8 @@ export default function TrackLyricsScreen() {
     [lyrics?.lyrics_body],
   );
 
+  // Dragging across words must not scroll the page underneath.
+  const [isSelectingText, setIsSelectingText] = useState(false);
   const timings = useLyricTimings(spotifyTrackId, stanzas);
   const {
     selection,
@@ -127,6 +129,7 @@ export default function TrackLyricsScreen() {
     flashcardWords,
     handleWordPress,
     handleVersePress,
+    handleRangeSelect,
     handleCreateCard,
     closePreview,
   } = useLyricsFlashcardCreation({
@@ -211,10 +214,11 @@ export default function TrackLyricsScreen() {
           className="flex-1 px-4"
           contentContainerClassName="pb-6 pt-2"
           showsVerticalScrollIndicator={false}
+          scrollEnabled={!isSelectingText}
         >
           <Text className="mb-6 text-[16px] leading-7 text-[#888888]">
-Tap a word to select it, or press and hold a line to select the
-            whole line. Green words already have a saved card. Use the
+            Tap a word to select it. Press and hold, then drag, to select
+            several words, or hold without moving to select the whole line. Green words already have a saved card. Use the
             translate button below to show English under every line.
           </Text>
 
@@ -229,6 +233,8 @@ Tap a word to select it, or press and hold a line to select the
                 highlight={wordTools.highlight}
                 onWordPress={handleWordPress}
                 onVersePress={handleVersePress}
+                onRangeSelect={handleRangeSelect}
+                onDragActiveChange={setIsSelectingText}
               />
               {translation.translations ? (
                 <TranslationFootnote partial={translation.partial} />

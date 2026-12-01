@@ -2,6 +2,7 @@ import { FontAwesome5 } from "@expo/vector-icons";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
 import { formatTimestamp } from "../../lib/spotify/playMoment";
+import { LyricLineRow } from "./LyricLineRow";
 import { StatusBadge } from "../flashcards/FlashcardBrowseRow";
 import type { Flashcard } from "../../lib/api/flashcards";
 import type { LyricWordToken, TextRange } from "../../lib/api/lyrics";
@@ -13,7 +14,6 @@ import {
   lyricLineKey,
   tokenizeLyricLine,
   verseSelectionId,
-  wordSelectionId,
   type LyricsSelection,
 } from "../../lib/lyrics/formatLyrics";
 
@@ -212,6 +212,16 @@ type TappableLyricsProps = {
     tokenIndex: number,
   ) => void;
   onVersePress: (verse: string, stanzaIndex: number, lineIndex: number) => void;
+  /** Several neighbouring words picked by holding and dragging along a line. */
+  onRangeSelect?: (
+    text: string,
+    stanzaIndex: number,
+    lineIndex: number,
+    startToken: number,
+    endToken: number,
+  ) => void;
+  /** True while the user is dragging a selection; the page should not scroll meanwhile. */
+  onDragActiveChange?: (active: boolean) => void;
 };
 
 export function TappableLyrics({
@@ -223,6 +233,8 @@ export function TappableLyrics({
   highlight,
   onWordPress,
   onVersePress,
+  onRangeSelect,
+  onDragActiveChange,
 }: TappableLyricsProps) {
   return (
     <View>
@@ -244,74 +256,32 @@ export function TappableLyrics({
                 : null;
 
             return (
-              <Pressable
+              <View
                 key={`line-${stanzaIndex}-${lineIndex}`}
                 accessibilityLabel={
                   translation ? `${line}. Translation: ${translation}` : undefined
                 }
-                className={`rounded-sm px-0.5 active:opacity-90 ${
+                className={`rounded-sm px-0.5 ${
                   translations ? "mb-4" : "mb-2"
                 } ${isVerseSelected ? "bg-white/20" : ""}`}
-                delayLongPress={450}
-                onLongPress={selectVerse}
               >
-                <View className="flex-row flex-wrap items-center">
-                  {tokens.map((token, tokenIndex) => {
-                    const tokenId = wordSelectionId(
-                      token.text,
-                      stanzaIndex,
-                      lineIndex,
-                      tokenIndex,
-                    );
-                    const isWordSelected = selectedId === tokenId;
-                    const hasFlashcard =
-                      token.tappable &&
-                      flashcardWords?.has(token.text) === true &&
-                      !isWordSelected;
-
-                    if (!token.tappable) {
-                      return (
-                        <Text
-                          key={tokenId}
-                          className="text-[18px] leading-8 text-white"
-                        >
-                          {token.text}
-                        </Text>
-                      );
-                    }
-
-                    return (
-                      <Pressable
-                        key={tokenId}
-                        className={`rounded-sm px-0.5 active:opacity-80 ${
-                          isWordSelected
-                            ? "bg-white/20"
-                            : hasFlashcard
-                              ? "border-b border-[#1DB954]"
-                              : ""
-                        }`}
-                        delayLongPress={450}
-                        onPress={() =>
-                          onWordPress(
-                            token.text,
-                            stanzaIndex,
-                            lineIndex,
-                            tokenIndex,
-                          )
-                        }
-                        onLongPress={selectVerse}
-                      >
-                        <Text
-                          className={`text-[18px] leading-8 ${
-                            hasFlashcard ? "text-[#1DB954]" : "text-white"
-                          }`}
-                        >
-                          {token.text}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                <LyricLineRow
+                  tokens={tokens}
+                  stanzaIndex={stanzaIndex}
+                  lineIndex={lineIndex}
+                  selectedId={selectedId}
+                  flashcardWords={flashcardWords}
+                  onWordTap={(word, tokenIndex) =>
+                    onWordPress(word, stanzaIndex, lineIndex, tokenIndex)
+                  }
+                  onLineHold={selectVerse}
+                  onRangeSelect={(text, startToken, endToken) =>
+                    onRangeSelect
+                      ? onRangeSelect(text, stanzaIndex, lineIndex, startToken, endToken)
+                      : selectVerse()
+                  }
+                  onDragActiveChange={onDragActiveChange}
+                />
                 {translation ? (
                   <Text
                     className={`mt-0.5 px-0.5 text-left text-[15px] leading-[22px] ${
@@ -335,7 +305,7 @@ export function TappableLyrics({
                       : translation}
                   </Text>
                 ) : null}
-              </Pressable>
+              </View>
             );
           })}
         </View>
@@ -366,13 +336,14 @@ export function FlashcardPreview({
   if (!selection) {
     return (
       <Text className="text-[16px] leading-7 text-[#888888]">
-        Create and tap flashcards here. Tap a word to select it, or press and
-        hold a line to select the full verse.
+        Create and tap flashcards here. Tap a word to select it, press and
+        hold then drag to select several words, or hold a line to select the full verse.
       </Text>
     );
   }
 
-  const typeLabel = selection.type === "word" ? "Word" : "Line";
+  const typeLabel =
+    selection.type === "word" ? "Word" : selection.id.startsWith("range:") ? "Phrase" : "Line";
   const info = wordInfo && wordInfo.selectionId === selection.id ? wordInfo : null;
 
   return (

@@ -79,6 +79,14 @@ async def _dictionary_flashcard_content(
         else:
             meaning = await translate_word(selected_text, language, context=context_line) or ""
         example_translation = await translate_text(context_line, language) or ""
+    elif selected_text.strip() != context_line.strip():
+        # A few words picked out of a line: translate them in the light of the whole line.
+        meaning = (
+            await translate_word(selected_text, language, context=context_line)
+            or await translate_text(selected_text, language)
+            or ""
+        )
+        example_translation = await translate_text(context_line, language) or ""
     else:
         meaning = await translate_text(selected_text, language) or ""
         example_translation = meaning
