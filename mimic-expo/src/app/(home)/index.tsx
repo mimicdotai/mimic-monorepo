@@ -1,9 +1,10 @@
 import { FontAwesome5 } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -32,6 +33,11 @@ import {
   type Playlist,
   type PlaylistTrack,
 } from "../../lib/api/playlists";
+import {
+  fetchFlashcards,
+  fetchReviewStreak,
+  type ReviewStreak,
+} from "../../lib/api/flashcards";
 import { fetchCurrentUser, type User } from "../../lib/api/user";
 import {
   getSelectedPlaylistId,
@@ -95,6 +101,52 @@ export default function HomeScreen() {
   >({});
   const [isLoadingPlaylistCounts, setIsLoadingPlaylistCounts] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  // Bookmark filter: only songs the user has made flashcards from.
+  const [showSaved, setShowSaved] = useState(false);
+  const [savedTracks, setSavedTracks] = useState<PlaylistTrack[]>([]);
+  const [streak, setStreak] = useState<ReviewStreak | null>(null);
+
+  // Refreshed whenever the screen comes back into view, e.g. after a review session.
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      fetchReviewStreak()
+        .then((data) => {
+          if (!cancelled) {
+            setStreak(data);
+          }
+        })
+        .catch(() => {});
+      fetchFlashcards(selectedLanguageCode ? { language: selectedLanguageCode } : {})
+        .then((data) => {
+          if (cancelled) {
+            return;
+          }
+          const bySong = new Map<string, PlaylistTrack>();
+          for (const card of data.flashcards) {
+            if (!bySong.has(card.spotify_track_id)) {
+              bySong.set(card.spotify_track_id, {
+                id: `saved-${card.spotify_track_id}`,
+                spotify_track_id: card.spotify_track_id,
+                name: card.source.track_name || "Unknown song",
+                artists: card.source.artist_name ? [card.source.artist_name] : [],
+                album_name: null,
+                duration_ms: null,
+                spotify_uri: null,
+                position: bySong.size,
+                added_at: null,
+                lyrics_language: card.language,
+              });
+            }
+          }
+          setSavedTracks(Array.from(bySong.values()));
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }, [selectedLanguageCode]),
+  );
   const [isLoading, setIsLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -107,18 +159,19 @@ export default function HomeScreen() {
   );
 
   const filteredTracks = useMemo(() => {
+    const source = showSaved ? savedTracks : tracks;
     const query = searchQuery.trim().toLowerCase();
     if (!query) {
-      return tracks;
+      return source;
     }
 
-    return tracks.filter(
+    return source.filter(
       (track) =>
         track.name.toLowerCase().includes(query) ||
         track.artists.some((artist) => artist.toLowerCase().includes(query)) ||
         track.album_name?.toLowerCase().includes(query),
     );
-  }, [searchQuery, tracks]);
+  }, [savedTracks, searchQuery, showSaved, tracks]);
 
   const loadPlaylistTracks = useCallback(async (playlistId: string) => {
     const detail = await fetchPlaylist(playlistId);
@@ -266,14 +319,31 @@ export default function HomeScreen() {
     [loadPlaylistTracks],
   );
 
-  const dailyProgress = Math.min(filteredTracks.length, 3);
   const dailyGoal = 10;
+  const dailyProgress = Math.min(streak?.reviews_today ?? 0, dailyGoal);
+  const streakDays = streak?.current_streak ?? 0;
+
+  const handleRewardPress = useCallback(() => {
+    const days = streak?.current_streak ?? 0;
+    const title = days === 0 ? "No streak yet" : `${days}-day streak`;
+    const today = streak?.reviewed_today
+      ? "You've already reviewed today, so today counts."
+      : "Review at least one card today to keep it going.";
+    Alert.alert(
+      title,
+      `Your streak is the number of days in a row you've reviewed at least one flashcard. ${today}`,
+    );
+  }, [streak]);
   const selectedPlaylistName =
     playlists.find((playlist) => playlist.id === selectedPlaylistId)?.name ?? null;
 
   const emptyTracksMessage = useMemo(() => {
     if (searchQuery.trim()) {
       return "No tracks match your search.";
+    }
+
+    if (showSaved) {
+      return "No saved songs yet. Songs you make flashcards from show up here.";
     }
 
     if (!selectedLanguageCode) {
@@ -293,6 +363,7 @@ export default function HomeScreen() {
     searchQuery,
     selectedLanguage?.name,
     selectedLanguageCode,
+    showSaved,
   ]);
 
   return (
@@ -326,11 +397,20 @@ export default function HomeScreen() {
               <FontAwesome5 name="chevron-down" size={12} color="#ffffff" />
             </Pressable>
 
-            <View className="flex-row items-center rounded-md border border-[#333333] px-3 py-2">
-              <FontAwesome5 name="fire" size={14} color="#ffffff" />
-              <Text className="ml-1 text-[14px] font-bold text-white">0</Text>
+            <Pressable
+              className="flex-row items-center rounded-md border border-[#333333] px-3 py-2 active:opacity-80"
+              onPress={handleRewardPress}
+              accessibilityRole="button"
+              accessibilityLabel={`${streakDays} day streak`}
+            >
+              <FontAwesome5
+                name="fire"
+                size={14}
+                color={streak?.reviewed_today ? "#ff8a3d" : "#ffffff"}
+              />
+              <Text className="ml-1 text-[14px] font-bold text-white">{streakDays}</Text>
               <Text className="ml-2 text-[14px] text-[#888888]">Reward</Text>
-            </View>
+            </Pressable>
           </View>
         </View>
 
@@ -365,11 +445,21 @@ export default function HomeScreen() {
               {selectedPlaylistName ?? "Choose playlist"}
             </Text>
           </Pressable>
-          <Pressable className="rounded-md border border-[#333333] p-3 active:opacity-80">
-            <FontAwesome5 name="heart" size={16} color="#ffffff" />
-          </Pressable>
-          <Pressable className="rounded-md border border-[#333333] p-3 active:opacity-80">
-            <FontAwesome5 name="bookmark" size={16} color="#ffffff" />
+          <Pressable
+            className={`rounded-md border p-3 active:opacity-80 ${
+              showSaved ? "border-[#1DB954]" : "border-[#333333]"
+            }`}
+            onPress={() => setShowSaved((current) => !current)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: showSaved }}
+            accessibilityLabel="Songs with saved cards"
+          >
+            <FontAwesome5
+              name="bookmark"
+              size={16}
+              solid={showSaved}
+              color={showSaved ? "#1DB954" : "#ffffff"}
+            />
           </Pressable>
         </View>
       </View>
@@ -406,7 +496,7 @@ export default function HomeScreen() {
               <Text className="text-center text-[16px] text-[#888888]">
                 {emptyTracksMessage}
               </Text>
-              {appliedLanguageFilter && tracks.length === 0 && !searchQuery.trim() ? (
+              {appliedLanguageFilter && !showSaved && tracks.length === 0 && !searchQuery.trim() ? (
                 <Text className="mt-3 text-center text-[14px] text-[#666666]">
                   Filtered by {languageCodeToLabel(appliedLanguageFilter)} lyrics
                 </Text>
