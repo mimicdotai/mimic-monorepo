@@ -14,6 +14,7 @@ import {
   setFlashcardDraft,
 } from "./draft";
 import { getFlashcardErrorMessage } from "./errors";
+import { formatTimestamp } from "../spotify/playMoment";
 import {
   buildVerseSelection,
   buildWordSelection,
@@ -26,6 +27,8 @@ type UseLyricsFlashcardCreationOptions = {
   stanzas: string[];
   lyricsLanguage: string | null | undefined;
   existingFlashcards?: Flashcard[];
+  /** When the selected lyric is sung (ms), so the card can link back to that moment. */
+  getStartMs?: (selection: LyricsSelection) => number | null;
 };
 
 export function findFlashcardForWord(
@@ -63,6 +66,7 @@ export function useLyricsFlashcardCreation({
   stanzas,
   lyricsLanguage,
   existingFlashcards = [],
+  getStartMs,
 }: UseLyricsFlashcardCreationOptions) {
   const [selection, setSelection] = useState<LyricsSelection | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -136,13 +140,13 @@ export function useLyricsFlashcardCreation({
         }),
       );
 
-      setFlashcardDraft(
-        flashcardDraftFromApi(
-          response.draft,
-          selection.type,
-          language ?? null,
-        ),
-      );
+      const draft = flashcardDraftFromApi(response.draft, selection.type, language ?? null);
+      const startMs = getStartMs?.(selection) ?? null;
+      if (startMs !== null) {
+        draft.lyricSnippetStartMs = startMs;
+        draft.lyricSnippetLabel = formatTimestamp(startMs);
+      }
+      setFlashcardDraft(draft);
 
       router.push("/track/card/edit");
     } catch (error) {
@@ -156,6 +160,7 @@ export function useLyricsFlashcardCreation({
       setIsGenerating(false);
     }
   }, [
+    getStartMs,
     isGenerating,
     lyricsLanguage,
     selection,

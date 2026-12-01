@@ -33,11 +33,13 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 24 * 7  # 7 days
 
-    # The playlist-modify scopes are only used to save the onboarding starter playlist.
+    # The playlist-modify scopes are only used to save the onboarding starter playlist, and
+    # user-modify-playback-state to start a song at a chosen lyric line.
     spotify_scopes: str = (
         "user-read-email user-read-private playlist-read-private "
         "playlist-read-collaborative user-library-read "
-        "playlist-modify-public playlist-modify-private"
+        "playlist-modify-public playlist-modify-private "
+        "user-modify-playback-state"
     )
 
     # Playlist suggested to new users, per study language: a Spotify playlist link or id.

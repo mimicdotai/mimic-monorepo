@@ -111,6 +111,8 @@ class FlashcardResponse(BaseModel):
     is_suspended: bool
     reps_completed: int
     reps_total: int
+    srs_state: Literal["new", "learning", "review", "mastered"] = "new"
+    due_at: datetime | None = None
     source: FlashcardSourceResponse
     audio: FlashcardAudioResponse
     created_at: datetime
@@ -222,6 +224,8 @@ def _flashcard_to_response(card: Flashcard) -> FlashcardResponse:
         is_suspended=card.is_suspended,
         reps_completed=card.reps_completed,
         reps_total=card.reps_total,
+        srs_state=card.srs_state,  # type: ignore[arg-type]
+        due_at=card.due_at,
         source=FlashcardSourceResponse(
             spotify_track_id=card.spotify_track_id,
             track_name=card.track_name or "",

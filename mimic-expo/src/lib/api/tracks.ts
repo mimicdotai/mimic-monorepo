@@ -30,3 +30,15 @@ export function fetchTracks(language?: string): Promise<TracksListResponse> {
 
   return apiFetch<TracksListResponse>(`/tracks${query}`);
 }
+
+/** Start the song in the user's Spotify at a given moment. */
+export function playTrackFrom(
+  spotifyTrackId: string,
+  positionMs: number,
+): Promise<{ playing: boolean }> {
+  return apiFetch(`/tracks/${spotifyTrackId}/play`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ position_ms: positionMs }),
+  });
+}

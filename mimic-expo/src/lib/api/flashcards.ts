@@ -80,6 +80,9 @@ export type Flashcard = {
   is_suspended: boolean;
   reps_completed: number;
   reps_total: number;
+  /** Spaced-repetition stage. Optional so the app still works against an older server. */
+  srs_state?: "new" | "learning" | "review" | "mastered";
+  due_at?: string | null;
   source: FlashcardDraftSource;
   audio: FlashcardDraftAudio;
   created_at: string;

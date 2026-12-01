@@ -20,6 +20,7 @@ import { TrackImage } from "../../../components/track/TrackImage";
 import { ApiError } from "../../../lib/api/client";
 import { createFlashcard, deleteFlashcard } from "../../../lib/api/flashcards";
 import { speakText, stopActiveAudio } from "../../../lib/flashcards/audio";
+import { playSongMoment } from "../../../lib/spotify/playMoment";
 import {
   clearFlashcardDraft,
   draftToCreateRequest,
@@ -112,11 +113,11 @@ export default function EditCardScreen() {
     setIsSaving(true);
 
     try {
-      const saved = await createFlashcard(draftToCreateRequest(draft, isSuspended));
+      await createFlashcard(draftToCreateRequest(draft, isSuspended));
       clearFlashcardDraft();
       Alert.alert(
         "Card saved",
-        `"${draft.frontWord}" was added to your deck (${saved.reps_completed}/${saved.reps_total} reps).`,
+        `"${draft.frontWord}" was added to your deck. It will come up in your next review.`,
       );
       router.back();
     } catch (error) {
@@ -177,6 +178,14 @@ export default function EditCardScreen() {
   }, [draft, isDeleting]);
 
   const handlePlaySnippet = useCallback(async () => {
+    // With a known moment, play the real song there; otherwise read the line aloud.
+    if (draft && draft.lyricSnippetStartMs != null) {
+      setIsPlayingSnippet(true);
+      await playSongMoment(draft.spotifyTrackId, draft.lyricSnippetStartMs);
+      setIsPlayingSnippet(false);
+      return;
+    }
+
     if (!draft?.exampleLyric.trim()) {
       Alert.alert("No audio", "There is no example line to read yet.");
       return;
@@ -259,11 +268,7 @@ export default function EditCardScreen() {
 
         <Text className="text-[18px] font-bold text-white">Edit card</Text>
 
-        <View className="h-10 w-10 items-center justify-center rounded-full border border-dashed border-[#1DB954]">
-          <Text className="text-[12px] font-bold text-[#1DB954]">
-            {draft.repsCompleted}/{draft.repsTotal}
-          </Text>
-        </View>
+        <View className="h-10 w-10" />
       </View>
 
       <ScrollView
@@ -423,7 +428,9 @@ export default function EditCardScreen() {
                   <FontAwesome5 name="play" size={12} color="#ffffff" />
                 )}
               </View>
-              <Text className="text-[15px] text-white">Lyric snippet</Text>
+              <Text className="text-[15px] text-white">
+                {draft.lyricSnippetStartMs != null ? "Play in song" : "Lyric snippet"}
+              </Text>
             </View>
             <Text className="text-[15px] text-[#888888]">{snippetTimeLabel}</Text>
           </Pressable>
@@ -452,11 +459,11 @@ export default function EditCardScreen() {
             <View className="flex-row items-center">
               <FontAwesome5 name="undo" size={14} color="#ffffff" />
               <Text className="ml-3 text-[16px] font-bold text-white">
-                Reset progress
+                Progress
               </Text>
             </View>
             <Text className="text-[14px] text-[#888888]">
-              {draft.repsCompleted}/{draft.repsTotal} reps
+              {draft.isCompleted ? "Completed" : "Learning"}
             </Text>
           </View>
 

@@ -110,7 +110,7 @@ export default function PhrasesScreen() {
               activeView === "phrases" ? "text-black" : "text-white"
             }`}
           >
-            Phrases {stats.inProgress}/{stats.total}
+            Learning {stats.inProgress}
           </Text>
         </Pressable>
 
@@ -125,7 +125,7 @@ export default function PhrasesScreen() {
               activeView === "completed" ? "text-black" : "text-white"
             }`}
           >
-            Completed
+            Completed {stats.completed}
           </Text>
         </Pressable>
       </View>

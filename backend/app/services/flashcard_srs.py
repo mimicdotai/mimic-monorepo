@@ -214,6 +214,11 @@ async def get_review_queue(
     return cards
 
 
+def _on_last_learning_step(card: Flashcard) -> bool:
+    """True once the card has reached the final (10 minute) learning step."""
+    return card.srs_state == "learning" and (card.interval_seconds or 0) >= LEARNING_GOOD_SECONDS
+
+
 def _schedule_learning(*, rating: ReviewRating, now: datetime) -> tuple[SRSState, datetime, int | None, float]:
     if rating == "again":
         return "learning", now + timedelta(seconds=LEARNING_AGAIN_SECONDS), LEARNING_AGAIN_SECONDS, 0.0
@@ -276,7 +281,9 @@ def apply_review(card: Flashcard, *, rating: ReviewRating, now: datetime | None 
         else:
             srs_state, due_at, interval_seconds, interval_days = _schedule_learning(rating=rating, now=now)
     elif card.srs_state == "learning":
-        if rating == "easy":
+        # Learning steps are 1 min -> 10 min. "Good" on the last step, or "Easy" at any
+        # point, graduates the card to day-based spaced reviews.
+        if rating == "easy" or (rating == "good" and _on_last_learning_step(card)):
             srs_state, due_at, interval_seconds, interval_days, ease_factor = _graduate_to_review(
                 rating=rating,
                 ease_factor=ease_factor,
@@ -311,10 +318,8 @@ def apply_review(card: Flashcard, *, rating: ReviewRating, now: datetime | None 
     card.last_reviewed_at = now
     card.last_rating = rating
 
-    if state_before == "new" and srs_state in {"review", "mastered"}:
-        card.reps_completed = min(card.reps_total, card.reps_completed + 1)
-    elif srs_state == "mastered":
-        card.reps_completed = card.reps_total
+    # Legacy counter, kept in step with the schedule: full only while the card is mastered.
+    card.reps_completed = card.reps_total if srs_state == "mastered" else 0
 
     scheduled_label = format_scheduled_label(
         due_at=due_at,

@@ -1,4 +1,6 @@
 import logging
+
+import httpx
 from datetime import datetime
 from typing import Annotated
 
@@ -12,7 +14,8 @@ from app.config import get_settings
 from app.data.supported_languages import validate_language_code
 from app.db.models import User
 from app.db.session import get_session
-from app.services.spotify_api import SpotifyApiError
+from app.services.spotify_api import SPOTIFY_API_BASE, SpotifyApiError
+from app.services.spotify_tokens import get_valid_spotify_access_token
 from app.services.tracks import list_user_tracks_with_lyrics
 from app.services.track_images import fetch_track_image_bytes, resolve_track_image_redirect
 from app.services.track_meaning import TrackMeaningConfigError, get_or_generate_track_meaning
@@ -72,6 +75,54 @@ def _resolve_meaning_language(user: User, language: str | None) -> str:
 def _image_cache_control() -> dict[str, str]:
     max_age = get_settings().track_image_cache_ttl_seconds
     return {"Cache-Control": f"public, max-age={max_age}"}
+
+
+class PlayTrackRequest(BaseModel):
+    position_ms: int = 0
+
+
+class PlayTrackResponse(BaseModel):
+    playing: bool
+
+
+@router.post("/{spotify_track_id}/play", response_model=PlayTrackResponse)
+async def play_track_from(
+    spotify_track_id: str,
+    body: PlayTrackRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Start the song in the user's Spotify at a given moment (Spotify Premium only)."""
+    try:
+        access_token = await get_valid_spotify_access_token(session, current_user.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.put(
+            f"{SPOTIFY_API_BASE}/me/player/play",
+            json={
+                "uris": [f"spotify:track:{spotify_track_id}"],
+                "position_ms": max(0, body.position_ms),
+            },
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+
+    if response.status_code == 404:
+        # Spotify is not open on any of the user's devices.
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="no_active_device")
+    if response.status_code in {401, 403}:
+        reason = ""
+        try:
+            reason = str(response.json().get("error", {}).get("reason") or "")
+        except ValueError:
+            pass
+        detail = "premium_required" if reason == "PREMIUM_REQUIRED" else "permission_required"
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
+    if response.is_error:
+        logger.warning("Spotify play failed: %s %s", response.status_code, response.text[:200])
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Spotify could not start playback")
+    return PlayTrackResponse(playing=True)
 
 
 @router.get("/{spotify_track_id}/image")

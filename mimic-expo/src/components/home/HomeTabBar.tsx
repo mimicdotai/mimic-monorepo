@@ -53,9 +53,9 @@ export function HomeTabBar({ state, navigation }: BottomTabBarProps) {
 
         const subtitle =
           route.name === "vocabulary" && tabStats.vocabulary.total > 0
-            ? `Vocabulary ${tabStats.vocabulary.inProgress}/${tabStats.vocabulary.total}`
+            ? "Vocabulary"
             : route.name === "phrases" && tabStats.phrases.total > 0
-              ? `Phrases ${tabStats.phrases.inProgress}/${tabStats.phrases.total}`
+              ? "Phrases"
               : config.subtitle;
 
         return (

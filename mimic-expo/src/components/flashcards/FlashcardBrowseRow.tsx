@@ -2,8 +2,10 @@ import { Pressable, Text, View } from "react-native";
 
 import type { Flashcard } from "../../lib/api/flashcards";
 import {
+  flashcardStatusLabel,
   formatPhraseLabel,
   formatWordLabel,
+  isFlashcardComplete,
 } from "../../lib/flashcards/browse";
 
 type FlashcardBrowseRowProps = {
@@ -12,23 +14,19 @@ type FlashcardBrowseRowProps = {
   onPress?: () => void;
 };
 
-function RepsBadge({
-  repsCompleted,
-  repsTotal,
-}: {
-  repsCompleted: number;
-  repsTotal: number;
-}) {
-  const isComplete = repsCompleted >= repsTotal;
+export function StatusBadge({ card }: { card: Flashcard }) {
+  const isComplete = isFlashcardComplete(card);
 
   return (
     <View
-      className={`h-10 w-10 items-center justify-center rounded-full border ${
-        isComplete ? "border-[#1DB954]" : "border-dashed border-[#1DB954]"
+      className={`h-7 items-center justify-center rounded-full border px-3 ${
+        isComplete ? "border-[#1DB954] bg-[#1DB954]" : "border-[#555555]"
       }`}
     >
-      <Text className="text-[11px] font-bold text-[#1DB954]">
-        {repsCompleted}/{repsTotal}
+      <Text
+        className={`text-[11px] font-bold ${isComplete ? "text-black" : "text-[#bbbbbb]"}`}
+      >
+        {flashcardStatusLabel(card)}
       </Text>
     </View>
   );
@@ -54,10 +52,7 @@ export function FlashcardBrowseRow({
       >
         {label}
       </Text>
-      <RepsBadge
-        repsCompleted={card.reps_completed}
-        repsTotal={card.reps_total}
-      />
+      <StatusBadge card={card} />
     </Pressable>
   );
 }

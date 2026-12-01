@@ -24,6 +24,8 @@ from app.services.readings import japanese_reading
 from app.services.translation import translate_word
 from app.services.word_match import find_translation_matches
 
+from app.services.lyric_timing import parse_synced_lyrics  # noqa: E402
+
 router = APIRouter(prefix="/lyrics", tags=["lyrics"])
 logger = logging.getLogger(__name__)
 
@@ -204,6 +206,35 @@ async def get_track_lyrics_translation(
         cached=result.cached,
         model_name=result.model_name,
         created_at=result.created_at,
+    )
+
+
+class LyricLineTiming(BaseModel):
+    text: str
+    start_ms: int
+
+
+class LyricsTimingsResponse(BaseModel):
+    spotify_track_id: str
+    synced: bool
+    lines: list[LyricLineTiming]
+
+
+@router.get("/{spotify_track_id}/timings", response_model=LyricsTimingsResponse)
+async def get_track_lyrics_timings(
+    spotify_track_id: str,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    """When each line is sung, for jumping to that moment. Empty when no timed lyrics exist."""
+    result = await session.execute(
+        select(TrackLyrics.synced_lyrics).where(TrackLyrics.spotify_track_id == spotify_track_id)
+    )
+    timed = parse_synced_lyrics(result.scalars().first())
+    return LyricsTimingsResponse(
+        spotify_track_id=spotify_track_id,
+        synced=bool(timed),
+        lines=[LyricLineTiming(text=text, start_ms=start_ms) for start_ms, text in timed],
     )
 
 

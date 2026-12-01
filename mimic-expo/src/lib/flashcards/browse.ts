@@ -13,8 +13,16 @@ export type FlashcardBrowseStats = {
   completed: number;
 };
 
+/** A card is completed once spaced repetition has pushed it out to long intervals. */
 export function isFlashcardComplete(card: Flashcard): boolean {
+  if (card.srs_state) {
+    return card.srs_state === "mastered";
+  }
   return card.reps_completed >= card.reps_total;
+}
+
+export function flashcardStatusLabel(card: Flashcard): "Learning" | "Completed" {
+  return isFlashcardComplete(card) ? "Completed" : "Learning";
 }
 
 export function computeFlashcardStats(cards: Flashcard[]): FlashcardBrowseStats {
