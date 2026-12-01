@@ -115,6 +115,7 @@ export function useLyricWordTools({
       word: selection.text,
       lineId: verseSelectionId(stanzaIndex, lineIndex),
       lineKey: key,
+      line: key,
       baseForm: token && token.text === selection.text ? token.base : undefined,
       isContent: token ? token.content : true,
     };
@@ -133,6 +134,7 @@ export function useLyricWordTools({
     matchWord({
       language: normalizedLanguage,
       word: selected.word,
+      line: selected.line,
       ...(selected.baseForm ? { base_form: selected.baseForm } : {}),
       // Particles and endings have no word of their own to point at.
       ...(lineTranslation && selected.isContent ? { translation: lineTranslation } : {}),

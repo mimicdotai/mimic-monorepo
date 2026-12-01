@@ -93,6 +93,8 @@ export function matchWord(body: {
   word: string;
   base_form?: string;
   translation?: string;
+  /** The lyric line the word came from. */
+  line?: string;
 }): Promise<WordMatch> {
   return apiFetch<WordMatch>("/lyrics/word-match", {
     method: "POST",

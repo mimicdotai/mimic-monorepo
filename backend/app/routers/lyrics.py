@@ -21,7 +21,7 @@ from app.services.lyric_tokens import tokenize_lyrics
 from app.services.lyrics import sync_user_lyrics, sync_user_lyrics_task
 from app.services.openai_client import OpenAIError
 from app.services.readings import japanese_reading
-from app.services.translation import translate_text
+from app.services.translation import translate_word
 from app.services.word_match import find_translation_matches
 
 router = APIRouter(prefix="/lyrics", tags=["lyrics"])
@@ -92,6 +92,8 @@ class WordMatchRequest(BaseModel):
     word: str = Field(min_length=1, max_length=200)
     base_form: str | None = Field(default=None, max_length=200)
     translation: str | None = Field(default=None, max_length=2000)
+    # The lyric line the word came from; helps pick the right sense of the word.
+    line: str | None = Field(default=None, max_length=2000)
 
 
 class TextRange(BaseModel):
@@ -126,12 +128,14 @@ async def match_word_in_translation(
     meaning = entry.meaning if entry else None
     highlights = find_translation_matches(body.translation or "", glosses)
 
-    if not highlights and body.translation:
-        # No dictionary meaning appears in the line: try how a translator renders the word alone.
-        alone = await translate_text(lookup_form, language)
-        if alone:
-            highlights = find_translation_matches(body.translation, [alone])
-            meaning = meaning or alone
+    if meaning is None or (not highlights and body.translation):
+        # No dictionary entry, or none of its meanings appears in the line: ask the translator
+        # how it renders this word in this line.
+        in_context = await translate_word(word, language, context=body.line)
+        if in_context:
+            if not highlights and body.translation:
+                highlights = find_translation_matches(body.translation, [in_context])
+            meaning = meaning or in_context
 
     reading = entry.reading if entry else None
     if reading is None and language == "ja":

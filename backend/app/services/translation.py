@@ -29,7 +29,12 @@ def translation_provider_name(source_language: str | None) -> str:
     return "mymemory"
 
 
-async def _translate_deepl(client: httpx.AsyncClient, texts: list[str], source_language: str) -> list[str | None]:
+async def _translate_deepl(
+    client: httpx.AsyncClient,
+    texts: list[str],
+    source_language: str,
+    context: str | None = None,
+) -> list[str | None]:
     settings = get_settings()
     results: list[str | None] = []
     for start in range(0, len(texts), DEEPL_BATCH_SIZE):
@@ -41,6 +46,8 @@ async def _translate_deepl(client: httpx.AsyncClient, texts: list[str], source_l
                 "text": batch,
                 "source_lang": DEEPL_SOURCE_LANGUAGES[source_language],
                 "target_lang": "EN-US",
+                # Surrounding text that guides the translation but is not itself translated.
+                **({"context": context} if context else {}),
             },
         )
         if response.is_error:
@@ -88,14 +95,22 @@ async def _translate_mymemory(
     return results
 
 
-async def translate_texts(texts: list[str], source_language: str | None) -> list[str | None]:
-    """Translate each text to English. The result has one entry per input, None where it failed."""
+async def translate_texts(
+    texts: list[str],
+    source_language: str | None,
+    *,
+    context: str | None = None,
+) -> list[str | None]:
+    """Translate each text to English. The result has one entry per input, None where it failed.
+
+    ``context`` is surrounding text that helps choose the right sense (used by DeepL only).
+    """
     if not texts:
         return []
     try:
         async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS) as client:
             if translation_provider_name(source_language) == "deepl":
-                return await _translate_deepl(client, texts, source_language or "")
+                return await _translate_deepl(client, texts, source_language or "", context)
             return await _translate_mymemory(client, texts, source_language)
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("Translation request failed: %r", exc)
@@ -104,3 +119,15 @@ async def translate_texts(texts: list[str], source_language: str | None) -> list
 
 async def translate_text(text: str, source_language: str | None) -> str | None:
     return (await translate_texts([text], source_language))[0]
+
+
+async def translate_word(word: str, source_language: str | None, *, context: str | None = None) -> str | None:
+    """Translate one word, using the line it came from to pick the sense.
+
+    A lone word often comes back unchanged ("soldo" -> "soldo"); that is not a translation, so
+    it is reported as None.
+    """
+    translated = (await translate_texts([word], source_language, context=context))[0]
+    if translated is None or translated.strip().casefold() == word.strip().casefold():
+        return None
+    return translated

@@ -118,8 +118,12 @@ def test_word_card_uses_dictionary_then_translation(monkeypatch: pytest.MonkeyPa
     async def fake_translate(text: str, language: str | None) -> str | None:
         return "We talked about our dreams"
 
+    async def fake_translate_word(word: str, language: str | None, *, context: str | None = None) -> str | None:
+        raise AssertionError("the dictionary answered, so the translator is not needed")
+
     monkeypatch.setattr(flashcard_generation, "lookup_word", fake_lookup)
     monkeypatch.setattr(flashcard_generation, "translate_text", fake_translate)
+    monkeypatch.setattr(flashcard_generation, "translate_word", fake_translate_word)
 
     content = asyncio.run(
         flashcard_generation._dictionary_flashcard_content(
@@ -139,6 +143,11 @@ def test_card_is_left_blank_when_every_service_fails(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(flashcard_generation, "lookup_word", nothing)
     monkeypatch.setattr(flashcard_generation, "translate_text", nothing)
 
+    async def no_word(word: str, language: str | None, *, context: str | None = None) -> None:
+        return None
+
+    monkeypatch.setattr(flashcard_generation, "translate_word", no_word)
+
     content = asyncio.run(
         flashcard_generation._dictionary_flashcard_content(
             selection_type="word", selected_text="amore", context_line="Che confusione", language="it"
@@ -148,3 +157,55 @@ def test_card_is_left_blank_when_every_service_fails(monkeypatch: pytest.MonkeyP
     assert content["meaning"] == ""
     assert content["example_translation"] == ""
     assert content["example_lyric"] == "Che confusione"
+
+
+def test_word_without_dictionary_entry_is_translated_in_context(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, str | None] = {}
+
+    async def no_entry(word: str, language: str) -> None:
+        return None
+
+    async def in_context(word: str, language: str | None, *, context: str | None = None) -> str | None:
+        seen["context"] = context
+        return "penny"
+
+    async def line(text: str, language: str | None) -> str | None:
+        return "I love you, a penny"
+
+    monkeypatch.setattr(flashcard_generation, "lookup_word", no_entry)
+    monkeypatch.setattr(flashcard_generation, "translate_word", in_context)
+    monkeypatch.setattr(flashcard_generation, "translate_text", line)
+
+    content = asyncio.run(
+        flashcard_generation._dictionary_flashcard_content(
+            selection_type="word", selected_text="soldo", context_line="Ti amo, un soldo", language="it"
+        )
+    )
+    assert content["meaning"] == "penny"
+    assert content["reading"] is None  # Italian needs no reading
+    assert seen["context"] == "Ti amo, un soldo"
+
+
+def test_translate_word_rejects_an_unchanged_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def echo(texts: list[str], language: str | None, *, context: str | None = None) -> list[str | None]:
+        return [texts[0].capitalize()]
+
+    monkeypatch.setattr(translation, "translate_texts", echo)
+    assert asyncio.run(translation.translate_word("soldo", "it", context="Ti amo, un soldo")) is None
+
+
+def test_deepl_sends_the_line_as_context() -> None:
+    sent: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        import json as json_module
+
+        sent.update(json_module.loads(request.content))
+        return httpx.Response(200, json={"translations": [{"text": "penny"}]})
+
+    async def run() -> list[str | None]:
+        async with _mymemory_client(handler) as client:
+            return await translation._translate_deepl(client, ["soldo"], "it", "Ti amo, un soldo")
+
+    assert asyncio.run(run()) == ["penny"]
+    assert sent["context"] == "Ti amo, un soldo"
