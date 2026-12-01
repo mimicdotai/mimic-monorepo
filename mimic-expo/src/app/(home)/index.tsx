@@ -268,6 +268,8 @@ export default function HomeScreen() {
 
   const dailyProgress = Math.min(filteredTracks.length, 3);
   const dailyGoal = 10;
+  const selectedPlaylistName =
+    playlists.find((playlist) => playlist.id === selectedPlaylistId)?.name ?? null;
 
   const emptyTracksMessage = useMemo(() => {
     if (searchQuery.trim()) {
@@ -349,9 +351,18 @@ export default function HomeScreen() {
             className="flex-1 flex-row items-center rounded-md border border-[#333333] px-4 py-3 active:opacity-80"
             onPress={handleOpenPlaylistModal}
           >
-            <FontAwesome5 name="list" size={14} color="#ffffff" />
-            <Text className="ml-2 text-[14px] font-bold text-white">
-              Choose playlist
+            <FontAwesome5
+              name="list"
+              size={14}
+              color={selectedPlaylistName ? "#1DB954" : "#ffffff"}
+            />
+            <Text
+              className={`ml-2 flex-1 text-[14px] font-bold ${
+                selectedPlaylistName ? "text-[#1DB954]" : "text-white"
+              }`}
+              numberOfLines={1}
+            >
+              {selectedPlaylistName ?? "Choose playlist"}
             </Text>
           </Pressable>
           <Pressable className="rounded-md border border-[#333333] p-3 active:opacity-80">
