@@ -44,7 +44,7 @@ export default function DailyReviewScreen() {
       setDecks(response.decks);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        router.replace("/");
+        router.replace("/login");
         return;
       }
 

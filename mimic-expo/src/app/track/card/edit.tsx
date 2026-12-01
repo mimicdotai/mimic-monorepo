@@ -121,7 +121,7 @@ export default function EditCardScreen() {
       router.back();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        router.replace("/");
+        router.replace("/login");
         return;
       }
 
@@ -157,7 +157,7 @@ export default function EditCardScreen() {
                 router.back();
               } catch (error) {
                 if (error instanceof ApiError && error.status === 401) {
-                  router.replace("/");
+                  router.replace("/login");
                   return;
                 }
 

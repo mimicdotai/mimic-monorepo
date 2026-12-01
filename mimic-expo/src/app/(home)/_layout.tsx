@@ -17,7 +17,7 @@ export default function HomeLayout() {
       const token = await getAccessToken();
 
       if (!token) {
-        router.replace("/");
+        router.replace("/login");
         return;
       }
 
@@ -30,7 +30,7 @@ export default function HomeLayout() {
         }
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
-          router.replace("/");
+          router.replace("/login");
           return;
         }
 

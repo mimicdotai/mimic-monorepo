@@ -195,7 +195,7 @@ export function useLyricsTranslation({ spotifyTrackId, active }: Options) {
           return;
         }
         if (error instanceof ApiError && error.status === 401) {
-          router.replace("/");
+          router.replace("/login");
           return;
         }
         setWanted(false);

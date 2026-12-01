@@ -56,7 +56,7 @@ export default function VocabularyScreen() {
       setVocabularyFlashcardStats(computeFlashcardStats(cards));
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        router.replace("/");
+        router.replace("/login");
         return;
       }
 

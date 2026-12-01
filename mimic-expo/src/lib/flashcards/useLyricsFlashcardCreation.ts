@@ -147,7 +147,7 @@ export function useLyricsFlashcardCreation({
       router.push("/track/card/edit");
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        router.replace("/");
+        router.replace("/login");
         return;
       }
 

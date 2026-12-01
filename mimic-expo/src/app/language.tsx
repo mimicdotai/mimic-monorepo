@@ -71,7 +71,7 @@ export default function LanguageScreen() {
     async function load() {
       const token = await getAccessToken();
       if (!token) {
-        router.replace("/");
+        router.replace("/login");
         return;
       }
 
@@ -89,7 +89,7 @@ export default function LanguageScreen() {
       } catch (error) {
         if (!cancelled) {
           if (error instanceof ApiError && error.status === 401) {
-            router.replace("/");
+            router.replace("/login");
             return;
           }
 

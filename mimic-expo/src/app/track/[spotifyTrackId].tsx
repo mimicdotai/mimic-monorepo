@@ -81,7 +81,7 @@ export default function TrackDetailScreen() {
       setLyrics(data);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        router.replace("/");
+        router.replace("/login");
         return;
       }
 
@@ -108,7 +108,7 @@ export default function TrackDetailScreen() {
       setTrackFlashcards(cardsForTrack);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        router.replace("/");
+        router.replace("/login");
         return;
       }
 
