@@ -8,8 +8,61 @@ type Timings = ReadonlyMap<string, number[]>;
 
 const timingsCache = new Map<string, Timings>();
 
+/** Fetches (once per track) when each line is sung. */
+export async function loadLyricTimings(spotifyTrackId: string): Promise<Timings> {
+  const cached = timingsCache.get(spotifyTrackId);
+  if (cached) {
+    return cached;
+  }
+  const data = await fetchLyricsTimings(spotifyTrackId);
+  const map = new Map<string, number[]>();
+  for (const line of data.lines) {
+    const key = lyricLineKey(line.text);
+    map.set(key, [...(map.get(key) ?? []), line.start_ms]);
+  }
+  timingsCache.set(spotifyTrackId, map);
+  return map;
+}
+
+type CardMomentSource = {
+  spotifyTrackId: string | null | undefined;
+  exampleLyric: string | null | undefined;
+  savedStartMs: number | null | undefined;
+};
+
+/**
+ * The moment (ms) a card's lyric line is sung: the one saved with the card, or for older
+ * cards the first time that line appears in the song. Null when the song has no timings.
+ */
+export function useCardMoment({ spotifyTrackId, exampleLyric, savedStartMs }: CardMomentSource) {
+  const [lookedUp, setLookedUp] = useState<{ key: string; ms: number | null } | null>(null);
+  const key = `${spotifyTrackId ?? ""}|${exampleLyric ?? ""}`;
+
+  useEffect(() => {
+    if (savedStartMs != null || !spotifyTrackId || !exampleLyric?.trim()) {
+      return;
+    }
+    let cancelled = false;
+    loadLyricTimings(spotifyTrackId)
+      .then((map) => {
+        if (!cancelled) {
+          setLookedUp({ key, ms: map.get(lyricLineKey(exampleLyric))?.[0] ?? null });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [exampleLyric, key, savedStartMs, spotifyTrackId]);
+
+  if (savedStartMs != null) {
+    return savedStartMs;
+  }
+  return lookedUp?.key === key ? lookedUp.ms : null;
+}
+
 function selectionLineIndex(selection: LyricsSelection): [number, number] | null {
-  const match = selection.id.match(/^(?:verse|word):(\d+)-(\d+)/);
+  const match = selection.id.match(/^(?:verse|word|range):(\d+)-(\d+)/);
   return match ? [Number(match[1]), Number(match[2])] : null;
 }
 
@@ -25,14 +78,8 @@ export function useLyricTimings(spotifyTrackId: string | undefined, stanzas: str
     }
     let cancelled = false;
 
-    fetchLyricsTimings(spotifyTrackId)
-      .then((data) => {
-        const map = new Map<string, number[]>();
-        for (const line of data.lines) {
-          const key = lyricLineKey(line.text);
-          map.set(key, [...(map.get(key) ?? []), line.start_ms]);
-        }
-        timingsCache.set(spotifyTrackId, map);
+    loadLyricTimings(spotifyTrackId)
+      .then((map) => {
         if (!cancelled) {
           setTimings(map);
         }

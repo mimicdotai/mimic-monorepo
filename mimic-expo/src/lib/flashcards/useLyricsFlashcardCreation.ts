@@ -16,6 +16,7 @@ import {
 import { getFlashcardErrorMessage } from "./errors";
 import { formatTimestamp } from "../spotify/playMoment";
 import {
+  buildRangeSelection,
   buildVerseSelection,
   buildWordSelection,
   getContextLineFromSelection,
@@ -112,6 +113,20 @@ export function useLyricsFlashcardCreation({
     [existingFlashcards],
   );
 
+  const handleRangeSelect = useCallback(
+    (
+      text: string,
+      stanzaIndex: number,
+      lineIndex: number,
+      startToken: number,
+      endToken: number,
+    ) => {
+      setPreviewCard(null);
+      setSelection(buildRangeSelection(text, stanzaIndex, lineIndex, startToken, endToken));
+    },
+    [],
+  );
+
   const handleCreateCard = useCallback(async () => {
     if (!selection || !spotifyTrackId || isGenerating) {
       if (!selection) {
@@ -179,6 +194,7 @@ export function useLyricsFlashcardCreation({
     flashcardWords,
     handleWordPress,
     handleVersePress,
+    handleRangeSelect,
     handleCreateCard,
     closePreview,
   };

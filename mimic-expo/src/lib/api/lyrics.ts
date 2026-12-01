@@ -81,13 +81,15 @@ export type TextRange = { start: number; end: number };
 
 export type WordMatch = {
   word: string;
+  /** Present on servers that understand phrase selections. */
+  kind?: "word" | "phrase";
   dictionary_form: string | null;
   reading: string | null;
   meaning: string | null;
   highlights: TextRange[];
 };
 
-/** Meaning of a lyric word and where it appears in the line's English translation. */
+/** Meaning of a lyric word or phrase and where the line's English translation says it. */
 export function matchWord(body: {
   language: string;
   word: string;
@@ -95,6 +97,10 @@ export function matchWord(body: {
   translation?: string;
   /** The lyric line the word came from. */
   line?: string;
+  /** The line's text before the selection, which tells a repeated word apart. */
+  prefix?: string;
+  /** "phrase" when several neighbouring words were selected together. */
+  kind?: "word" | "phrase";
 }): Promise<WordMatch> {
   return apiFetch<WordMatch>("/lyrics/word-match", {
     method: "POST",

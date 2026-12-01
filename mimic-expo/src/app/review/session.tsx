@@ -348,7 +348,6 @@ export default function ReviewSessionScreen() {
         <ReviewSessionHeader
           label={sessionMeta.label}
           reviewedToday={sessionMeta.reviewed_today}
-          dueToday={sessionMeta.due_today}
           remainingToday={sessionMeta.remaining_today}
           cardsInSession={availableQueue.length}
           newCount={sessionMeta.new}

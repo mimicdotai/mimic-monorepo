@@ -45,6 +45,41 @@ def _gloss_stems(glosses: list[str]) -> set[str]:
     return stems
 
 
+def has_content_word(text: str) -> bool:
+    """True when the text has at least one word that carries meaning of its own."""
+    return any(match.group(0).lower() not in _STOPWORDS for match in _WORD.finditer(text))
+
+
+def gloss_words(glosses: list[str]) -> set[str]:
+    """Every word used in the meanings, small words included, lower-cased."""
+    return {match.group(0).lower() for gloss in glosses for match in _WORD.finditer(_BRACKETED.sub(" ", gloss))}
+
+
+def words_of(text: str) -> list[str]:
+    return [match.group(0).lower() for match in _WORD.finditer(text)]
+
+
+def find_phrase_matches(translation: str, phrase: str) -> list[dict]:
+    """Where the words of ``phrase`` appear in ``translation``, in any form.
+
+    Stricter than matching dictionary meanings: every meaningful word of the phrase has to be
+    there, otherwise the translation says it some other way and nothing is reported.
+    """
+    wanted = _gloss_stems([phrase])
+    if not wanted or not translation:
+        return []
+    found: set[str] = set()
+    ranges: list[dict] = []
+    for match in _WORD.finditer(translation):
+        word = match.group(0).lower()
+        stem = _stem(word)
+        if word in _STOPWORDS or stem not in wanted:
+            continue
+        found.add(stem)
+        ranges.append({"start": match.start(), "end": match.end()})
+    return ranges if found == wanted else []
+
+
 def find_translation_matches(translation: str, glosses: list[str]) -> list[dict]:
     """Character ranges of ``translation`` that match one of the meanings, merged when adjacent."""
     stems = _gloss_stems(glosses)

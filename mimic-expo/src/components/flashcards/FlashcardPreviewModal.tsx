@@ -1,6 +1,7 @@
 import { Modal, Pressable, Text, View } from "react-native";
 
 import type { Flashcard } from "../../lib/api/flashcards";
+import { useCardMoment } from "../../lib/lyrics/useLyricTimings";
 import { formatTimestamp, playSongMoment } from "../../lib/spotify/playMoment";
 
 type FlashcardPreviewModalProps = {
@@ -14,13 +15,18 @@ export function FlashcardPreviewModal({
   visible,
   onClose,
 }: FlashcardPreviewModalProps) {
+  const startMs = useCardMoment({
+    spotifyTrackId: card?.spotify_track_id,
+    exampleLyric: card?.example_lyric,
+    savedStartMs: card?.source.lyric_snippet_start_ms,
+  });
+
   if (!card) {
     return null;
   }
 
   const readingLabel = card.reading ? `(${card.reading})` : "";
   const isPhrase = card.selection_type === "verse";
-  const startMs = card.source.lyric_snippet_start_ms;
 
   return (
     <Modal

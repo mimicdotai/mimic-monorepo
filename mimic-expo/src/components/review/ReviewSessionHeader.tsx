@@ -3,7 +3,6 @@ import { Text, View } from "react-native";
 type ReviewSessionHeaderProps = {
   label: string;
   reviewedToday: number;
-  dueToday: number;
   remainingToday: number;
   cardsInSession: number;
   newCount: number;
@@ -14,21 +13,22 @@ type ReviewSessionHeaderProps = {
 export function ReviewSessionHeader({
   label,
   reviewedToday,
-  dueToday,
   remainingToday,
   cardsInSession,
   newCount,
   learningCount,
   reviewCount,
 }: ReviewSessionHeaderProps) {
-  const progress = dueToday > 0 ? Math.min(reviewedToday / dueToday, 1) : 0;
+  // Today's total is what has been reviewed plus what is still waiting.
+  const todayTotal = reviewedToday + remainingToday;
+  const progress = todayTotal > 0 ? reviewedToday / todayTotal : 0;
 
   return (
     <View className="px-4 pb-2">
       <View className="mb-3 flex-row items-center justify-between">
         <Text className="text-[16px] font-bold text-white">{label}</Text>
         <Text className="text-[14px] text-[#888888]">
-          {reviewedToday}/{dueToday} today
+          {reviewedToday}/{todayTotal} today
         </Text>
       </View>
 

@@ -1,6 +1,7 @@
+import asyncio
 import logging
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -22,7 +23,14 @@ from app.services.lyrics import sync_user_lyrics, sync_user_lyrics_task
 from app.services.openai_client import OpenAIError
 from app.services.readings import japanese_reading
 from app.services.translation import translate_word
-from app.services.word_match import find_translation_matches
+from app.services.word_alignment import (
+    MarkedTranslation,
+    align_selection,
+    locate_span,
+    project_spans,
+    refine_word_spans,
+)
+from app.services.word_match import find_translation_matches, has_content_word
 
 from app.services.lyric_timing import parse_synced_lyrics  # noqa: E402
 
@@ -96,6 +104,10 @@ class WordMatchRequest(BaseModel):
     translation: str | None = Field(default=None, max_length=2000)
     # The lyric line the word came from; helps pick the right sense of the word.
     line: str | None = Field(default=None, max_length=2000)
+    # The line's text before the selection, which tells a repeated word apart.
+    prefix: str | None = Field(default=None, max_length=2000)
+    # "phrase" when several neighbouring words were selected together.
+    kind: Literal["word", "phrase"] = "word"
 
 
 class TextRange(BaseModel):
@@ -105,6 +117,8 @@ class TextRange(BaseModel):
 
 class WordMatchResponse(BaseModel):
     word: str
+    # Echoed so an app can tell this answer really treated its selection as a phrase.
+    kind: Literal["word", "phrase"] = "word"
     dictionary_form: str | None = None
     reading: str | None = None
     meaning: str | None = None
@@ -116,27 +130,59 @@ async def match_word_in_translation(
     body: WordMatchRequest,
     current_user: Annotated[User, Depends(get_current_user)],
 ):
-    """Meaning of a selected lyric word and where it appears in the line's English translation."""
+    """Meaning of a selected lyric word or phrase, and where the line's English translation says it."""
     language = body.language.strip().lower()
     word = body.word.strip()
-    lookup_form = (body.base_form or "").strip() or word
+    is_phrase = body.kind == "phrase"
+    lookup_form = word if is_phrase else ((body.base_form or "").strip() or word)
+    line = (body.line or "").strip()
+    translation = body.translation or ""
 
-    entry = await lookup_word(lookup_form, language)
-    if entry is None and lookup_form != word:
-        entry = await lookup_word(word, language)
+    async def dictionary_entry():
+        entry = await lookup_word(lookup_form, language)
+        if entry is None and lookup_form != word:
+            entry = await lookup_word(word, language)
+        if is_phrase and entry is not None and language == "ja":
+            # Jisho answers with its closest entry, which may be for just one word of the phrase.
+            whole_phrase = (entry.dictionary_form == word) or (
+                entry.reading is not None and entry.reading in (word, japanese_reading(word))
+            )
+            return entry if whole_phrase else None
+        return entry
+
+    async def marked_translation() -> MarkedTranslation | None:
+        # Ask the translator itself which English words stand for the selection.
+        if not line or not translation.strip():
+            return None
+        span = locate_span(line, word, body.prefix)
+        if span is None:
+            return None
+        try:
+            return await align_selection(line, span[0], span[1], language)
+        except Exception:  # noqa: BLE001 - the underline is a nicety; never fail the look-up over it
+            logger.exception("Word alignment failed")
+            return None
+
+    entry, marked = await asyncio.gather(dictionary_entry(), marked_translation())
 
     # Later dictionary senses are rare uses that mostly produce false matches.
     glosses = list(entry.glosses[:MATCH_GLOSS_LIMIT]) if entry else []
     meaning = entry.meaning if entry else None
-    highlights = find_translation_matches(body.translation or "", glosses)
+    aligned = project_spans(marked, translation) if marked else []
+    if aligned and not is_phrase:
+        aligned = refine_word_spans(aligned, translation, glosses)
+    # Without an answer from the translator, fall back to spotting the dictionary meanings.
+    highlights = aligned or find_translation_matches(translation, glosses)
+    if meaning is None and aligned:
+        in_line = " … ".join(translation[item["start"] : item["end"]] for item in aligned)
+        meaning = in_line if has_content_word(in_line) else None
 
-    if meaning is None or (not highlights and body.translation):
-        # No dictionary entry, or none of its meanings appears in the line: ask the translator
-        # how it renders this word in this line.
-        in_context = await translate_word(word, language, context=body.line)
+    if meaning is None or (not highlights and translation):
+        # Still nothing to show or to point at: ask how this text is rendered in this line.
+        in_context = await translate_word(word, language, context=line or None)
         if in_context:
-            if not highlights and body.translation:
-                highlights = find_translation_matches(body.translation, [in_context])
+            if not highlights and translation:
+                highlights = find_translation_matches(translation, [in_context])
             meaning = meaning or in_context
 
     reading = entry.reading if entry else None
@@ -145,6 +191,7 @@ async def match_word_in_translation(
 
     return WordMatchResponse(
         word=word,
+        kind=body.kind,
         dictionary_form=(entry.dictionary_form if entry else None) or (lookup_form if lookup_form != word else None),
         reading=reading,
         meaning=meaning,

@@ -1,6 +1,8 @@
 import { FontAwesome5 } from "@expo/vector-icons";
 import { Pressable, Text, View } from "react-native";
 
+import { useCardMoment } from "../../lib/lyrics/useLyricTimings";
+import { formatTimestamp, playSongMoment } from "../../lib/spotify/playMoment";
 import type { FlashcardSelectionType, ReviewQueueCard } from "../../lib/api/flashcards";
 
 type ReviewCardContentProps = {
@@ -20,6 +22,24 @@ export function ReviewCardContent({
 }: ReviewCardContentProps) {
   const readingLabel = card.reading ? `(${card.reading})` : "";
   const isWord = selectionType === "word";
+  const startMs = useCardMoment({
+    spotifyTrackId: card.source?.spotify_track_id,
+    exampleLyric: card.example_lyric,
+    savedStartMs: card.source?.lyric_snippet_start_ms,
+  });
+  const playInSong =
+    startMs !== null && card.source?.spotify_track_id ? (
+      <Pressable
+        className="mt-6 flex-row items-center justify-center self-center border border-[#1DB954] px-5 py-3 active:opacity-80"
+        onPress={() => void playSongMoment(card.source.spotify_track_id, startMs)}
+        accessibilityRole="button"
+      >
+        <FontAwesome5 name="play" size={11} color="#1DB954" />
+        <Text className="ml-3 text-[14px] font-bold text-[#1DB954]">
+          Play in song from {formatTimestamp(startMs)}
+        </Text>
+      </Pressable>
+    ) : null;
 
   if (side === "front") {
     return (
@@ -55,6 +75,7 @@ export function ReviewCardContent({
           <Text className="text-center text-[18px] leading-8 text-white">
             {card.example_lyric}
           </Text>
+          {playInSong}
         </View>
       </View>
     );
@@ -90,6 +111,7 @@ export function ReviewCardContent({
         <Text className="mt-4 text-center text-[16px] leading-7 text-[#cccccc]">
           {card.example_translation}
         </Text>
+        {playInSong}
       </View>
     </View>
   );

@@ -163,6 +163,23 @@ export function buildWordDefinition(
   return buildWordSelection(word, stanzaIndex, lineIndex, tokenIndex);
 }
 
+/** Several neighbouring words of one line, saved as a phrase. */
+export function buildRangeSelection(
+  text: string,
+  stanzaIndex: number,
+  lineIndex: number,
+  startToken: number,
+  endToken: number,
+): LyricsSelection {
+  return {
+    type: "verse",
+    text,
+    id: `range:${stanzaIndex}-${lineIndex}:${startToken}-${endToken}`,
+    translation: null,
+    description: null,
+  };
+}
+
 export function verseSelectionId(
   stanzaIndex: number,
   lineIndex: number,
@@ -181,7 +198,7 @@ export function getContextLineFromSelection(
     return stanzas[stanzaIndex]?.split("\n")[lineIndex] ?? selection.text;
   }
 
-  const wordMatch = selection.id.match(/^word:(\d+)-(\d+)-/);
+  const wordMatch = selection.id.match(/^(?:word|range):(\d+)-(\d+)[-:]/);
   if (wordMatch) {
     const stanzaIndex = Number(wordMatch[1]);
     const lineIndex = Number(wordMatch[2]);
