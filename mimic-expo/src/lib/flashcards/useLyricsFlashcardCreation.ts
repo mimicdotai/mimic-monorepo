@@ -23,6 +23,8 @@ import {
   type LyricsSelection,
 } from "../lyrics/formatLyrics";
 
+const CARD_LANGUAGES = new Set(["ja", "it", "fr", "ne", "no"]);
+
 type UseLyricsFlashcardCreationOptions = {
   spotifyTrackId: string | undefined;
   stanzas: string[];
@@ -143,8 +145,13 @@ export function useLyricsFlashcardCreation({
     try {
       const languagePreference = await fetchLanguagePreference();
       const contextLine = getContextLineFromSelection(selection, stanzas);
+      // A card belongs to the language of its song, so it lands in that language's stack
+      // even if another language happens to be selected.
+      const songLanguage = (lyricsLanguage ?? "").trim().toLowerCase();
       const language =
-        languagePreference.language ?? lyricsLanguage ?? undefined;
+        (CARD_LANGUAGES.has(songLanguage) ? songLanguage : null) ??
+        languagePreference.language ??
+        undefined;
 
       const response = await generateFlashcard(
         buildGenerateRequest({

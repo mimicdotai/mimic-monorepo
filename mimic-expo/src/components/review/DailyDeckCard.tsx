@@ -1,12 +1,9 @@
 import { Pressable, Text, View } from "react-native";
 
 import type { DailyDeck } from "../../lib/api/flashcards";
+import { useStudyLanguage } from "../../lib/api/languagePreference";
+import { deckLabel } from "../../lib/flashcards/deckLabels";
 import { getDeckEmptyMessage } from "../../lib/flashcards/reviewQueue";
-
-const DECK_JAPANESE_LABEL: Record<DailyDeck["deck_type"], string> = {
-  vocabulary: "語彙",
-  phrases: "歌詞",
-};
 
 type DailyDeckCardProps = {
   deck: DailyDeck;
@@ -19,13 +16,14 @@ export function DailyDeckCard({ deck, onPress }: DailyDeckCardProps) {
   const progress = todayTotal > 0 ? deck.reviewed_today / todayTotal : 0;
   const canReview = deck.remaining_today > 0;
   const status = getDeckEmptyMessage(deck);
+  const studyLanguage = useStudyLanguage();
 
   return (
     <View className="mb-4 border border-[#333333] px-4 py-5">
       <View className="flex-row items-start justify-between">
         <View className="flex-1 pr-4">
           <Text className="text-[28px] font-bold text-white">
-            {DECK_JAPANESE_LABEL[deck.deck_type]}
+            {deckLabel(studyLanguage, deck.deck_type)}
           </Text>
           <Text className="mt-1 text-[14px] text-[#888888]">{deck.label}</Text>
         </View>
