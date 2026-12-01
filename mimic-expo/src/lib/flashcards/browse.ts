@@ -21,8 +21,14 @@ export function isFlashcardComplete(card: Flashcard): boolean {
   return card.reps_completed >= card.reps_total;
 }
 
-export function flashcardStatusLabel(card: Flashcard): "Learning" | "Completed" {
-  return isFlashcardComplete(card) ? "Completed" : "Learning";
+export type FlashcardStatus = "New" | "Learning" | "Completed";
+
+/** New until its first review, Completed once mastered, Learning in between. */
+export function flashcardStatusLabel(card: Flashcard): FlashcardStatus {
+  if (isFlashcardComplete(card)) {
+    return "Completed";
+  }
+  return card.srs_state === "new" ? "New" : "Learning";
 }
 
 export function computeFlashcardStats(cards: Flashcard[]): FlashcardBrowseStats {

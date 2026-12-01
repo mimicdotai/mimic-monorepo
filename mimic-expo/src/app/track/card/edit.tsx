@@ -463,7 +463,7 @@ export default function EditCardScreen() {
               </Text>
             </View>
             <Text className="text-[14px] text-[#888888]">
-              {draft.isCompleted ? "Completed" : "Learning"}
+              {draft.status}
             </Text>
           </View>
 
