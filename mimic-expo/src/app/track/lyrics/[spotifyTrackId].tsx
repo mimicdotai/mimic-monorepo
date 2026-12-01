@@ -71,7 +71,7 @@ export default function TrackLyricsScreen() {
       setLyrics(data);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        router.replace("/");
+        router.replace("/login");
         return;
       }
 
@@ -95,7 +95,7 @@ export default function TrackLyricsScreen() {
       );
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        router.replace("/");
+        router.replace("/login");
       }
     }
   }, [spotifyTrackId]);

@@ -1,0 +1,22 @@
+import pytest
+
+from app.services.starter_playlists import parse_playlist_id
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "37i9dQZF1DXcBWIGoYBM5M",
+        "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M",
+        "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M",
+        "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=abc123",
+        "  https://open.spotify.com/intl-it/playlist/37i9dQZF1DXcBWIGoYBM5M  ",
+    ],
+)
+def test_parse_playlist_id_accepts_links_uris_and_ids(value: str) -> None:
+    assert parse_playlist_id(value) == "37i9dQZF1DXcBWIGoYBM5M"
+
+
+@pytest.mark.parametrize("value", [None, "", "   ", "not a playlist"])
+def test_parse_playlist_id_rejects_empty_or_unrelated_text(value: str | None) -> None:
+    assert parse_playlist_id(value) is None

@@ -41,11 +41,9 @@ import {
 
 function TrackRow({
   track,
-  isHighlighted,
   onPress,
 }: {
   track: PlaylistTrack;
-  isHighlighted: boolean;
   onPress: () => void;
 }) {
   return (
@@ -65,14 +63,12 @@ function TrackRow({
         </Text>
       </View>
       <View
-        className={`h-10 w-10 items-center justify-center rounded-full ${
-          isHighlighted ? "bg-[#1DB954]" : "bg-[#222222]"
-        }`}
+        className="h-10 w-10 items-center justify-center rounded-full bg-[#222222]"
       >
         <FontAwesome5
           name="chevron-right"
           size={14}
-          color={isHighlighted ? "#000000" : "#ffffff"}
+          color="#ffffff"
         />
       </View>
     </Pressable>
@@ -207,7 +203,7 @@ export default function HomeScreen() {
       }
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        router.replace("/");
+        router.replace("/login");
         return;
       }
 
@@ -410,7 +406,6 @@ export default function HomeScreen() {
               <TrackRow
                 key={track.id}
                 track={track}
-                isHighlighted={index === 0}
                 onPress={() =>
                   router.push({
                     pathname: "/track/[spotifyTrackId]",

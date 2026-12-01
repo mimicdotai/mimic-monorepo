@@ -13,7 +13,7 @@ from app.db.models import Playlist, PlaylistTrack, TrackLyrics
 from app.services.dictionary import lookup_word
 from app.services.openai_client import OpenAIError, generate_flashcard_content
 from app.services.readings import japanese_reading
-from app.services.translation import translate_text
+from app.services.translation import translate_text, translate_word
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +77,7 @@ async def _dictionary_flashcard_content(
             if entry.dictionary_form and entry.dictionary_form != selected_text:
                 notes = f"Dictionary form: {entry.dictionary_form}"
         else:
-            meaning = await translate_text(selected_text, language) or ""
+            meaning = await translate_word(selected_text, language, context=context_line) or ""
         example_translation = await translate_text(context_line, language) or ""
     else:
         meaning = await translate_text(selected_text, language) or ""
@@ -208,7 +208,7 @@ async def generate_flashcard_draft(
     if track is None:
         raise LookupError("Track or lyrics not found")
 
-    use_ai = bool(get_settings().openai_compatible_key)
+    use_ai = get_settings().ai_enabled_for("cards")
     if use_ai:
         ai_data = await generate_flashcard_content(
             selection_type=selection_type,

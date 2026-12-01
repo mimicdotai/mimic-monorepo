@@ -121,7 +121,7 @@ export default function EditCardScreen() {
       router.back();
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        router.replace("/");
+        router.replace("/login");
         return;
       }
 
@@ -157,7 +157,7 @@ export default function EditCardScreen() {
                 router.back();
               } catch (error) {
                 if (error instanceof ApiError && error.status === 401) {
-                  router.replace("/");
+                  router.replace("/login");
                   return;
                 }
 
@@ -215,6 +215,10 @@ export default function EditCardScreen() {
       Alert.alert("Playback failed", "Your phone has no voice for this language.");
     }
   }, [draft]);
+
+  // A reading only helps where the script does not show the pronunciation (Japanese kanji).
+  // Cards that already carry one keep showing it.
+  const showReading = draft?.language === "ja" || Boolean(draft?.reading.trim());
 
   const handleOpenLyrics = useCallback(() => {
     if (!draft) {
@@ -298,26 +302,39 @@ export default function EditCardScreen() {
         />
 
         <View className="mt-4 flex-row gap-3">
-          <View className="flex-1">
-            <FieldLabel>READING</FieldLabel>
-            <View className="flex-row items-center border border-[#333333]">
-              <TextInput
-                className="flex-1 px-3 py-3 text-[16px] text-white"
-                placeholder="いけん"
-                placeholderTextColor="#666666"
-                value={draft.reading}
-                onChangeText={(reading) => updateDraft({ reading })}
-              />
-              {draft.frontWord.trim() ? (
-                <Pressable
-                  className="h-11 w-11 items-center justify-center active:opacity-70"
-                  onPress={handlePlayWord}
-                >
-                  <FontAwesome5 name="volume-up" size={16} color="#1DB954" />
-                </Pressable>
-              ) : null}
+          {showReading ? (
+            <View className="flex-1">
+              <FieldLabel>READING</FieldLabel>
+              <View className="flex-row items-center border border-[#333333]">
+                <TextInput
+                  className="flex-1 px-3 py-3 text-[16px] text-white"
+                  placeholder="いけん"
+                  placeholderTextColor="#666666"
+                  value={draft.reading}
+                  onChangeText={(reading) => updateDraft({ reading })}
+                />
+                {draft.frontWord.trim() ? (
+                  <Pressable
+                    className="h-11 w-11 items-center justify-center active:opacity-70"
+                    onPress={handlePlayWord}
+                  >
+                    <FontAwesome5 name="volume-up" size={16} color="#1DB954" />
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
-          </View>
+          ) : draft.frontWord.trim() ? (
+            <View>
+              <FieldLabel>LISTEN</FieldLabel>
+              <Pressable
+                accessibilityLabel="Hear this word"
+                className="h-[46px] w-[52px] items-center justify-center border border-[#333333] active:opacity-70"
+                onPress={handlePlayWord}
+              >
+                <FontAwesome5 name="volume-up" size={16} color="#1DB954" />
+              </Pressable>
+            </View>
+          ) : null}
           <View className="flex-1">
             <FieldLabel>BACK - MEANING</FieldLabel>
             <BorderedInput

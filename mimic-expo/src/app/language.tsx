@@ -71,7 +71,7 @@ export default function LanguageScreen() {
     async function load() {
       const token = await getAccessToken();
       if (!token) {
-        router.replace("/");
+        router.replace("/login");
         return;
       }
 
@@ -89,7 +89,7 @@ export default function LanguageScreen() {
       } catch (error) {
         if (!cancelled) {
           if (error instanceof ApiError && error.status === 401) {
-            router.replace("/");
+            router.replace("/login");
             return;
           }
 
@@ -118,7 +118,8 @@ export default function LanguageScreen() {
 
     try {
       await updateLanguagePreference(selectedCode);
-      router.replace("/(home)");
+      // Next onboarding step; it forwards to the app when there is nothing to suggest.
+      router.replace("/starter-playlist");
     } catch (error) {
       if (error instanceof ApiError && error.status === 400) {
         Alert.alert("Invalid language", "Please choose a supported language.");

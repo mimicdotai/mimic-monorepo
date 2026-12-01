@@ -10,8 +10,10 @@ export default function Layout() {
   return (
     <SafeAreaProvider>
       <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="index" />
+        {/* "/" is the home tabs; signing in lives at its own address so the two never collide. */}
+        <Stack.Screen name="login" />
         <Stack.Screen name="language" />
+        <Stack.Screen name="starter-playlist" />
         <Stack.Screen name="(home)" />
         <Stack.Screen name="track/[spotifyTrackId]" />
         <Stack.Screen name="track/lyrics/[spotifyTrackId]" />

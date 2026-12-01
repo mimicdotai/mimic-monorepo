@@ -33,10 +33,20 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 60 * 24 * 7  # 7 days
 
+    # The playlist-modify scopes are only used to save the onboarding starter playlist.
     spotify_scopes: str = (
         "user-read-email user-read-private playlist-read-private "
-        "playlist-read-collaborative user-library-read"
+        "playlist-read-collaborative user-library-read "
+        "playlist-modify-public playlist-modify-private"
     )
+
+    # Playlist suggested to new users, per study language: a Spotify playlist link or id.
+    # Leave unset to skip the suggestion for that language.
+    starter_playlist_ja: str | None = None
+    starter_playlist_it: str | None = None
+    starter_playlist_fr: str | None = None
+    starter_playlist_ne: str | None = None
+    starter_playlist_no: str | None = None
 
     database_url: str = Field(default=DEFAULT_DATABASE_URL, validate_default=True)
     token_encryption_key: str
@@ -56,6 +66,9 @@ class Settings(BaseSettings):
     openai_tts_model: str = "tts-1"
     openai_tts_voice: str = "nova"
     openai_request_timeout_seconds: int = 60
+    # Which features use the AI model when a key is set: "all", or a comma-separated list of
+    # "meaning", "cards" and "translation". The rest use dictionaries and machine translation.
+    ai_features: str = "all"
 
     # Without OPENAI_COMPATIBLE_KEY, flashcards and line translations are filled from free
     # dictionaries and machine translation. DeepL is used when a key is set, otherwise MyMemory;
@@ -74,6 +87,12 @@ class Settings(BaseSettings):
     flashcard_generate_rate_window_seconds: int = 60
 
     track_image_cache_ttl_seconds: int = 86400
+
+    def ai_enabled_for(self, feature: str) -> bool:
+        if not self.openai_compatible_key:
+            return False
+        chosen = {item.strip().lower() for item in self.ai_features.split(",") if item.strip()}
+        return "all" in chosen or feature in chosen
 
     @field_validator("public_api_url", mode="before")
     @classmethod

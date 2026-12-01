@@ -1,0 +1,88 @@
+"""The playlist suggested to new users during onboarding, one per study language.
+
+Which playlist is suggested comes from configuration (STARTER_PLAYLIST_JA and so on, a Spotify
+playlist link or id). Its name, description, artwork and counts are read from Spotify, and saving
+it follows the playlist on the user's Spotify account so the normal library sync picks it up.
+"""
+
+import re
+from dataclasses import dataclass
+
+import httpx
+
+from app.config import get_settings
+from app.services.spotify_api import SPOTIFY_API_BASE, SpotifyApiError
+
+_PLAYLIST_ID = re.compile(r"(?:playlist[/:])?([A-Za-z0-9]{16,40})(?:[?#/].*)?$")
+REQUEST_TIMEOUT_SECONDS = 15.0
+
+
+@dataclass(frozen=True)
+class StarterPlaylist:
+    spotify_id: str
+    name: str
+    description: str | None
+    image_url: str | None
+    saves: int | None
+    track_count: int | None
+
+
+def parse_playlist_id(value: str | None) -> str | None:
+    """Accept a bare id, a spotify:playlist:... URI or an open.spotify.com/playlist/... link."""
+    text = (value or "").strip()
+    if not text:
+        return None
+    match = _PLAYLIST_ID.search(text)
+    return match.group(1) if match else None
+
+
+def starter_playlist_id(language: str | None) -> str | None:
+    settings = get_settings()
+    configured = {
+        "ja": settings.starter_playlist_ja,
+        "it": settings.starter_playlist_it,
+        "fr": settings.starter_playlist_fr,
+        "ne": settings.starter_playlist_ne,
+        "no": settings.starter_playlist_no,
+    }
+    return parse_playlist_id(configured.get((language or "").strip().lower()))
+
+
+def _raise_for_error(response: httpx.Response) -> None:
+    if response.is_error:
+        raise SpotifyApiError(
+            status_code=response.status_code,
+            message=response.text[:300],
+            url=str(response.request.url),
+        )
+
+
+async def fetch_starter_playlist(access_token: str, spotify_id: str) -> StarterPlaylist:
+    async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS) as client:
+        response = await client.get(
+            f"{SPOTIFY_API_BASE}/playlists/{spotify_id}",
+            params={"fields": "id,name,description,images,followers(total),tracks(total)"},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+    _raise_for_error(response)
+    data = response.json()
+    images = data.get("images") or []
+    return StarterPlaylist(
+        spotify_id=spotify_id,
+        name=data.get("name") or "Playlist",
+        description=(data.get("description") or "").strip() or None,
+        image_url=images[0].get("url") if images and isinstance(images[0], dict) else None,
+        saves=(data.get("followers") or {}).get("total"),
+        track_count=(data.get("tracks") or {}).get("total"),
+    )
+
+
+async def follow_playlist(access_token: str, spotify_id: str) -> None:
+    """Save the playlist to the user's Spotify library (needs the playlist-modify scopes)."""
+    async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS) as client:
+        response = await client.put(
+            f"{SPOTIFY_API_BASE}/playlists/{spotify_id}/followers",
+            json={"public": False},
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+    _raise_for_error(response)

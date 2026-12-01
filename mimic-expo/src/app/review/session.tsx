@@ -107,7 +107,7 @@ export default function ReviewSessionScreen() {
       return response;
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        router.replace("/");
+        router.replace("/login");
         return null;
       }
 
@@ -296,7 +296,7 @@ export default function ReviewSessionScreen() {
         reviewedCardRef.current = null;
 
         if (error instanceof ApiError && error.status === 401) {
-          router.replace("/");
+          router.replace("/login");
           return;
         }
 

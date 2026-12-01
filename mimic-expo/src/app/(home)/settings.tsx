@@ -45,7 +45,7 @@ export default function SettingsScreen() {
       );
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
-        router.replace("/");
+        router.replace("/login");
         return;
       }
 
@@ -57,7 +57,11 @@ export default function SettingsScreen() {
 
   const handleLogout = useCallback(async () => {
     await clearAccessToken();
-    router.replace("/");
+    // Leave every screen of the signed-in app behind, so Back cannot return to it.
+    if (router.canDismiss()) {
+      router.dismissAll();
+    }
+    router.replace("/login");
   }, []);
 
   return (
