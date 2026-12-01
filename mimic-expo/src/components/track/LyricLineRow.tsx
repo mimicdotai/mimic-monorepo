@@ -1,13 +1,32 @@
-import { useCallback, useRef, useState } from "react";
-import { Text, View, type GestureResponderEvent } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import {
+  Pressable,
+  Text,
+  Vibration,
+  View,
+  type GestureResponderEvent,
+} from "react-native";
 
 import { wordSelectionId } from "../../lib/lyrics/formatLyrics";
 
 type Token = { text: string; tappable: boolean };
 type Rect = { x: number; y: number; width: number; height: number };
 
-const HOLD_MS = 350;
-const MOVE_SLOP = 10;
+/** How long a finger rests on a word before dragging starts to select. */
+const HOLD_MS = 400;
+/** Finger travel (px) that counts as a deliberate drag rather than a wobble. */
+const MOVE_SLOP = 8;
+
+type Drag = {
+  anchor: number;
+  startPageX: number;
+  startPageY: number;
+  /** Where the finger went down, in this row's own coordinates. */
+  startX: number;
+  startY: number;
+  range: [number, number];
+  moved: boolean;
+};
 
 type LyricLineRowProps = {
   tokens: Token[];
@@ -15,7 +34,7 @@ type LyricLineRowProps = {
   lineIndex: number;
   selectedId: string | null;
   flashcardWords?: Set<string>;
-  /** A quick tap on one word. */
+  /** One word: a tap, or a drag that ended back on the word it started on. */
   onWordTap: (word: string, tokenIndex: number) => void;
   /** Press and hold without dragging: the whole line. */
   onLineHold: () => void;
@@ -38,8 +57,12 @@ function selectedRange(
 }
 
 /**
- * One lyric line. Tap a word to select it; press and hold then drag to select several
- * words; press and hold without moving to select the whole line.
+ * One lyric line. Tap a word to select it; press and hold a word, then drag, to select
+ * several; press and hold without moving to select the whole line.
+ *
+ * Each word is its own button, so taps and holds are detected by the platform. Once a hold
+ * starts a drag, the finger is followed by how far it has travelled from where it went down,
+ * which needs no knowledge of where the line sits on the screen.
  */
 export function LyricLineRow({
   tokens,
@@ -52,201 +75,179 @@ export function LyricLineRow({
   onRangeSelect,
   onDragActiveChange,
 }: LyricLineRowProps) {
-  const rowRef = useRef<View>(null);
   const rects = useRef(new Map<number, Rect>());
-  const gesture = useRef({
-    origin: null as { x: number; y: number } | null,
-    startX: 0,
-    startY: 0,
-    timer: null as ReturnType<typeof setTimeout> | null,
-    dragging: false,
-    moved: false,
-    anchor: -1,
-    range: null as [number, number] | null,
-  });
+  const drag = useRef<Drag | null>(null);
   const [dragRange, setDragRange] = useState<[number, number] | null>(null);
 
-  /** The word under a screen point; with `nearest`, the closest word when between words. */
-  const tokenAt = useCallback(
-    (pageX: number, pageY: number, nearest: boolean): number => {
-      const origin = gesture.current.origin;
-      if (!origin) {
-        return -1;
+  // If the line goes away in the middle of a drag, give the page its scrolling back.
+  const dragActiveChange = useRef(onDragActiveChange);
+  useEffect(() => {
+    dragActiveChange.current = onDragActiveChange;
+  });
+  useEffect(
+    () => () => {
+      if (drag.current) {
+        drag.current = null;
+        dragActiveChange.current?.(false);
       }
-      const x = pageX - origin.x;
-      const y = pageY - origin.y;
-      let best = -1;
-      let bestDistance = Infinity;
-
-      for (const [index, rect] of rects.current) {
-        if (!tokens[index]?.tappable) {
-          continue;
-        }
-        const dx = x < rect.x ? rect.x - x : x > rect.x + rect.width ? x - rect.x - rect.width : 0;
-        const dy = y < rect.y ? rect.y - y : y > rect.y + rect.height ? y - rect.y - rect.height : 0;
-        if (dx === 0 && dy === 0) {
-          return index;
-        }
-        // Prefer words on the same wrapped row as the finger.
-        const distance = dx + dy * 4;
-        if (distance < bestDistance) {
-          bestDistance = distance;
-          best = index;
-        }
-      }
-      return nearest ? best : -1;
     },
-    [tokens],
+    [],
   );
 
-  const clearTimer = () => {
-    if (gesture.current.timer) {
-      clearTimeout(gesture.current.timer);
-      gesture.current.timer = null;
+  /** The word at a point of this row, or the closest one when the point is between words. */
+  const wordAt = (x: number, y: number): number => {
+    let best = -1;
+    let bestDistance = Infinity;
+    for (const [index, rect] of rects.current) {
+      if (!tokens[index]?.tappable) {
+        continue;
+      }
+      const dx = x < rect.x ? rect.x - x : x > rect.x + rect.width ? x - rect.x - rect.width : 0;
+      const dy = y < rect.y ? rect.y - y : y > rect.y + rect.height ? y - rect.y - rect.height : 0;
+      if (dx === 0 && dy === 0) {
+        return index;
+      }
+      // Prefer words on the same wrapped row as the finger.
+      const distance = dx + dy * 4;
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = index;
+      }
     }
+    return best;
   };
 
-  const endDrag = () => {
-    gesture.current.dragging = false;
-    gesture.current.range = null;
-    setDragRange(null);
-    onDragActiveChange?.(false);
-  };
-
-  const handleGrant = (event: GestureResponderEvent) => {
-    const { pageX, pageY } = event.nativeEvent;
-    const state = gesture.current;
-    clearTimer();
-    state.startX = pageX;
-    state.startY = pageY;
-    state.moved = false;
-    state.dragging = false;
-    state.range = null;
-    state.origin = null;
-    rowRef.current?.measureInWindow((x, y) => {
-      state.origin = { x, y };
-    });
-
-    state.timer = setTimeout(() => {
-      state.timer = null;
-      const index = tokenAt(state.startX, state.startY, true);
-      if (index < 0) {
-        return;
-      }
-      state.dragging = true;
-      state.anchor = index;
-      state.range = [index, index];
-      setDragRange([index, index]);
-      onDragActiveChange?.(true);
-    }, HOLD_MS);
-  };
-
-  const handleMove = (event: GestureResponderEvent) => {
-    const { pageX, pageY } = event.nativeEvent;
-    const state = gesture.current;
-
-    if (!state.dragging) {
-      if (
-        Math.abs(pageX - state.startX) > MOVE_SLOP ||
-        Math.abs(pageY - state.startY) > MOVE_SLOP
-      ) {
-        // The finger is scrolling, not selecting.
-        state.moved = true;
-        clearTimer();
-      }
+  const beginDrag = (tokenIndex: number, event: GestureResponderEvent) => {
+    const rect = rects.current.get(tokenIndex);
+    if (!rect) {
+      onLineHold();
       return;
     }
+    // The hold reports where the finger first went down, relative to the word it is on.
+    const { pageX, pageY, locationX, locationY } = event.nativeEvent;
+    const inside = (value: number, size: number) =>
+      Number.isFinite(value) && value >= 0 && value <= size ? value : size / 2;
 
-    const index = tokenAt(pageX, pageY, true);
+    drag.current = {
+      anchor: tokenIndex,
+      startPageX: pageX,
+      startPageY: pageY,
+      startX: rect.x + inside(locationX, rect.width),
+      startY: rect.y + inside(locationY, rect.height),
+      range: [tokenIndex, tokenIndex],
+      moved: false,
+    };
+    setDragRange([tokenIndex, tokenIndex]);
+    onDragActiveChange?.(true);
+    // A short buzz says "now drag".
+    Vibration.vibrate(15);
+  };
+
+  const handleTouchMove = (event: GestureResponderEvent) => {
+    const state = drag.current;
+    if (!state) {
+      return;
+    }
+    const dx = event.nativeEvent.pageX - state.startPageX;
+    const dy = event.nativeEvent.pageY - state.startPageY;
+    if (!state.moved) {
+      if (Math.hypot(dx, dy) <= MOVE_SLOP) {
+        return;
+      }
+      state.moved = true;
+    }
+
+    const index = wordAt(state.startX + dx, state.startY + dy);
     if (index < 0) {
       return;
     }
-    const next: [number, number] = [Math.min(state.anchor, index), Math.max(state.anchor, index)];
-    if (!state.range || state.range[0] !== next[0] || state.range[1] !== next[1]) {
+    const next: [number, number] = [
+      Math.min(state.anchor, index),
+      Math.max(state.anchor, index),
+    ];
+    if (state.range[0] !== next[0] || state.range[1] !== next[1]) {
       state.range = next;
       setDragRange(next);
     }
   };
 
-  const handleRelease = () => {
-    const state = gesture.current;
-    clearTimer();
-
-    if (state.dragging) {
-      const range = state.range;
-      endDrag();
-      if (!range || range[0] === range[1]) {
-        onLineHold();
-      } else {
-        const text = tokens
-          .slice(range[0], range[1] + 1)
-          .map((token) => token.text)
-          .join("")
-          .trim();
-        onRangeSelect(text, range[0], range[1]);
-      }
+  const finishDrag = (commit: boolean) => {
+    const state = drag.current;
+    if (!state) {
+      return;
+    }
+    drag.current = null;
+    setDragRange(null);
+    onDragActiveChange?.(false);
+    if (!commit) {
       return;
     }
 
-    if (state.moved) {
-      return;
-    }
-    // A tap. Measure again in case the line moved since the touch began.
-    rowRef.current?.measureInWindow((x, y) => {
-      state.origin = { x, y };
-      const index = tokenAt(state.startX, state.startY, false);
-      if (index >= 0) {
-        onWordTap(tokens[index].text, index);
-      }
-    });
-  };
-
-  const handleTerminate = () => {
-    clearTimer();
-    if (gesture.current.dragging) {
-      endDrag();
+    const [start, end] = state.range;
+    if (start !== end) {
+      const text = tokens
+        .slice(start, end + 1)
+        .map((token) => token.text)
+        .join("")
+        .trim();
+      onRangeSelect(text, start, end);
+    } else if (state.moved) {
+      onWordTap(tokens[start].text, start);
+    } else {
+      onLineHold();
     }
   };
 
-  const savedRange = selectedRange(selectedId, stanzaIndex, lineIndex);
-  const activeRange = dragRange ?? savedRange;
+  const activeRange = dragRange ?? selectedRange(selectedId, stanzaIndex, lineIndex);
 
   return (
     <View
-      ref={rowRef}
       className="flex-row flex-wrap items-center"
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={handleGrant}
-      onResponderMove={handleMove}
-      onResponderRelease={handleRelease}
-      onResponderTerminate={handleTerminate}
-      onResponderTerminationRequest={() => !gesture.current.dragging}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={() => finishDrag(true)}
+      onTouchCancel={() => finishDrag(false)}
     >
       {tokens.map((token, tokenIndex) => {
         const tokenId = wordSelectionId(token.text, stanzaIndex, lineIndex, tokenIndex);
         const inRange =
           activeRange !== null && tokenIndex >= activeRange[0] && tokenIndex <= activeRange[1];
-        const isSelected = inRange || (token.tappable && selectedId === tokenId);
-        const hasFlashcard =
-          token.tappable && flashcardWords?.has(token.text) === true && !isSelected;
+
+        if (!token.tappable) {
+          return (
+            <Text
+              key={tokenId}
+              className={`text-[18px] leading-8 text-white ${inRange ? "bg-white/20" : ""}`}
+            >
+              {token.text}
+            </Text>
+          );
+        }
+
+        const isSelected = inRange || selectedId === tokenId;
+        const hasFlashcard = flashcardWords?.has(token.text) === true && !isSelected;
+        const corners = !inRange
+          ? "rounded-sm"
+          : `${tokenIndex === activeRange?.[0] ? "rounded-l-sm" : ""} ${
+              tokenIndex === activeRange?.[1] ? "rounded-r-sm" : ""
+            }`;
 
         return (
-          <View
+          <Pressable
             key={tokenId}
-            className={`${token.tappable ? "px-0.5" : ""} ${
+            className={`px-0.5 active:opacity-80 ${corners} ${
               isSelected
                 ? "bg-white/20"
                 : hasFlashcard
                   ? "border-b border-[#1DB954]"
                   : ""
-            } ${
-              inRange && tokenIndex === activeRange?.[0] ? "rounded-l-sm" : ""
-            } ${inRange && tokenIndex === activeRange?.[1] ? "rounded-r-sm" : ""} ${
-              isSelected && !inRange ? "rounded-sm" : ""
             }`}
+            delayLongPress={HOLD_MS}
             onLayout={(event) => {
-              rects.current.set(tokenIndex, event.nativeEvent.layout);
+              const { x, y, width, height } = event.nativeEvent.layout;
+              rects.current.set(tokenIndex, { x, y, width, height });
             }}
+            onPress={() => onWordTap(token.text, tokenIndex)}
+            onLongPress={(event) => beginDrag(tokenIndex, event)}
           >
             <Text
               className={`text-[18px] leading-8 ${
@@ -255,7 +256,7 @@ export function LyricLineRow({
             >
               {token.text}
             </Text>
-          </View>
+          </Pressable>
         );
       })}
     </View>

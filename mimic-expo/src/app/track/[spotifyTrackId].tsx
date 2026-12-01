@@ -36,6 +36,7 @@ import {
   type Lyrics,
 } from "../../lib/api/lyrics";
 import { splitLyricsStanzas } from "../../lib/lyrics/formatLyrics";
+import { useScrollLock } from "../../lib/lyrics/useScrollLock";
 import { useLyricTimings } from "../../lib/lyrics/useLyricTimings";
 import { playSongMoment } from "../../lib/spotify/playMoment";
 import { useLyricWordTools } from "../../lib/lyrics/useLyricWordTools";
@@ -147,7 +148,7 @@ export default function TrackDetailScreen() {
   );
 
   // Dragging across words must not scroll the page underneath.
-  const [isSelectingText, setIsSelectingText] = useState(false);
+  const scrollLock = useScrollLock();
   const timings = useLyricTimings(spotifyTrackId, stanzas);
   const {
     selection,
@@ -263,7 +264,8 @@ export default function TrackDetailScreen() {
           className="flex-1 px-4 pt-6"
           contentContainerClassName="pb-6"
           showsVerticalScrollIndicator={false}
-          scrollEnabled={!isSelectingText}
+          ref={scrollLock.scrollRef}
+          scrollEnabled={scrollLock.scrollEnabled}
         >
           {activeTab === "lyrics" ? (
             stanzas.length > 0 ? (
@@ -285,7 +287,7 @@ export default function TrackDetailScreen() {
                   onWordPress={handleWordPress}
                   onVersePress={handleVersePress}
                   onRangeSelect={handleRangeSelect}
-                  onDragActiveChange={setIsSelectingText}
+                  onDragActiveChange={scrollLock.setScrollLocked}
                 />
 
                 {translation.translations ? (

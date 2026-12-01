@@ -256,14 +256,16 @@ export function TappableLyrics({
                 : null;
 
             return (
-              <View
+              <Pressable
                 key={`line-${stanzaIndex}-${lineIndex}`}
                 accessibilityLabel={
                   translation ? `${line}. Translation: ${translation}` : undefined
                 }
-                className={`rounded-sm px-0.5 ${
+                className={`rounded-sm px-0.5 active:opacity-90 ${
                   translations ? "mb-4" : "mb-2"
                 } ${isVerseSelected ? "bg-white/20" : ""}`}
+                delayLongPress={450}
+                onLongPress={selectVerse}
               >
                 <LyricLineRow
                   tokens={tokens}
@@ -305,7 +307,7 @@ export function TappableLyrics({
                       : translation}
                   </Text>
                 ) : null}
-              </View>
+              </Pressable>
             );
           })}
         </View>

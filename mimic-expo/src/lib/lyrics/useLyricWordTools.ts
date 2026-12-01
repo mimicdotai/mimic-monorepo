@@ -9,6 +9,7 @@ import {
 } from "../api/lyrics";
 import {
   lyricLineKey,
+  tokenizeLyricLine,
   verseSelectionId,
   type LyricsSelection,
 } from "./formatLyrics";
@@ -17,6 +18,10 @@ type LineTokens = ReadonlyMap<string, LyricWordToken[]>;
 
 // Word splits never change for a track, so they are kept for the app session.
 const tokenCache = new Map<string, LineTokens>();
+
+// Looking the same word up again costs a dictionary and a translator request each time.
+const matchCache = new Map<string, WordMatch>();
+const MATCH_CACHE_LIMIT = 300;
 
 export type SelectedWordInfo = {
   selectionId: string;
@@ -42,7 +47,7 @@ type Options = {
 
 /**
  * Word-level help for the lyrics view: real word boundaries for Japanese, and for the
- * selected word its meaning and where it appears in the line's translation.
+ * selected word or phrase its meaning and where the line's translation says it.
  */
 export function useLyricWordTools({
   spotifyTrackId,
@@ -92,30 +97,40 @@ export function useLyricWordTools({
     };
   }, [spotifyTrackId, hasLyrics, normalizedLanguage]);
 
-  // Which line and token the selected word is, read back from its id.
+  // Which line and words the selection covers, read back from its id.
   const selected = useMemo(() => {
-    if (!selection || selection.type !== "word") {
+    if (!selection) {
       return null;
     }
-    const parts = selection.id.match(/^word:(\d+)-(\d+)-(\d+):/);
+    const word = selection.id.match(/^word:(\d+)-(\d+)-(\d+):/);
+    const parts = word ?? selection.id.match(/^range:(\d+)-(\d+):(\d+)-(\d+)$/);
     if (!parts) {
       return null;
     }
     const stanzaIndex = Number(parts[1]);
     const lineIndex = Number(parts[2]);
-    const tokenIndex = Number(parts[3]);
+    const firstToken = Number(parts[3]);
     const line = stanzas[stanzaIndex]?.split("\n")[lineIndex];
     if (line === undefined) {
       return null;
     }
     const key = lyricLineKey(line);
-    const token = lineTokens?.get(key)?.[tokenIndex];
+    const serverTokens = lineTokens?.get(key);
+    // The same split the lyrics are drawn with.
+    const tokens: { text: string }[] = serverTokens ?? tokenizeLyricLine(line);
+    const token = word ? serverTokens?.[firstToken] : undefined;
     return {
       id: selection.id,
       word: selection.text,
+      kind: word ? ("word" as const) : ("phrase" as const),
       lineId: verseSelectionId(stanzaIndex, lineIndex),
       lineKey: key,
       line: key,
+      // What comes before it in the line tells a repeated word apart.
+      prefix: tokens
+        .slice(0, firstToken)
+        .map((item) => item.text)
+        .join(""),
       baseForm: token && token.text === selection.text ? token.base : undefined,
       isContent: token ? token.content : true,
     };
@@ -129,17 +144,42 @@ export function useLyricWordTools({
       return;
     }
 
-    let cancelled = false;
-    setMatch({ id: selected.id, result: null });
-    matchWord({
+    const request = {
       language: normalizedLanguage,
       word: selected.word,
       line: selected.line,
+      prefix: selected.prefix,
+      kind: selected.kind,
       ...(selected.baseForm ? { base_form: selected.baseForm } : {}),
       // Particles and endings have no word of their own to point at.
       ...(lineTranslation && selected.isContent ? { translation: lineTranslation } : {}),
-    })
+    };
+    const cacheKey = JSON.stringify(request);
+    const remembered = matchCache.get(cacheKey);
+    if (remembered) {
+      setMatch({ id: selected.id, result: remembered });
+      return;
+    }
+
+    let cancelled = false;
+    setMatch({ id: selected.id, result: null });
+    matchWord(request)
       .then((result) => {
+        if (request.kind === "phrase" && result.kind !== "phrase") {
+          // An older server read the phrase as one word; its answer would mislead.
+          if (!cancelled) {
+            setMatch(null);
+          }
+          return;
+        }
+        // An answer without a place in the translation may just have been a slow service,
+        // so it is asked again next time.
+        if (result.highlights.length > 0 || !request.translation) {
+          if (matchCache.size >= MATCH_CACHE_LIMIT) {
+            matchCache.clear();
+          }
+          matchCache.set(cacheKey, result);
+        }
         if (!cancelled) {
           setMatch({ id: selected.id, result });
         }
