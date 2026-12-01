@@ -110,7 +110,7 @@ export default function VocabularyScreen() {
               activeView === "vocabulary" ? "text-black" : "text-white"
             }`}
           >
-            Vocabulary {stats.inProgress}/{stats.total}
+            Learning {stats.inProgress}
           </Text>
         </Pressable>
 
@@ -125,7 +125,7 @@ export default function VocabularyScreen() {
               activeView === "completed" ? "text-black" : "text-white"
             }`}
           >
-            Completed
+            Completed {stats.completed}
           </Text>
         </Pressable>
       </View>

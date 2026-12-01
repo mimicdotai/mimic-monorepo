@@ -112,11 +112,11 @@ export default function EditCardScreen() {
     setIsSaving(true);
 
     try {
-      const saved = await createFlashcard(draftToCreateRequest(draft, isSuspended));
+      await createFlashcard(draftToCreateRequest(draft, isSuspended));
       clearFlashcardDraft();
       Alert.alert(
         "Card saved",
-        `"${draft.frontWord}" was added to your deck (${saved.reps_completed}/${saved.reps_total} reps).`,
+        `"${draft.frontWord}" was added to your deck. It will come up in your next review.`,
       );
       router.back();
     } catch (error) {
@@ -259,11 +259,7 @@ export default function EditCardScreen() {
 
         <Text className="text-[18px] font-bold text-white">Edit card</Text>
 
-        <View className="h-10 w-10 items-center justify-center rounded-full border border-dashed border-[#1DB954]">
-          <Text className="text-[12px] font-bold text-[#1DB954]">
-            {draft.repsCompleted}/{draft.repsTotal}
-          </Text>
-        </View>
+        <View className="h-10 w-10" />
       </View>
 
       <ScrollView
@@ -452,11 +448,11 @@ export default function EditCardScreen() {
             <View className="flex-row items-center">
               <FontAwesome5 name="undo" size={14} color="#ffffff" />
               <Text className="ml-3 text-[16px] font-bold text-white">
-                Reset progress
+                Progress
               </Text>
             </View>
             <Text className="text-[14px] text-[#888888]">
-              {draft.repsCompleted}/{draft.repsTotal} reps
+              {draft.isCompleted ? "Completed" : "Learning"}
             </Text>
           </View>
 

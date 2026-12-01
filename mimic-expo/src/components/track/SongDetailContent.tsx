@@ -1,5 +1,6 @@
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
+import { StatusBadge } from "../flashcards/FlashcardBrowseRow";
 import type { Flashcard } from "../../lib/api/flashcards";
 import type { LyricWordToken, TextRange } from "../../lib/api/lyrics";
 import type {
@@ -77,11 +78,7 @@ function TrackFlashcardItem({
         <Text className="text-[11px] font-bold uppercase tracking-wide text-[#888888]">
           {typeLabel}
         </Text>
-        <View className="h-7 min-w-[40px] items-center justify-center rounded-full border border-dashed border-[#1DB954] px-2">
-          <Text className="text-[11px] font-bold text-[#1DB954]">
-            {card.reps_completed}/{card.reps_total}
-          </Text>
-        </View>
+        <StatusBadge card={card} />
       </View>
 
       <Text className="mt-3 text-[24px] font-bold text-white">{card.front_word}</Text>
