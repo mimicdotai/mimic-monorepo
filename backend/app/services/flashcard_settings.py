@@ -1,0 +1,47 @@
+"""Per-user study settings, stored as a small JSON document on the user."""
+
+from pydantic import BaseModel, Field
+
+
+class FlashcardSettings(BaseModel):
+    # Daily limits
+    new_words_per_day: int = Field(default=10, ge=0, le=200)
+    new_phrases_per_day: int = Field(default=5, ge=0, le=200)
+    max_reviews_per_day: int = Field(default=50, ge=0, le=1000)
+    # Display and audio (applied by the app)
+    show_reading_on_question: bool = True
+    autoplay_pronunciation: bool = False
+
+
+def load_settings(raw: object) -> FlashcardSettings:
+    """Stored settings with defaults for anything missing or no longer valid."""
+    if not isinstance(raw, dict):
+        return FlashcardSettings()
+    defaults = FlashcardSettings().model_dump()
+    merged = {**defaults, **{key: value for key, value in raw.items() if key in defaults}}
+    try:
+        return FlashcardSettings(**merged)
+    except ValueError:
+        return FlashcardSettings()
+
+
+def limit_queue(cards: list, *, new_limit: int, review_limit: int, new_done: int, reviews_done: int) -> list:
+    """Apply today's limits to an ordered queue.
+
+    Cards that are mid-learning always stay, so a card started today can be finished today.
+    New cards and day-based reviews each stop once today's allowance is used up.
+    """
+    new_left = max(0, new_limit - new_done)
+    reviews_left = max(0, review_limit - reviews_done)
+    kept = []
+    for card in cards:
+        if card.srs_state == "new":
+            if new_left <= 0:
+                continue
+            new_left -= 1
+        elif card.srs_state in {"review", "mastered"}:
+            if reviews_left <= 0:
+                continue
+            reviews_left -= 1
+        kept.append(card)
+    return kept

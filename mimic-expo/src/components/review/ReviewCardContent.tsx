@@ -11,6 +11,8 @@ type ReviewCardContentProps = {
   side: "front" | "back";
   onPlayAudio: () => void;
   canPlayAudio: boolean;
+  /** Whether the reading is shown before the answer is revealed. */
+  showReadingOnQuestion?: boolean;
 };
 
 export function ReviewCardContent({
@@ -19,6 +21,7 @@ export function ReviewCardContent({
   side,
   onPlayAudio,
   canPlayAudio,
+  showReadingOnQuestion = true,
 }: ReviewCardContentProps) {
   const readingLabel = card.reading ? `(${card.reading})` : "";
   const isWord = selectionType === "word";
@@ -64,7 +67,7 @@ export function ReviewCardContent({
           {card.front_word}
         </Text>
 
-        {isWord && readingLabel ? (
+        {isWord && readingLabel && showReadingOnQuestion ? (
           <Text className="mt-3 text-[18px] text-[#888888]">{readingLabel}</Text>
         ) : null}
 

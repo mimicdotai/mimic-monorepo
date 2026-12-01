@@ -59,6 +59,8 @@ export type StarterPlaylist = {
   image_url: string | null;
   saves: number | null;
   track_count: number | null;
+  /** The first few songs. Missing on older servers. */
+  tracks?: { name: string; artists: string[]; image_url: string | null }[];
 };
 
 /** The playlist suggested during onboarding for the chosen study language. */

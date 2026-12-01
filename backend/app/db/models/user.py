@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, String
+from sqlalchemy import JSON, DateTime, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -26,6 +26,7 @@ class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     product: Mapped[str | None] = mapped_column(String(32))
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     preferred_language: Mapped[str | None] = mapped_column(String(16))
+    flashcard_settings: Mapped[dict | None] = mapped_column(JSON)
 
     spotify_credentials: Mapped[SpotifyCredential | None] = relationship(
         back_populates="user",
