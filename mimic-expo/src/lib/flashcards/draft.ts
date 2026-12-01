@@ -1,4 +1,4 @@
-import { isFlashcardComplete } from "./browse";
+import { flashcardStatusLabel, type FlashcardStatus } from "./browse";
 import type { FlashcardDraftResponse, Flashcard } from "../api/flashcards";
 import type { LyricsSelection } from "../lyrics/formatLyrics";
 
@@ -20,7 +20,7 @@ export type FlashcardDraft = {
   audioWordUrl: string | null;
   audioExampleUrl: string | null;
   audioSnippetUrl: string | null;
-  isCompleted: boolean;
+  status: FlashcardStatus;
 };
 
 let pendingDraft: FlashcardDraft | null = null;
@@ -59,7 +59,7 @@ export function flashcardDraftFromApi(
     audioWordUrl: draft.audio.word_url,
     audioExampleUrl: draft.audio.example_url,
     audioSnippetUrl: draft.audio.snippet_url,
-    isCompleted: false,
+    status: "New",
   };
 }
 
@@ -82,7 +82,7 @@ export function flashcardToDraft(card: Flashcard): FlashcardDraft {
     audioWordUrl: card.audio.word_url,
     audioExampleUrl: card.audio.example_url,
     audioSnippetUrl: card.audio.snippet_url,
-    isCompleted: isFlashcardComplete(card),
+    status: flashcardStatusLabel(card),
   };
 }
 

@@ -68,14 +68,18 @@ export function HomeTabBar({ state, navigation }: BottomTabBarProps) {
               <View className="mb-1 rounded-md bg-white px-3 py-1.5">
                 <Text className="text-[11px] font-bold text-black">語彙</Text>
                 {subtitle ? (
-                  <Text className="text-[10px] text-black/70">{subtitle}</Text>
+                  <Text className="text-[10px] text-black/70" numberOfLines={1}>
+                    {subtitle}
+                  </Text>
                 ) : null}
               </View>
             ) : route.name === "phrases" && isFocused ? (
               <View className="mb-1 rounded-md bg-white px-3 py-1.5">
                 <Text className="text-[11px] font-bold text-black">歌詞</Text>
                 {subtitle ? (
-                  <Text className="text-[10px] text-black/70">{subtitle}</Text>
+                  <Text className="text-[10px] text-black/70" numberOfLines={1}>
+                    {subtitle}
+                  </Text>
                 ) : null}
               </View>
             ) : route.name === "index" && isFocused ? (

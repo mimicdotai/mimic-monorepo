@@ -5,7 +5,7 @@ import {
   flashcardStatusLabel,
   formatPhraseLabel,
   formatWordLabel,
-  isFlashcardComplete,
+  type FlashcardStatus,
 } from "../../lib/flashcards/browse";
 
 type FlashcardBrowseRowProps = {
@@ -14,20 +14,19 @@ type FlashcardBrowseRowProps = {
   onPress?: () => void;
 };
 
+const STATUS_STYLE: Record<FlashcardStatus, { box: string; text: string }> = {
+  New: { box: "border-[#4da3ff]", text: "text-[#4da3ff]" },
+  Learning: { box: "border-[#555555]", text: "text-[#bbbbbb]" },
+  Completed: { box: "border-[#1DB954] bg-[#1DB954]", text: "text-black" },
+};
+
 export function StatusBadge({ card }: { card: Flashcard }) {
-  const isComplete = isFlashcardComplete(card);
+  const status = flashcardStatusLabel(card);
+  const style = STATUS_STYLE[status];
 
   return (
-    <View
-      className={`h-7 items-center justify-center rounded-full border px-3 ${
-        isComplete ? "border-[#1DB954] bg-[#1DB954]" : "border-[#555555]"
-      }`}
-    >
-      <Text
-        className={`text-[11px] font-bold ${isComplete ? "text-black" : "text-[#bbbbbb]"}`}
-      >
-        {flashcardStatusLabel(card)}
-      </Text>
+    <View className={`h-7 items-center justify-center rounded-full border px-3 ${style.box}`}>
+      <Text className={`text-[11px] font-bold ${style.text}`}>{status}</Text>
     </View>
   );
 }
