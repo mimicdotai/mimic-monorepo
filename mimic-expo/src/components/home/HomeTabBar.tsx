@@ -4,6 +4,8 @@ import { Pressable, Text, View } from "react-native";
 import { useSyncExternalStore } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useStudyLanguage } from "../../lib/api/languagePreference";
+import { deckLabel, deckSubtitle } from "../../lib/flashcards/deckLabels";
 import {
   getFlashcardTabStats,
   subscribeFlashcardTabStats,
@@ -27,6 +29,8 @@ export function HomeTabBar({ state, navigation }: BottomTabBarProps) {
     getFlashcardTabStats,
   );
 
+  const studyLanguage = useStudyLanguage();
+
   return (
     <View
       className="flex-row border-t border-[#222222] bg-black px-2 pt-2"
@@ -34,10 +38,19 @@ export function HomeTabBar({ state, navigation }: BottomTabBarProps) {
     >
       {state.routes.map((route, index) => {
         const isFocused = state.index === index;
-        const config = TAB_CONFIG[route.name] ?? {
+        const baseConfig = TAB_CONFIG[route.name] ?? {
           label: route.name,
           icon: "circle",
         };
+        // The two decks are titled in the language being studied.
+        const config =
+          route.name === "vocabulary" || route.name === "phrases"
+            ? {
+                ...baseConfig,
+                label: deckLabel(studyLanguage, route.name),
+                subtitle: deckSubtitle(studyLanguage, route.name) ?? undefined,
+              }
+            : baseConfig;
 
         const onPress = () => {
           const event = navigation.emit({
@@ -53,9 +66,9 @@ export function HomeTabBar({ state, navigation }: BottomTabBarProps) {
 
         const subtitle =
           route.name === "vocabulary" && tabStats.vocabulary.total > 0
-            ? "Vocabulary"
+            ? config.subtitle
             : route.name === "phrases" && tabStats.phrases.total > 0
-              ? "Phrases"
+              ? config.subtitle
               : config.subtitle;
 
         return (
@@ -66,7 +79,9 @@ export function HomeTabBar({ state, navigation }: BottomTabBarProps) {
           >
             {route.name === "vocabulary" && isFocused ? (
               <View className="mb-1 rounded-md bg-white px-3 py-1.5">
-                <Text className="text-[11px] font-bold text-black">語彙</Text>
+                <Text className="text-[11px] font-bold text-black" numberOfLines={1}>
+                  {deckLabel(studyLanguage, "vocabulary")}
+                </Text>
                 {subtitle ? (
                   <Text className="text-[10px] text-black/70" numberOfLines={1}>
                     {subtitle}
@@ -75,7 +90,9 @@ export function HomeTabBar({ state, navigation }: BottomTabBarProps) {
               </View>
             ) : route.name === "phrases" && isFocused ? (
               <View className="mb-1 rounded-md bg-white px-3 py-1.5">
-                <Text className="text-[11px] font-bold text-black">歌詞</Text>
+                <Text className="text-[11px] font-bold text-black" numberOfLines={1}>
+                  {deckLabel(studyLanguage, "phrases")}
+                </Text>
                 {subtitle ? (
                   <Text className="text-[10px] text-black/70" numberOfLines={1}>
                     {subtitle}

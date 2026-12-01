@@ -179,13 +179,26 @@ def streak_from_days(days: set[date], today: date) -> int:
     return streak
 
 
+def longest_streak(days: set[date]) -> int:
+    """The longest run of consecutive days in the set."""
+    best = 0
+    for day in days:
+        if day - timedelta(days=1) in days:
+            continue  # not the first day of its run
+        length = 1
+        while day + timedelta(days=length) in days:
+            length += 1
+        best = max(best, length)
+    return best
+
+
 async def get_review_streak(
     session: AsyncSession,
     user_id: uuid.UUID,
     *,
     now: datetime | None = None,
-) -> tuple[int, int]:
-    """(current streak in days, reviews done today), by UTC day like the rest of the schedule."""
+) -> tuple[int, int, int]:
+    """(current streak, reviews done today, best streak), by UTC day like the rest of the schedule."""
     now = now or datetime.now(UTC)
     today = now.astimezone(UTC).date()
     result = await session.execute(
@@ -195,7 +208,8 @@ async def get_review_streak(
         )
     )
     review_days = [reviewed_at.astimezone(UTC).date() for reviewed_at in result.scalars().all()]
-    return streak_from_days(set(review_days), today), sum(1 for day in review_days if day == today)
+    days = set(review_days)
+    return streak_from_days(days, today), sum(1 for day in review_days if day == today), longest_streak(days)
 
 
 async def get_daily_overview(

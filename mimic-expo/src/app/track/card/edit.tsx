@@ -227,7 +227,7 @@ export default function EditCardScreen() {
 
   // A reading only helps where the script does not show the pronunciation (Japanese kanji).
   // Cards that already carry one keep showing it.
-  const showReading = draft?.language === "ja" || Boolean(draft?.reading.trim());
+  const showReading = draft?.language === "ja" || Boolean(draft?.reading?.trim());
 
   const handleOpenLyrics = useCallback(() => {
     if (!draft) {

@@ -14,6 +14,7 @@ export default function Layout() {
         <Stack.Screen name="login" />
         <Stack.Screen name="language" />
         <Stack.Screen name="starter-playlist" />
+        <Stack.Screen name="rewards" />
         <Stack.Screen name="(home)" />
         <Stack.Screen name="track/[spotifyTrackId]" />
         <Stack.Screen name="track/lyrics/[spotifyTrackId]" />

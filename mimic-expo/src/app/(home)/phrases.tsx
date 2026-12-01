@@ -20,7 +20,11 @@ import {
   groupFlashcardsByTrack,
   isFlashcardComplete,
 } from "../../lib/flashcards/browse";
-import { fetchLanguagePreference } from "../../lib/api/languagePreference";
+import {
+  fetchLanguagePreference,
+  useStudyLanguage,
+} from "../../lib/api/languagePreference";
+import { deckLabel } from "../../lib/flashcards/deckLabels";
 import {
   flashcardToDraft,
   setFlashcardDraft,
@@ -33,6 +37,8 @@ export default function PhrasesScreen() {
   const insets = useSafeAreaInsets();
   const [activeView, setActiveView] = useState<PhrasesView>("phrases");
   const [phraseCards, setPhraseCards] = useState<Flashcard[]>([]);
+  // Each language has its own stack; switching language reloads this one.
+  const studyLanguage = useStudyLanguage();
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [previewCard, setPreviewCard] = useState<Flashcard | null>(null);
@@ -95,7 +101,9 @@ export default function PhrasesScreen() {
   return (
     <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
       <View className="mx-4 mt-4">
-        <Text className="text-[24px] font-bold text-white">歌詞</Text>
+        <Text className="text-[24px] font-bold text-white">
+          {deckLabel(studyLanguage, "phrases")}
+        </Text>
       </View>
 
       <View className="flex-row border border-white mx-4 mt-4">

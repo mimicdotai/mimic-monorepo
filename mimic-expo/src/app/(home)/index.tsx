@@ -4,7 +4,6 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -324,16 +323,8 @@ export default function HomeScreen() {
   const streakDays = streak?.current_streak ?? 0;
 
   const handleRewardPress = useCallback(() => {
-    const days = streak?.current_streak ?? 0;
-    const title = days === 0 ? "No streak yet" : `${days}-day streak`;
-    const today = streak?.reviewed_today
-      ? "You've already reviewed today, so today counts."
-      : "Review at least one card today to keep it going.";
-    Alert.alert(
-      title,
-      `Your streak is the number of days in a row you've reviewed at least one flashcard. ${today}`,
-    );
-  }, [streak]);
+    router.push("/rewards");
+  }, []);
   const selectedPlaylistName =
     playlists.find((playlist) => playlist.id === selectedPlaylistId)?.name ?? null;
 
