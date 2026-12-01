@@ -101,3 +101,14 @@ export function matchWord(body: {
     body: JSON.stringify(body),
   });
 }
+
+export type LyricsTimings = {
+  spotify_track_id: string;
+  synced: boolean;
+  lines: { text: string; start_ms: number }[];
+};
+
+/** When each line is sung. Empty when the track has no time-stamped lyrics. */
+export function fetchLyricsTimings(spotifyTrackId: string): Promise<LyricsTimings> {
+  return apiFetch<LyricsTimings>(`/lyrics/${spotifyTrackId}/timings`);
+}

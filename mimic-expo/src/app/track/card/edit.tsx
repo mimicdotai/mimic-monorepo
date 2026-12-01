@@ -20,6 +20,7 @@ import { TrackImage } from "../../../components/track/TrackImage";
 import { ApiError } from "../../../lib/api/client";
 import { createFlashcard, deleteFlashcard } from "../../../lib/api/flashcards";
 import { speakText, stopActiveAudio } from "../../../lib/flashcards/audio";
+import { playSongMoment } from "../../../lib/spotify/playMoment";
 import {
   clearFlashcardDraft,
   draftToCreateRequest,
@@ -177,6 +178,14 @@ export default function EditCardScreen() {
   }, [draft, isDeleting]);
 
   const handlePlaySnippet = useCallback(async () => {
+    // With a known moment, play the real song there; otherwise read the line aloud.
+    if (draft && draft.lyricSnippetStartMs != null) {
+      setIsPlayingSnippet(true);
+      await playSongMoment(draft.spotifyTrackId, draft.lyricSnippetStartMs);
+      setIsPlayingSnippet(false);
+      return;
+    }
+
     if (!draft?.exampleLyric.trim()) {
       Alert.alert("No audio", "There is no example line to read yet.");
       return;
@@ -419,7 +428,9 @@ export default function EditCardScreen() {
                   <FontAwesome5 name="play" size={12} color="#ffffff" />
                 )}
               </View>
-              <Text className="text-[15px] text-white">Lyric snippet</Text>
+              <Text className="text-[15px] text-white">
+                {draft.lyricSnippetStartMs != null ? "Play in song" : "Lyric snippet"}
+              </Text>
             </View>
             <Text className="text-[15px] text-[#888888]">{snippetTimeLabel}</Text>
           </Pressable>

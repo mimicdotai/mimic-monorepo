@@ -32,7 +32,12 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   }
 
   if (!response.ok) {
-    throw new ApiError(response.status, `Request failed (${response.status})`);
+    // Prefer the server's own explanation when it sends one.
+    const detail = await response
+      .json()
+      .then((body) => (typeof body?.detail === "string" ? body.detail : null))
+      .catch(() => null);
+    throw new ApiError(response.status, detail ?? `Request failed (${response.status})`);
   }
 
   if (response.status === 204) {

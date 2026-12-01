@@ -36,6 +36,8 @@ import {
   type Lyrics,
 } from "../../lib/api/lyrics";
 import { splitLyricsStanzas } from "../../lib/lyrics/formatLyrics";
+import { useLyricTimings } from "../../lib/lyrics/useLyricTimings";
+import { playSongMoment } from "../../lib/spotify/playMoment";
 import { useLyricWordTools } from "../../lib/lyrics/useLyricWordTools";
 import { useLyricsTranslation } from "../../lib/lyrics/useLyricsTranslation";
 
@@ -144,6 +146,7 @@ export default function TrackDetailScreen() {
     [lyrics?.lyrics_body],
   );
 
+  const timings = useLyricTimings(spotifyTrackId, stanzas);
   const {
     selection,
     isGenerating,
@@ -156,6 +159,7 @@ export default function TrackDetailScreen() {
   } = useLyricsFlashcardCreation({
     spotifyTrackId,
     stanzas,
+    getStartMs: timings.startMsFor,
     lyricsLanguage: lyrics?.lyrics_language,
     existingFlashcards: trackFlashcards,
   });
@@ -288,6 +292,12 @@ export default function TrackDetailScreen() {
                       onCreateCard={handleCreateCard}
                       disabled={isGenerating}
                       wordInfo={wordTools.wordInfo}
+                      startMs={timings.startMsFor(selection)}
+                      onPlayFrom={(ms) => {
+                        if (spotifyTrackId) {
+                          void playSongMoment(spotifyTrackId, ms);
+                        }
+                      }}
                     />
                   </View>
                 ) : null}

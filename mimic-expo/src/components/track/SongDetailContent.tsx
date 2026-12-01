@@ -1,5 +1,7 @@
+import { FontAwesome5 } from "@expo/vector-icons";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
+import { formatTimestamp } from "../../lib/spotify/playMoment";
 import { StatusBadge } from "../flashcards/FlashcardBrowseRow";
 import type { Flashcard } from "../../lib/api/flashcards";
 import type { LyricWordToken, TextRange } from "../../lib/api/lyrics";
@@ -348,6 +350,9 @@ type FlashcardPreviewProps = {
   disabled?: boolean;
   /** Dictionary details for the selected word, when it is a word. */
   wordInfo?: SelectedWordInfo | null;
+  /** When the selected lyric is sung (ms), if the track has timed lyrics. */
+  startMs?: number | null;
+  onPlayFrom?: (startMs: number) => void;
 };
 
 export function FlashcardPreview({
@@ -355,6 +360,8 @@ export function FlashcardPreview({
   onCreateCard,
   disabled = false,
   wordInfo = null,
+  startMs = null,
+  onPlayFrom,
 }: FlashcardPreviewProps) {
   if (!selection) {
     return (
@@ -408,6 +415,19 @@ export function FlashcardPreview({
           </Text>
         ) : null}
       </View>
+
+      {startMs !== null && onPlayFrom ? (
+        <Pressable
+          className="mt-4 flex-row items-center justify-center border border-[#1DB954] py-4 active:opacity-80"
+          onPress={() => onPlayFrom(startMs)}
+          accessibilityRole="button"
+        >
+          <FontAwesome5 name="play" size={12} color="#1DB954" />
+          <Text className="ml-3 text-[16px] font-bold text-[#1DB954]">
+            Play from {formatTimestamp(startMs)}
+          </Text>
+        </Pressable>
+      ) : null}
 
       <Pressable
         className="mt-4 items-center border border-white py-4 active:opacity-80 disabled:opacity-50"
