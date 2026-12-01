@@ -32,9 +32,10 @@ async function readPreference(): Promise<boolean> {
     return preference;
   }
   try {
-    preference = (await SecureStore.getItemAsync(PREFERENCE_KEY)) === "1";
+    // Translations are shown unless the user has turned them off.
+    preference = (await SecureStore.getItemAsync(PREFERENCE_KEY)) !== "0";
   } catch {
-    preference = false;
+    preference = true;
   }
   return preference;
 }

@@ -37,6 +37,7 @@ import {
   type Lyrics,
 } from "../../lib/api/lyrics";
 import { splitLyricsStanzas } from "../../lib/lyrics/formatLyrics";
+import { useLyricWordTools } from "../../lib/lyrics/useLyricWordTools";
 import { useLyricsTranslation } from "../../lib/lyrics/useLyricsTranslation";
 
 function getTrackMeaningErrorMessage(error: unknown): string {
@@ -248,6 +249,14 @@ export default function TrackDetailScreen() {
     spotifyTrackId,
     active: hasLyricLines,
   });
+  const wordTools = useLyricWordTools({
+    spotifyTrackId,
+    stanzas,
+    language: lyrics?.lyrics_language,
+    selection,
+    translations: translation.translations,
+  });
+
 
   return (
     <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
@@ -356,6 +365,8 @@ export default function TrackDetailScreen() {
                   selectedId={selection?.id ?? null}
                   flashcardWords={flashcardWords}
                   translations={translation.translations}
+                  lineTokens={wordTools.lineTokens}
+                  highlight={wordTools.highlight}
                   onWordPress={handleWordPress}
                   onVersePress={handleVersePress}
                 />
@@ -370,6 +381,7 @@ export default function TrackDetailScreen() {
                       selection={selection}
                       onCreateCard={handleCreateCard}
                       disabled={isGenerating}
+                      wordInfo={wordTools.wordInfo}
                     />
                   </View>
                 ) : null}

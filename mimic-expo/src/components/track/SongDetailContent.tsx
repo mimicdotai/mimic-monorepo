@@ -1,6 +1,11 @@
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
 import type { Flashcard } from "../../lib/api/flashcards";
+import type { LyricWordToken, TextRange } from "../../lib/api/lyrics";
+import type {
+  SelectedWordInfo,
+  TranslationHighlight,
+} from "../../lib/lyrics/useLyricWordTools";
 import {
   lyricLineKey,
   tokenizeLyricLine,
@@ -167,12 +172,40 @@ export function TrackFlashcardsSection({
   );
 }
 
+/** Cut text into pieces, flagging the ones inside the given ranges. */
+function splitByRanges(
+  text: string,
+  ranges: TextRange[],
+): { text: string; marked: boolean }[] {
+  const parts: { text: string; marked: boolean }[] = [];
+  let position = 0;
+  for (const range of [...ranges].sort((a, b) => a.start - b.start)) {
+    const start = Math.max(position, Math.min(range.start, text.length));
+    const end = Math.max(start, Math.min(range.end, text.length));
+    if (start > position) {
+      parts.push({ text: text.slice(position, start), marked: false });
+    }
+    if (end > start) {
+      parts.push({ text: text.slice(start, end), marked: true });
+    }
+    position = end;
+  }
+  if (position < text.length) {
+    parts.push({ text: text.slice(position), marked: false });
+  }
+  return parts;
+}
+
 type TappableLyricsProps = {
   stanzas: string[];
   selectedId: string | null;
   flashcardWords?: Set<string>;
   /** Lyric line key -> English translation; shown under each line when set. */
   translations?: ReadonlyMap<string, string> | null;
+  /** Real word boundaries per lyric line key (Japanese); other lines split on spaces. */
+  lineTokens?: ReadonlyMap<string, LyricWordToken[]> | null;
+  /** Part of one line's translation to mark as the selected word. */
+  highlight?: TranslationHighlight | null;
   onWordPress: (
     word: string,
     stanzaIndex: number,
@@ -187,6 +220,8 @@ export function TappableLyrics({
   selectedId,
   flashcardWords,
   translations,
+  lineTokens,
+  highlight,
   onWordPress,
   onVersePress,
 }: TappableLyricsProps) {
@@ -197,9 +232,11 @@ export function TappableLyrics({
           {stanza.split("\n").map((line, lineIndex) => {
             const verseId = verseSelectionId(stanzaIndex, lineIndex);
             const isVerseSelected = selectedId === verseId;
-            const tokens = tokenizeLyricLine(line);
             const selectVerse = () => onVersePress(line, stanzaIndex, lineIndex);
             const lineKey = lyricLineKey(line);
+            const tokens = lineTokens?.get(lineKey) ?? tokenizeLyricLine(line);
+            const highlightRanges =
+              highlight && highlight.lineId === verseId ? highlight.ranges : null;
             const candidate = translations?.get(lineKey);
             // A translation identical to the line adds nothing.
             const translation =
@@ -283,7 +320,20 @@ export function TappableLyrics({
                     }`}
                     style={{ writingDirection: "ltr" }}
                   >
-                    {translation}
+                    {highlightRanges
+                      ? splitByRanges(translation, highlightRanges).map((part, index) =>
+                          part.marked ? (
+                            <Text
+                              key={index}
+                              className="font-bold text-white underline"
+                            >
+                              {part.text}
+                            </Text>
+                          ) : (
+                            part.text
+                          ),
+                        )
+                      : translation}
                   </Text>
                 ) : null}
               </Pressable>
@@ -299,12 +349,15 @@ type FlashcardPreviewProps = {
   selection: LyricsSelection | null;
   onCreateCard: () => void;
   disabled?: boolean;
+  /** Dictionary details for the selected word, when it is a word. */
+  wordInfo?: SelectedWordInfo | null;
 };
 
 export function FlashcardPreview({
   selection,
   onCreateCard,
   disabled = false,
+  wordInfo = null,
 }: FlashcardPreviewProps) {
   if (!selection) {
     return (
@@ -316,6 +369,7 @@ export function FlashcardPreview({
   }
 
   const typeLabel = selection.type === "word" ? "Word" : "Line";
+  const info = wordInfo && wordInfo.selectionId === selection.id ? wordInfo : null;
 
   return (
     <View>
@@ -330,6 +384,22 @@ export function FlashcardPreview({
         >
           {selection.text}
         </Text>
+        {info?.reading ? (
+          <Text className="mt-1 text-[16px] text-[#888888]">
+            {info.reading}
+            {info.dictionaryForm && info.dictionaryForm !== selection.text
+              ? `  ·  ${info.dictionaryForm}`
+              : ""}
+          </Text>
+        ) : null}
+        {info?.isLoading ? (
+          <Text className="mt-4 text-[16px] text-[#888888]">Looking up…</Text>
+        ) : null}
+        {info?.meaning ? (
+          <Text className="mt-4 text-[22px] font-bold text-white">
+            {info.meaning}
+          </Text>
+        ) : null}
         {selection.translation ? (
           <Text className="mt-4 text-[22px] font-bold text-white">
             {selection.translation}

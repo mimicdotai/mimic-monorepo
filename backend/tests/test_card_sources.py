@@ -34,7 +34,11 @@ WIKTIONARY_PAYLOAD = {
 def test_parse_jisho_returns_meaning_reading_and_dictionary_form() -> None:
     entry = parse_jisho(JISHO_PAYLOAD)
     assert entry == WordEntry(
-        meaning="to talk together", reading="かたりあう", dictionary_form="語り合う", source="Jisho"
+        meaning="to talk together",
+        reading="かたりあう",
+        dictionary_form="語り合う",
+        source="Jisho",
+        glosses=("to talk together",),
     )
 
 

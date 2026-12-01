@@ -18,6 +18,8 @@ dependencies = [
     "pyjwt>=2.13.0",
     "pykakasi>=2.3.0",
     "sqlalchemy>=2.0.50",
+    "sudachidict-small>=20261015",
+    "sudachipy>=0.7.0",
 ]
 
 [dependency-groups]
