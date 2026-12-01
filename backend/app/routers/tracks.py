@@ -77,6 +77,19 @@ def _image_cache_control() -> dict[str, str]:
     return {"Cache-Control": f"public, max-age={max_age}"}
 
 
+def _pick_device(response: httpx.Response) -> str | None:
+    """An open Spotify device to play on, preferring the phone. None when there is none."""
+    if response.is_error:
+        return None
+    try:
+        devices = response.json().get("devices") or []
+    except ValueError:
+        return None
+    usable = [d for d in devices if d.get("id") and not d.get("is_restricted")]
+    usable.sort(key=lambda d: (not d.get("is_active"), d.get("type") != "Smartphone"))
+    return usable[0]["id"] if usable else None
+
+
 class PlayTrackRequest(BaseModel):
     position_ms: int = 0
 
@@ -98,15 +111,25 @@ async def play_track_from(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
+    headers = {"Authorization": f"Bearer {access_token}"}
+    payload = {
+        "uris": [f"spotify:track:{spotify_track_id}"],
+        "position_ms": max(0, body.position_ms),
+    }
     async with httpx.AsyncClient(timeout=15.0) as client:
-        response = await client.put(
-            f"{SPOTIFY_API_BASE}/me/player/play",
-            json={
-                "uris": [f"spotify:track:{spotify_track_id}"],
-                "position_ms": max(0, body.position_ms),
-            },
-            headers={"Authorization": f"Bearer {access_token}"},
-        )
+        response = await client.put(f"{SPOTIFY_API_BASE}/me/player/play", json=payload, headers=headers)
+        if response.status_code == 404:
+            # Nothing is playing right now. If Spotify is open somewhere, start it there.
+            device_id = _pick_device(
+                await client.get(f"{SPOTIFY_API_BASE}/me/player/devices", headers=headers)
+            )
+            if device_id:
+                response = await client.put(
+                    f"{SPOTIFY_API_BASE}/me/player/play",
+                    params={"device_id": device_id},
+                    json=payload,
+                    headers=headers,
+                )
 
     if response.status_code == 404:
         # Spotify is not open on any of the user's devices.

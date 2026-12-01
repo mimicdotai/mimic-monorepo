@@ -1,5 +1,6 @@
 import { Alert, Linking } from "react-native";
 
+
 import { ApiError } from "../api/client";
 import { playTrackFrom } from "../api/tracks";
 
@@ -27,9 +28,21 @@ export async function playSongMoment(spotifyTrackId: string, positionMs: number)
       Linking.openURL(`spotify:track:${spotifyTrackId}`).catch(() =>
         Linking.openURL(`https://open.spotify.com/track/${spotifyTrackId}`).catch(() => {}),
       );
+      // Once Spotify is up it can be told to jump; keep trying for a few seconds.
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        try {
+          await playTrackFrom(spotifyTrackId, startMs);
+          return;
+        } catch (retryError) {
+          if (!(retryError instanceof ApiError) || retryError.status !== 409) {
+            break;
+          }
+        }
+      }
       Alert.alert(
-        "Opening Spotify",
-        `Spotify needs to be open first. Start the song there, come back and tap again to jump to ${label}.`,
+        "Spotify isn't ready",
+        `Open Spotify, then come back and tap again to jump to ${label}.`,
       );
       return;
     }
