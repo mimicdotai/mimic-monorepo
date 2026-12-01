@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 import httpx
@@ -90,6 +91,14 @@ def _pick_device(response: httpx.Response) -> str | None:
     return usable[0]["id"] if usable else None
 
 
+async def _seek(client: httpx.AsyncClient, headers: dict[str, str], position_ms: int) -> httpx.Response:
+    return await client.put(
+        f"{SPOTIFY_API_BASE}/me/player/seek",
+        params={"position_ms": position_ms},
+        headers=headers,
+    )
+
+
 class PlayTrackRequest(BaseModel):
     position_ms: int = 0
 
@@ -112,11 +121,25 @@ async def play_track_from(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
     headers = {"Authorization": f"Bearer {access_token}"}
-    payload = {
-        "uris": [f"spotify:track:{spotify_track_id}"],
-        "position_ms": max(0, body.position_ms),
-    }
+    position_ms = max(0, body.position_ms)
+    payload = {"uris": [f"spotify:track:{spotify_track_id}"], "position_ms": position_ms}
     async with httpx.AsyncClient(timeout=15.0) as client:
+        # If this song is already loaded in Spotify, moving within it is the reliable way.
+        state = await client.get(f"{SPOTIFY_API_BASE}/me/player", headers=headers)
+        current: dict = {}
+        if state.status_code == 200:
+            try:
+                current = state.json() or {}
+            except ValueError:
+                current = {}
+        if (current.get("item") or {}).get("id") == spotify_track_id:
+            seek = await _seek(client, headers, position_ms)
+            if not seek.is_error:
+                if not current.get("is_playing"):
+                    await client.put(f"{SPOTIFY_API_BASE}/me/player/play", headers=headers)
+                logger.info("Spotify seek within current track: %s", seek.status_code)
+                return PlayTrackResponse(playing=True)
+
         response = await client.put(f"{SPOTIFY_API_BASE}/me/player/play", json=payload, headers=headers)
         if response.status_code == 404:
             # Nothing is playing right now. If Spotify is open somewhere, start it there.
@@ -130,6 +153,15 @@ async def play_track_from(
                     json=payload,
                     headers=headers,
                 )
+        logger.info("Spotify play at %sms: %s", position_ms, response.status_code)
+        if not response.is_error and position_ms > 0:
+            # Some Spotify apps ignore the starting position, so move there once the song has loaded.
+            for delay in (0.8, 1.2):
+                await asyncio.sleep(delay)
+                seek = await _seek(client, headers, position_ms)
+                logger.info("Spotify follow-up seek: %s", seek.status_code)
+                if not seek.is_error:
+                    break
 
     if response.status_code == 404:
         # Spotify is not open on any of the user's devices.
