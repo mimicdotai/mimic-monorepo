@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,13 +16,19 @@ from app.services.lyric_translation import (
     LyricTranslationRateLimitError,
     get_or_generate_lyric_translation,
 )
+from app.services.dictionary import lookup_word
+from app.services.lyric_tokens import tokenize_lyrics
 from app.services.lyrics import sync_user_lyrics, sync_user_lyrics_task
 from app.services.openai_client import OpenAIError
+from app.services.readings import japanese_reading
+from app.services.translation import translate_text
+from app.services.word_match import find_translation_matches
 
 router = APIRouter(prefix="/lyrics", tags=["lyrics"])
 logger = logging.getLogger(__name__)
 
 SYNC_REQUEST_BUDGET_SECONDS = 45.0
+MATCH_GLOSS_LIMIT = 10
 
 
 class LyricsResponse(BaseModel):
@@ -60,6 +66,104 @@ class LyricsTranslationResponse(BaseModel):
     cached: bool
     model_name: str | None = None
     created_at: datetime | None = None
+
+
+class LyricTokenResponse(BaseModel):
+    text: str
+    base: str
+    reading: str | None = None
+    tappable: bool
+    content: bool = True
+
+
+class LyricLineTokens(BaseModel):
+    source: str
+    tokens: list[LyricTokenResponse]
+
+
+class LyricsTokensResponse(BaseModel):
+    spotify_track_id: str
+    language: str | None = None
+    lines: list[LyricLineTokens]
+
+
+class WordMatchRequest(BaseModel):
+    language: str = Field(min_length=2, max_length=16)
+    word: str = Field(min_length=1, max_length=200)
+    base_form: str | None = Field(default=None, max_length=200)
+    translation: str | None = Field(default=None, max_length=2000)
+
+
+class TextRange(BaseModel):
+    start: int
+    end: int
+
+
+class WordMatchResponse(BaseModel):
+    word: str
+    dictionary_form: str | None = None
+    reading: str | None = None
+    meaning: str | None = None
+    highlights: list[TextRange]
+
+
+@router.post("/word-match", response_model=WordMatchResponse)
+async def match_word_in_translation(
+    body: WordMatchRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    """Meaning of a selected lyric word and where it appears in the line's English translation."""
+    language = body.language.strip().lower()
+    word = body.word.strip()
+    lookup_form = (body.base_form or "").strip() or word
+
+    entry = await lookup_word(lookup_form, language)
+    if entry is None and lookup_form != word:
+        entry = await lookup_word(word, language)
+
+    # Later dictionary senses are rare uses that mostly produce false matches.
+    glosses = list(entry.glosses[:MATCH_GLOSS_LIMIT]) if entry else []
+    meaning = entry.meaning if entry else None
+    highlights = find_translation_matches(body.translation or "", glosses)
+
+    if not highlights and body.translation:
+        # No dictionary meaning appears in the line: try how a translator renders the word alone.
+        alone = await translate_text(lookup_form, language)
+        if alone:
+            highlights = find_translation_matches(body.translation, [alone])
+            meaning = meaning or alone
+
+    reading = entry.reading if entry else None
+    if reading is None and language == "ja":
+        reading = japanese_reading(lookup_form)
+
+    return WordMatchResponse(
+        word=word,
+        dictionary_form=(entry.dictionary_form if entry else None) or (lookup_form if lookup_form != word else None),
+        reading=reading,
+        meaning=meaning,
+        highlights=[TextRange(**item) for item in highlights],
+    )
+
+
+@router.get("/{spotify_track_id}/tokens", response_model=LyricsTokensResponse)
+async def get_track_lyrics_tokens(
+    spotify_track_id: str,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    """Japanese lyric lines split into words. Empty for other languages, which split on spaces."""
+    result = await session.execute(
+        select(TrackLyrics).where(TrackLyrics.spotify_track_id == spotify_track_id.strip())
+    )
+    lyrics = result.scalar_one_or_none()
+    if lyrics is None or not lyrics.lyrics_body:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lyrics not found")
+    return LyricsTokensResponse(
+        spotify_track_id=lyrics.spotify_track_id,
+        language=lyrics.lyrics_language,
+        lines=[LyricLineTokens(**line) for line in tokenize_lyrics(lyrics.lyrics_body, lyrics.lyrics_language)],
+    )
 
 
 @router.get("/{spotify_track_id}/translation", response_model=LyricsTranslationResponse)

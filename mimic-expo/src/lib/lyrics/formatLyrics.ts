@@ -135,8 +135,7 @@ export function buildWordSelection(
     text: word,
     id: wordSelectionId(word, stanzaIndex, lineIndex, tokenIndex),
     translation: null,
-    description:
-      "Word definitions will appear here once the dictionary API is connected. You can still save this word as a flashcard.",
+    description: null,
   };
 }
 
@@ -150,8 +149,7 @@ export function buildVerseSelection(
     text: verse,
     id: `verse:${stanzaIndex}-${lineIndex}`,
     translation: null,
-    description:
-      "Verse translations will appear here once the translation API is connected. You can still save this line as a flashcard.",
+    description: null,
   };
 }
 

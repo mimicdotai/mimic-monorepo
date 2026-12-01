@@ -53,3 +53,49 @@ export function fetchLyricsTranslation(
 export function syncLyrics(): Promise<LyricsSyncResult> {
   return apiFetch<LyricsSyncResult>("/lyrics/sync", { method: "POST" });
 }
+
+export type LyricWordToken = {
+  text: string;
+  /** Dictionary form, used for look-ups. */
+  base: string;
+  reading: string | null;
+  tappable: boolean;
+  /** False for particles and endings, which have no word of their own in a translation. */
+  content: boolean;
+};
+
+export type LyricsTokens = {
+  spotify_track_id: string;
+  language: string | null;
+  lines: { source: string; tokens: LyricWordToken[] }[];
+};
+
+/** Japanese lyric lines split into real words. Empty for other languages. */
+export function fetchLyricsTokens(spotifyTrackId: string): Promise<LyricsTokens> {
+  return apiFetch<LyricsTokens>(
+    `/lyrics/${encodeURIComponent(spotifyTrackId)}/tokens`,
+  );
+}
+
+export type TextRange = { start: number; end: number };
+
+export type WordMatch = {
+  word: string;
+  dictionary_form: string | null;
+  reading: string | null;
+  meaning: string | null;
+  highlights: TextRange[];
+};
+
+/** Meaning of a lyric word and where it appears in the line's English translation. */
+export function matchWord(body: {
+  language: string;
+  word: string;
+  base_form?: string;
+  translation?: string;
+}): Promise<WordMatch> {
+  return apiFetch<WordMatch>("/lyrics/word-match", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}

@@ -31,6 +31,7 @@ import {
   type Lyrics,
 } from "../../../lib/api/lyrics";
 import { splitLyricsStanzas } from "../../../lib/lyrics/formatLyrics";
+import { useLyricWordTools } from "../../../lib/lyrics/useLyricWordTools";
 import { useLyricsTranslation } from "../../../lib/lyrics/useLyricsTranslation";
 
 export default function TrackLyricsScreen() {
@@ -137,6 +138,14 @@ export default function TrackLyricsScreen() {
     spotifyTrackId,
     active: hasLyricLines,
   });
+  const wordTools = useLyricWordTools({
+    spotifyTrackId,
+    stanzas,
+    language: lyrics?.lyrics_language,
+    selection,
+    translations: translation.translations,
+  });
+
 
   return (
     <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
@@ -212,6 +221,8 @@ Tap a word to select it, or press and hold a line to select the
                 selectedId={selection?.id ?? null}
                 flashcardWords={flashcardWords}
                 translations={translation.translations}
+                lineTokens={wordTools.lineTokens}
+                highlight={wordTools.highlight}
                 onWordPress={handleWordPress}
                 onVersePress={handleVersePress}
               />
@@ -231,6 +242,7 @@ Tap a word to select it, or press and hold a line to select the
                 selection={selection}
                 onCreateCard={handleCreateCard}
                 disabled={isGenerating}
+                wordInfo={wordTools.wordInfo}
               />
             </View>
           ) : null}

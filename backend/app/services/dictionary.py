@@ -23,6 +23,7 @@ WIKTIONARY_DEFINITION_URL = "https://en.wiktionary.org/api/rest_v1/page/definiti
 WIKTIONARY_LANGUAGE_KEYS = {"fr": ("fr",), "it": ("it",), "no": ("nb", "no", "nn"), "ne": ("ne",), "ja": ("ja",)}
 REQUEST_TIMEOUT_SECONDS = 8.0
 MAX_MEANINGS = 3
+MAX_GLOSSES = 30
 MAX_CACHE_ENTRIES = 5000
 
 _TAG = re.compile(r"<[^>]+>")
@@ -36,6 +37,8 @@ class WordEntry:
     reading: str | None = None
     dictionary_form: str | None = None
     source: str = ""
+    # Every meaning found, for matching against a translation (``meaning`` is the short form).
+    glosses: tuple[str, ...] = ()
 
 
 _cache: dict[tuple[str, str], WordEntry | None] = {}
@@ -60,15 +63,18 @@ def parse_jisho(payload: object) -> WordEntry | None:
     forms = entry.get("japanese") or [{}]
     form = forms[0] if isinstance(forms[0], dict) else {}
     meanings: list[str] = []
+    glosses: list[str] = []
     for sense in entry.get("senses") or []:
         definitions = sense.get("english_definitions") if isinstance(sense, dict) else None
-        if definitions:
+        if not definitions:
+            continue
+        glosses.extend(str(item) for item in definitions)
+        if len(meanings) < MAX_MEANINGS:
             meanings.append(", ".join(str(item) for item in definitions[:3]))
-        if len(meanings) >= MAX_MEANINGS:
-            break
     if not meanings:
         return None
     return WordEntry(
+        glosses=tuple(glosses[:MAX_GLOSSES]),
         meaning="; ".join(meanings),
         reading=form.get("reading") or None,
         dictionary_form=form.get("word") or form.get("reading") or None,
@@ -91,7 +97,7 @@ def parse_wiktionary(payload: object, language: str) -> WordEntry | None:
             if len(meanings) >= MAX_MEANINGS:
                 break
         if meanings:
-            return WordEntry(meaning="; ".join(meanings), source="Wiktionary")
+            return WordEntry(meaning="; ".join(meanings), source="Wiktionary", glosses=tuple(meanings))
     return None
 
 
