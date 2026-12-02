@@ -8,10 +8,7 @@ import {
   View,
 } from "react-native";
 
-import {
-  getNativeLanguageName,
-  type SupportedLanguage,
-} from "../../lib/api/languages";
+import type { SupportedLanguage } from "../../lib/api/languages";
 
 type LanguagePickerModalProps = {
   visible: boolean;
@@ -70,7 +67,7 @@ export function LanguagePickerModal({
                     />
                     <View className="flex-1">
                       <Text className="text-[17px] font-bold text-white">
-                        {language.name} {getNativeLanguageName(language.code)}
+                        {language.name}
                       </Text>
                     </View>
                     {isSelected ? (
