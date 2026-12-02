@@ -97,6 +97,15 @@ export function clipLengthMs(startMs: number, endMs: number | null): number {
 }
 
 /**
+ * When a line that was asked for at ``askedAt`` is over. Counted from the request, since the
+ * line starts around then and not when the server's answer comes back. Single plays and
+ * repeats both use this, so they stop at the same point of the song.
+ */
+export function clipEndsAt(askedAt: number, startMs: number, endMs: number | null): number {
+  return askedAt + clipLengthMs(startMs, endMs) + CLIP_LATENCY_MS;
+}
+
+/**
  * Play just one lyric line: start the song at the line and pause Spotify when the line ends
  * (about five seconds later when the song does not say where it ends).
  */
@@ -110,8 +119,7 @@ export async function playLineClip(
   if (!(await playSongMoment(spotifyTrackId, startMs))) {
     return;
   }
-  // The line started around when play was asked for, not when the answer came back.
-  const stopAt = askedAt + clipLengthMs(startMs, endMs) + CLIP_LATENCY_MS;
+  const stopAt = clipEndsAt(askedAt, startMs, endMs);
   clipTimer = setTimeout(
     () => {
       clipTimer = null;

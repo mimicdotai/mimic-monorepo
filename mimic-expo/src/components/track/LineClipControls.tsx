@@ -12,7 +12,7 @@ type LineClipControlsProps = {
 };
 
 /**
- * Hear a card's lyric line in the real song: play it once, repeat it three times, or pause.
+ * Hear a card's lyric line in the real song: play it once or repeat it three times.
  * Each play stops by itself when the line is over.
  */
 export function LineClipControls({ spotifyTrackId, startMs, endMs }: LineClipControlsProps) {
@@ -40,9 +40,15 @@ export function LineClipControls({ spotifyTrackId, startMs, endMs }: LineClipCon
         </Pressable>
         <Pressable
           className={`${button} ml-2 border-[#1DB954] ${isLooping ? "bg-[#1DB954]" : ""}`}
-          onPress={() =>
-            isLooping ? loop.stopLoop() : void loop.startLoop(startMs, endMs)
-          }
+          onPress={() => {
+            if (isLooping) {
+              // Stopping the repeat also stops the music.
+              loop.stopLoop();
+              void pauseSpotify();
+            } else {
+              void loop.startLoop(startMs, endMs);
+            }
+          }}
           accessibilityRole="button"
           accessibilityLabel={isLooping ? "Stop repeating" : "Repeat the line three times"}
         >
@@ -60,17 +66,6 @@ export function LineClipControls({ spotifyTrackId, startMs, endMs }: LineClipCon
           </Text>
         </Pressable>
       </View>
-      <Pressable
-        className={`${button} mt-2 border-[#555555]`}
-        onPress={() => {
-          loop.stopLoop();
-          void pauseSpotify();
-        }}
-        accessibilityRole="button"
-      >
-        <FontAwesome5 name="pause" size={11} color="#cccccc" />
-        <Text className="ml-3 text-[14px] font-bold text-[#cccccc]">Pause Spotify</Text>
-      </Pressable>
     </View>
   );
 }
