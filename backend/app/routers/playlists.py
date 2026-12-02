@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.deps import get_current_user
-from app.db.models import Playlist, User
+from app.db.models import Playlist, PlaylistTrack, User
 from app.db.session import get_session
 from app.services.lyrics import sync_user_lyrics_task
 from app.services.playlists import sync_user_playlists, sync_user_playlists_task
@@ -107,6 +107,36 @@ class StarterPlaylistSaveResponse(BaseModel):
     tracks_synced: int
 
 
+STARTER_PREVIEW_TRACKS = 8
+
+
+async def _stored_starter_tracks(session: AsyncSession, spotify_id: str) -> list[StarterTrack]:
+    """The songs of the most complete synced copy of a playlist, in playlist order."""
+    source_id = await session.scalar(
+        select(Playlist.id)
+        .where(Playlist.spotify_id == spotify_id, Playlist.track_count > 0)
+        .order_by(Playlist.track_count.desc())
+        .limit(1)
+    )
+    if source_id is None:
+        return []
+    rows = await session.execute(
+        select(PlaylistTrack).where(PlaylistTrack.playlist_id == source_id).order_by(PlaylistTrack.position)
+    )
+    tracks: list[StarterTrack] = []
+    for track in rows.scalars().all():
+        images = [image for image in (track.album_images or []) if isinstance(image, dict) and image.get("url")]
+        tracks.append(
+            StarterTrack(
+                name=track.name,
+                artists=list(track.artists or []),
+                # The last image is the smallest, which is all a list row needs.
+                image_url=images[-1]["url"] if images else None,
+            )
+        )
+    return tracks
+
+
 @router.get("/starter", response_model=StarterPlaylistResponse)
 async def get_starter_playlist(
     current_user: Annotated[User, Depends(get_current_user)],
@@ -123,6 +153,13 @@ async def get_starter_playlist(
         # A suggestion that cannot be shown must never block onboarding.
         logger.warning("Starter playlist %s unavailable: %s", spotify_id, exc)
         return StarterPlaylistResponse(available=False)
+    tracks = [StarterTrack(**track) for track in playlist.tracks]
+    track_count = playlist.track_count
+    if not tracks:
+        # Spotify only lists a playlist's songs for its owner; use a copy Mimic already synced.
+        stored = await _stored_starter_tracks(session, playlist.spotify_id)
+        tracks = stored[:STARTER_PREVIEW_TRACKS]
+        track_count = track_count or len(stored) or None
     return StarterPlaylistResponse(
         available=True,
         spotify_id=playlist.spotify_id,
@@ -130,8 +167,8 @@ async def get_starter_playlist(
         description=playlist.description,
         image_url=playlist.image_url,
         saves=playlist.saves,
-        track_count=playlist.track_count,
-        tracks=[StarterTrack(**track) for track in playlist.tracks],
+        track_count=track_count,
+        tracks=tracks,
     )
 
 

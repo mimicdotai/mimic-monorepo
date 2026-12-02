@@ -1,7 +1,7 @@
 import { FontAwesome5 } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -20,6 +20,7 @@ import { ApiError } from "../../lib/api/client";
 import {
   fetchLanguagePreference,
   updateLanguagePreference,
+  useStudyLanguage,
 } from "../../lib/api/languagePreference";
 import {
   fetchLanguages,
@@ -28,9 +29,11 @@ import {
 import {
   fetchPlaylist,
   fetchPlaylists,
+  fetchStarterPlaylist,
   syncPlaylists,
   type Playlist,
   type PlaylistTrack,
+  type StarterPlaylist,
 } from "../../lib/api/playlists";
 import {
   fetchDailyFlashcards,
@@ -295,33 +298,118 @@ export default function HomeScreen() {
     loadHomeData();
   }, [loadHomeData]);
 
+  /**
+   * After the study language changes: show a playlist that has songs in it. The playlist in
+   * view stays if it has some; otherwise the language's starter playlist or the user's
+   * playlist with the most songs is chosen; with none at all, the starter playlist is offered.
+   */
+  const showPlaylistForLanguage = useCallback(
+    async (playlistList: Playlist[], currentPlaylistId: string | null) => {
+      setFilteredTrackCounts({});
+      if (playlistList.length === 0) {
+        setTracks([]);
+        return;
+      }
+
+      // Each playlist as the server filters it for the new language.
+      const details = await Promise.all(
+        playlistList.map((playlist) => fetchPlaylist(playlist.id)),
+      );
+      setFilteredTrackCounts(
+        Object.fromEntries(details.map((detail) => [detail.id, detail.track_count])),
+      );
+      const withSongs = details.filter((detail) => detail.track_count > 0);
+
+      let chosen = withSongs.find((detail) => detail.id === currentPlaylistId) ?? null;
+      let starter: StarterPlaylist | null = null;
+      if (!chosen) {
+        starter = await fetchStarterPlaylist().catch(() => null);
+        chosen =
+          withSongs.find(
+            (detail) => starter?.available && detail.spotify_id === starter.spotify_id,
+          ) ??
+          [...withSongs].sort((first, second) => second.track_count - first.track_count)[0] ??
+          null;
+      }
+
+      if (chosen) {
+        setTracks(chosen.tracks);
+        setAppliedLanguageFilter(chosen.preferred_language);
+        await setSelectedPlaylistId(chosen.id);
+        setSelectedPlaylistIdState(chosen.id);
+        return;
+      }
+
+      // Nothing to study in this language yet.
+      const current = details.find((detail) => detail.id === currentPlaylistId);
+      setTracks([]);
+      setAppliedLanguageFilter(current?.preferred_language ?? null);
+      const alreadyFollowed = playlistList.some(
+        (playlist) => playlist.spotify_id === starter?.spotify_id,
+      );
+      if (starter?.available && !alreadyFollowed) {
+        router.push("/starter-playlist");
+      }
+    },
+    [],
+  );
+
   const handleLanguageSelect = useCallback(
     async (code: string) => {
       try {
         await updateLanguagePreference(code);
         setSelectedLanguageCode(code);
-        setFilteredTrackCounts({});
-
-        if (selectedPlaylistId) {
-          await loadPlaylistTracks(selectedPlaylistId);
-        } else {
-          setTracks([]);
-          setAppliedLanguageFilter(code);
-        }
-
-        if (playlists.length > 0) {
-          await loadFilteredPlaylistCounts(playlists);
-        }
+        await showPlaylistForLanguage(playlists, selectedPlaylistId);
       } catch {
         setLoadError("Could not update language preference.");
       }
     },
-    [
-      loadFilteredPlaylistCounts,
-      loadPlaylistTracks,
-      playlists,
-      selectedPlaylistId,
-    ],
+    [playlists, selectedPlaylistId, showPlaylistForLanguage],
+  );
+
+  // Coming back to Home: follow a language switched in Settings, and pick up a playlist
+  // that was just followed from the starter screen.
+  const studyLanguage = useStudyLanguage();
+  const homeState = useRef({ playlists, selectedPlaylistId, selectedLanguageCode, isLoading });
+  homeState.current = { playlists, selectedPlaylistId, selectedLanguageCode, isLoading };
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      const state = homeState.current;
+      if (state.isLoading) {
+        return;
+      }
+      (async () => {
+        const [storedPlaylistId, latestPlaylists] = await Promise.all([
+          getSelectedPlaylistId(),
+          fetchPlaylists(),
+        ]);
+        if (cancelled) {
+          return;
+        }
+        const languageChanged =
+          studyLanguage !== null && studyLanguage !== state.selectedLanguageCode;
+        const playlistsChanged = latestPlaylists.length !== state.playlists.length;
+        if (playlistsChanged) {
+          setPlaylists(latestPlaylists);
+        }
+        if (languageChanged) {
+          setSelectedLanguageCode(studyLanguage);
+          await showPlaylistForLanguage(latestPlaylists, storedPlaylistId);
+        } else if (
+          storedPlaylistId &&
+          storedPlaylistId !== state.selectedPlaylistId &&
+          latestPlaylists.some((playlist) => playlist.id === storedPlaylistId)
+        ) {
+          await loadPlaylistTracks(storedPlaylistId);
+        } else if (playlistsChanged) {
+          await loadFilteredPlaylistCounts(latestPlaylists);
+        }
+      })().catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }, [loadFilteredPlaylistCounts, loadPlaylistTracks, showPlaylistForLanguage, studyLanguage]),
   );
 
   const handleOpenPlaylistModal = useCallback(() => {
@@ -540,7 +628,8 @@ export default function HomeScreen() {
         </ScrollView>
       )}
 
-      <View className="px-3 pb-1 pt-2">
+      {/* No gap above: the song list runs straight under the box instead of ending in a dark strip. */}
+      <View className="px-3 pb-1">
         {/* White behind the button, so no dark line shows between it and the border. */}
         <View className="border border-white bg-white">
           <View className="h-[22px] justify-center bg-black">
