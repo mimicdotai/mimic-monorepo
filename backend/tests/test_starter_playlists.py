@@ -27,4 +27,5 @@ def test_languages_with_a_starter_playlist_by_default() -> None:
 
     assert starter_playlist_id("ja") == "2Cn6FDEepWuWmwAnaU3rBN"
     assert starter_playlist_id("ko") == "3Ks9Waw7zRJuvXHmYabFgi"
-    assert starter_playlist_id("fr") is None
+    assert starter_playlist_id("fr") == "5gscdFUDtPZoEQz2FZzey2"
+    assert starter_playlist_id("pt") is None

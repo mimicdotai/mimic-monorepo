@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     # a language left as None gets no suggestion.
     starter_playlist_ja: str | None = "2Cn6FDEepWuWmwAnaU3rBN"
     starter_playlist_it: str | None = "2SoEmG2XW40yGSI8fQAmZQ"
-    starter_playlist_fr: str | None = None
+    starter_playlist_fr: str | None = "5gscdFUDtPZoEQz2FZzey2"
     starter_playlist_ne: str | None = None
     starter_playlist_no: str | None = None
     starter_playlist_es: str | None = "7j55lbuwODPPrKkSUY8inv"
