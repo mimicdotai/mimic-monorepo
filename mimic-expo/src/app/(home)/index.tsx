@@ -386,8 +386,9 @@ export default function HomeScreen() {
     <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
       <View className="px-4 pt-4">
         <View className="flex-row items-center justify-between">
-          <View className="flex-row items-center rounded-md border border-[#333333] px-3 py-2">
-            <Text className="mr-2 text-[15px] font-bold text-white">
+          {/* A long name shrinks and is cut off rather than pushing the other buttons away. */}
+          <View className="mr-2 flex-1 flex-row items-center rounded-md border border-[#333333] px-3 py-2">
+            <Text className="mr-2 flex-1 text-[15px] font-bold text-white" numberOfLines={1}>
               {user?.display_name ?? "Username"}
             </Text>
             <FontAwesome5 name="spotify" size={16} color="#1DB954" />
