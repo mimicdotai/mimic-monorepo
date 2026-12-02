@@ -1,0 +1,240 @@
+import { FontAwesome5 } from "@expo/vector-icons";
+import { StatusBar } from "expo-status-bar";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, Switch, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { ScreenHeader, SectionLabel } from "../../components/settings/ScreenHeader";
+import {
+  DEFAULT_FLASHCARD_SETTINGS,
+  fetchFlashcardSettings,
+  updateFlashcardSettings,
+  type FlashcardSettings,
+} from "../../lib/api/account";
+import { useStudyLanguage } from "../../lib/api/languagePreference";
+import { deckLabel } from "../../lib/flashcards/deckLabels";
+
+function Stepper({
+  value,
+  step,
+  min,
+  max,
+  onChange,
+}: {
+  value: number;
+  step: number;
+  min: number;
+  max: number;
+  onChange: (next: number) => void;
+}) {
+  const button = "h-11 w-11 items-center justify-center active:opacity-60";
+  return (
+    <View className="flex-row items-center border border-white">
+      <Pressable
+        className={button}
+        onPress={() => onChange(Math.max(min, value - step))}
+        accessibilityRole="button"
+        accessibilityLabel="Decrease"
+      >
+        <FontAwesome5 name="minus" size={13} color="#ffffff" />
+      </Pressable>
+      <View className="h-11 w-16 items-center justify-center border-x border-white">
+        <Text className="text-[18px] font-bold text-white">{value}</Text>
+      </View>
+      <Pressable
+        className={button}
+        onPress={() => onChange(Math.min(max, value + step))}
+        accessibilityRole="button"
+        accessibilityLabel="Increase"
+      >
+        <FontAwesome5 name="plus" size={13} color="#ffffff" />
+      </Pressable>
+    </View>
+  );
+}
+
+function ToggleRow({
+  title,
+  hint,
+  value,
+  onChange,
+}: {
+  title: string;
+  hint: string;
+  value: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <View className="mb-3 flex-row items-center border border-white px-4 py-4">
+      <View className="flex-1 pr-3">
+        <Text className="text-[17px] font-bold text-white">{title}</Text>
+        <Text className="mt-1 text-[13px] text-[#888888]">{hint}</Text>
+      </View>
+      <Switch
+        value={value}
+        onValueChange={onChange}
+        trackColor={{ false: "#333333", true: "#1DB954" }}
+        thumbColor="#ffffff"
+      />
+    </View>
+  );
+}
+
+function InfoRow({ title, value }: { title: string; value: string }) {
+  return (
+    <View className="mb-3 flex-row items-center justify-between border border-white px-4 py-4">
+      <Text className="text-[17px] font-bold text-white">{title}</Text>
+      <Text className="text-[15px] font-bold text-[#1DB954]">{value}</Text>
+    </View>
+  );
+}
+
+export default function FlashcardSettingsScreen() {
+  const insets = useSafeAreaInsets();
+  const studyLanguage = useStudyLanguage();
+  const [settings, setSettings] = useState<FlashcardSettings | null>(null);
+  const [deck, setDeck] = useState<"word" | "verse">("word");
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    fetchFlashcardSettings()
+      .then(setSettings)
+      .catch(() => setSettings(DEFAULT_FLASHCARD_SETTINGS));
+    return () => {
+      if (saveTimer.current) {
+        clearTimeout(saveTimer.current);
+      }
+    };
+  }, []);
+
+  // Every change is saved shortly after it is made, so tapping + several times is one save.
+  const change = useCallback((patch: Partial<FlashcardSettings>) => {
+    setSettings((current) => {
+      if (!current) {
+        return current;
+      }
+      const next = { ...current, ...patch };
+      if (saveTimer.current) {
+        clearTimeout(saveTimer.current);
+      }
+      saveTimer.current = setTimeout(() => {
+        updateFlashcardSettings(next).catch(() => {});
+      }, 500);
+      return next;
+    });
+  }, []);
+
+  if (!settings) {
+    return (
+      <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
+        <ScreenHeader title="Flash cards" />
+        <View className="flex-1 items-center justify-center">
+          <ActivityIndicator color="#ffffff" />
+        </View>
+      </View>
+    );
+  }
+
+  const newKey = deck === "word" ? "new_words_per_day" : "new_phrases_per_day";
+  const deckChip = (kind: "word" | "verse") => {
+    const active = deck === kind;
+    const name = deckLabel(studyLanguage, kind === "word" ? "vocabulary" : "phrases");
+    const count = kind === "word" ? settings.new_words_per_day : settings.new_phrases_per_day;
+    return (
+      <Pressable
+        className={`flex-1 items-center border border-white py-2 active:opacity-70 ${
+          active ? "bg-white" : ""
+        } ${kind === "verse" ? "ml-2" : ""}`}
+        onPress={() => setDeck(kind)}
+        accessibilityRole="button"
+        accessibilityState={{ selected: active }}
+      >
+        <Text
+          className={`text-[13px] font-bold ${active ? "text-black" : "text-white"}`}
+          numberOfLines={1}
+        >
+          {name} · {count}/day
+        </Text>
+      </Pressable>
+    );
+  };
+
+  return (
+    <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
+      <ScreenHeader title="Flash cards" />
+      <ScrollView
+        className="flex-1 px-4"
+        contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+        showsVerticalScrollIndicator={false}
+      >
+        <SectionLabel>Daily limits</SectionLabel>
+        <View className="mb-3 border border-white px-4 py-4">
+          <View className="flex-row items-center">
+            <View className="flex-1 pr-3">
+              <Text className="text-[17px] font-bold text-white">New cards per day</Text>
+              <Text className="mt-1 text-[13px] text-[#888888]">
+                Set a separate limit for each type
+              </Text>
+            </View>
+            <Stepper
+              value={settings[newKey]}
+              step={1}
+              min={0}
+              max={100}
+              onChange={(next) => change({ [newKey]: next })}
+            />
+          </View>
+          <View className="mt-4 flex-row">
+            {deckChip("word")}
+            {deckChip("verse")}
+          </View>
+        </View>
+
+        <View className="mb-3 flex-row items-center border border-white px-4 py-4">
+          <View className="flex-1 pr-3">
+            <Text className="text-[17px] font-bold text-white">Maximum reviews / day</Text>
+            <Text className="mt-1 text-[13px] text-[#888888]">
+              Cap on cards due for review, per deck
+            </Text>
+          </View>
+          <Stepper
+            value={settings.max_reviews_per_day}
+            step={5}
+            min={0}
+            max={500}
+            onChange={(next) => change({ max_reviews_per_day: next })}
+          />
+        </View>
+
+        <SectionLabel>Display</SectionLabel>
+        <ToggleRow
+          title="Show reading"
+          hint="ふりがな under the word on the question side"
+          value={settings.show_reading_on_question}
+          onChange={(next) => change({ show_reading_on_question: next })}
+        />
+
+        <SectionLabel>Audio</SectionLabel>
+        <ToggleRow
+          title="Autoplay pronunciation"
+          hint="Speak the word when a card opens"
+          value={settings.autoplay_pronunciation}
+          onChange={(next) => change({ autoplay_pronunciation: next })}
+        />
+
+        <SectionLabel>Scheduling</SectionLabel>
+        <InfoRow title="Learning steps" value="<1min · <10min" />
+        <InfoRow title="Easy interval" value="3 days" />
+
+        <Pressable
+          className="mt-3 items-center border border-white py-4 active:opacity-70"
+          onPress={() => change(DEFAULT_FLASHCARD_SETTINGS)}
+          accessibilityRole="button"
+        >
+          <Text className="text-[17px] font-bold text-white">Reset to defaults</Text>
+        </Pressable>
+      </ScrollView>
+      <StatusBar style="light" />
+    </View>
+  );
+}

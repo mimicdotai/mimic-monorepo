@@ -25,6 +25,8 @@ class StarterPlaylist:
     image_url: str | None
     saves: int | None
     track_count: int | None
+    # The first few songs, to show what the playlist holds.
+    tracks: tuple[dict, ...] = ()
 
 
 def parse_playlist_id(value: str | None) -> str | None:
@@ -57,11 +59,34 @@ def _raise_for_error(response: httpx.Response) -> None:
         )
 
 
+def _preview_tracks(data: dict, limit: int = 8) -> list[dict]:
+    previews: list[dict] = []
+    for item in ((data.get("tracks") or {}).get("items") or [])[: limit * 2]:
+        track = item.get("track") if isinstance(item, dict) else None
+        if not isinstance(track, dict) or not track.get("name"):
+            continue
+        images = (track.get("album") or {}).get("images") or []
+        previews.append(
+            {
+                "name": track["name"],
+                "artists": [artist.get("name") for artist in track.get("artists") or [] if artist.get("name")],
+                # The last image is the smallest, which is all a list row needs.
+                "image_url": images[-1].get("url") if images and isinstance(images[-1], dict) else None,
+            }
+        )
+        if len(previews) >= limit:
+            break
+    return previews
+
+
 async def fetch_starter_playlist(access_token: str, spotify_id: str) -> StarterPlaylist:
     async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS) as client:
         response = await client.get(
             f"{SPOTIFY_API_BASE}/playlists/{spotify_id}",
-            params={"fields": "id,name,description,images,followers(total),tracks(total)"},
+            params={"fields": (
+                    "id,name,description,images,followers(total),"
+                    "tracks(total,items(track(id,name,artists(name),album(images))))"
+                )},
             headers={"Authorization": f"Bearer {access_token}"},
         )
     _raise_for_error(response)
@@ -74,6 +99,7 @@ async def fetch_starter_playlist(access_token: str, spotify_id: str) -> StarterP
         image_url=images[0].get("url") if images and isinstance(images[0], dict) else None,
         saves=(data.get("followers") or {}).get("total"),
         track_count=(data.get("tracks") or {}).get("total"),
+        tracks=tuple(_preview_tracks(data)),
     )
 
 

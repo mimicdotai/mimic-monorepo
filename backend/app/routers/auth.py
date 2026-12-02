@@ -25,6 +25,14 @@ from app.db.session import get_session
 from app.services.playlists import sync_user_playlists_task
 from app.services.users import upsert_user_from_spotify
 
+from typing import Literal  # noqa: E402
+
+from pydantic import Field  # noqa: E402
+from sqlalchemy import delete  # noqa: E402
+
+from app.db.models import Feedback  # noqa: E402
+from app.services.flashcard_settings import FlashcardSettings, load_settings  # noqa: E402
+
 router = APIRouter(prefix="/auth", tags=["auth"])
 logger = logging.getLogger(__name__)
 
@@ -206,6 +214,72 @@ async def read_current_user(current_user: Annotated[User, Depends(get_current_us
         product=current_user.product,
         preferred_language=current_user.preferred_language,
     )
+
+
+@router.get("/me/flashcard-settings", response_model=FlashcardSettings)
+async def get_flashcard_settings(current_user: Annotated[User, Depends(get_current_user)]):
+    return load_settings(current_user.flashcard_settings)
+
+
+@router.put("/me/flashcard-settings", response_model=FlashcardSettings)
+async def update_flashcard_settings(
+    body: FlashcardSettings,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    current_user.flashcard_settings = body.model_dump()
+    await session.commit()
+    return body
+
+
+class DeleteAccountRequest(BaseModel):
+    reason: str | None = Field(default=None, max_length=64)
+    details: str = Field(default="", max_length=300)
+
+
+@router.post("/me/delete", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_account(
+    body: DeleteAccountRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Permanently delete the account with its playlists, flashcards and review history."""
+    user_id = current_user.id
+    if body.reason or body.details.strip():
+        # The reason is kept without any link to who gave it.
+        session.add(
+            Feedback(source="account_deleted", category=body.reason, message=body.details.strip())
+        )
+    # Everything that belongs to the user is removed with it by the database.
+    await session.execute(delete(User).where(User.id == user_id))
+    await session.commit()
+    logger.info("Deleted account %s", user_id)
+
+
+class FeedbackRequest(BaseModel):
+    category: Literal["bug", "idea", "song_request", "other"] | None = None
+    rating: Literal["again", "hard", "good", "easy"] | None = None
+    message: str = Field(default="", max_length=500)
+
+
+@router.post("/me/feedback", status_code=status.HTTP_204_NO_CONTENT)
+async def send_feedback(
+    body: FeedbackRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    if not (body.category or body.rating or body.message.strip()):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Feedback is empty")
+    session.add(
+        Feedback(
+            user_id=current_user.id,
+            source="feedback",
+            category=body.category,
+            rating=body.rating,
+            message=body.message.strip(),
+        )
+    )
+    await session.commit()
 
 
 @router.get("/me/language", response_model=LanguagePreferenceResponse)

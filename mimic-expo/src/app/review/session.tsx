@@ -26,6 +26,10 @@ import {
   type SubmitReviewResponse,
 } from "../../lib/api/flashcards";
 import { fetchLanguagePreference } from "../../lib/api/languagePreference";
+import {
+  fetchFlashcardSettings,
+  getCachedFlashcardSettings,
+} from "../../lib/api/account";
 import { speakText, stopActiveAudio } from "../../lib/flashcards/audio";
 import {
   filterAvailableCards,
@@ -60,6 +64,7 @@ export default function ReviewSessionScreen() {
   const [sessionMeta, setSessionMeta] = useState<ReviewSessionResponse | null>(null);
   const [localQueue, setLocalQueue] = useState<LocalReviewCard[]>([]);
   const [phase, setPhase] = useState<ReviewPhase>("front");
+  const [studySettings, setStudySettings] = useState(getCachedFlashcardSettings);
   const [lastReview, setLastReview] = useState<SubmitReviewResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -78,6 +83,23 @@ export default function ReviewSessionScreen() {
 
   const currentCard = availableQueue[0] ?? null;
 
+  // Speak each new card once when it appears, if the user asked for that.
+  const currentCardId = currentCard?.id ?? null;
+  const spokenCardRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      !studySettings.autoplay_pronunciation ||
+      !currentCard ||
+      phase !== "front" ||
+      spokenCardRef.current === currentCard.id
+    ) {
+      return;
+    }
+    spokenCardRef.current = currentCard.id;
+    speakText(currentCard.front_word, currentCard.language).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentCardId, phase, studySettings.autoplay_pronunciation]);
+
   const clearAgainTimers = useCallback(() => {
     againTimersRef.current.forEach(clearTimeout);
     againTimersRef.current = [];
@@ -95,9 +117,13 @@ export default function ReviewSessionScreen() {
 
     try {
       const languagePreference = await fetchLanguagePreference();
-      const response = await fetchReviewSession(selectionType, {
-        language: languagePreference.language ?? undefined,
-      });
+      const [response, loadedSettings] = await Promise.all([
+        fetchReviewSession(selectionType, {
+          language: languagePreference.language ?? undefined,
+        }),
+        fetchFlashcardSettings().catch(() => getCachedFlashcardSettings()),
+      ]);
+      setStudySettings(loadedSettings);
 
       setSessionMeta(response);
       setLocalQueue(response.queue);
@@ -386,6 +412,7 @@ export default function ReviewSessionScreen() {
               selectionType={selectionType}
               side={phase === "front" ? "front" : "back"}
               onPlayAudio={handlePlayAudio}
+              showReadingOnQuestion={studySettings.show_reading_on_question}
               canPlayAudio
             />
 

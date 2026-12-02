@@ -8,7 +8,8 @@ from typing import Literal
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Flashcard, FlashcardReview
+from app.db.models import Flashcard, FlashcardReview, User
+from app.services.flashcard_settings import limit_queue, load_settings
 
 SRSState = Literal["new", "learning", "review", "mastered"]
 ReviewRating = Literal["again", "hard", "good", "easy"]
@@ -118,6 +119,45 @@ async def _count_reviews_today(
     return int(result.scalar_one())
 
 
+async def _limited(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    cards: list[Flashcard],
+    *,
+    selection_type: str,
+    language: str | None,
+    now: datetime,
+) -> list[Flashcard]:
+    """The cards from an ordered queue that today's limits still allow."""
+    settings = load_settings(await session.scalar(select(User.flashcard_settings).where(User.id == user_id)))
+    day_start, day_end = utc_day_bounds(now)
+    stmt = (
+        select(FlashcardReview.srs_state_before, func.count())
+        .join(Flashcard, Flashcard.id == FlashcardReview.flashcard_id)
+        .where(
+            FlashcardReview.user_id == user_id,
+            FlashcardReview.reviewed_at >= day_start,
+            FlashcardReview.reviewed_at < day_end,
+            Flashcard.selection_type == selection_type,
+        )
+        .group_by(FlashcardReview.srs_state_before)
+    )
+    if language is not None:
+        stmt = stmt.where(Flashcard.language == language)
+    done = {state: int(count) for state, count in (await session.execute(stmt)).all()}
+    return limit_queue(
+        cards,
+        new_limit=settings.new_words_per_day if selection_type == "word" else settings.new_phrases_per_day,
+        review_limit=settings.max_reviews_per_day,
+        new_done=done.get("new", 0),
+        reviews_done=done.get("review", 0) + done.get("mastered", 0),
+    )
+
+
+def _queue_order(card: Flashcard):
+    return ({"learning": 0, "review": 1, "new": 2}.get(card.srs_state, 3), card.due_at, card.created_at)
+
+
 async def get_deck_stats(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -161,7 +201,16 @@ async def get_deck_stats(
         review=review,
         due_today=due_today,
         reviewed_today=reviewed_today,
-        available_now=sum(1 for card in cards if card.srs_state == "new" or card.due_at <= now),
+        available_now=len(
+            await _limited(
+                session,
+                user_id,
+                sorted((card for card in cards if card.srs_state == "new" or card.due_at <= now), key=_queue_order),
+                selection_type=selection_type,
+                language=language,
+                now=now,
+            )
+        ),
     )
 
 
@@ -251,14 +300,9 @@ async def get_review_queue(
         )
         .order_by(Flashcard.due_at.asc(), Flashcard.created_at.asc())
     )
-    if limit is not None:
-        stmt = stmt.limit(limit)
-
     result = await session.execute(stmt)
-    cards = list(result.scalars().all())
-
-    state_rank = {"learning": 0, "review": 1, "new": 2}
-    cards.sort(key=lambda card: (state_rank.get(card.srs_state, 3), card.due_at, card.created_at))
+    cards = sorted(result.scalars().all(), key=_queue_order)
+    cards = await _limited(session, user_id, cards, selection_type=selection_type, language=language, now=now)
     if limit is not None:
         cards = cards[:limit]
     return cards

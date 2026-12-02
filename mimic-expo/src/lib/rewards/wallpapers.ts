@@ -9,6 +9,7 @@ export type Wallpaper = {
 };
 
 export const WALLPAPERS: Wallpaper[] = [
+  { day: 1, image: require("../../../assets/wallpapers/day-01.png"), thumb: require("../../../assets/wallpapers/day-01-thumb.jpg") },
   { day: 2, image: require("../../../assets/wallpapers/day-02.png"), thumb: require("../../../assets/wallpapers/day-02-thumb.jpg") },
   { day: 3, image: require("../../../assets/wallpapers/day-03.png"), thumb: require("../../../assets/wallpapers/day-03-thumb.jpg") },
   { day: 4, image: require("../../../assets/wallpapers/day-04.png"), thumb: require("../../../assets/wallpapers/day-04-thumb.jpg") },
@@ -29,6 +30,11 @@ export const WALLPAPERS: Wallpaper[] = [
   { day: 19, image: require("../../../assets/wallpapers/day-19.png"), thumb: require("../../../assets/wallpapers/day-19-thumb.jpg") },
   { day: 20, image: require("../../../assets/wallpapers/day-20.png"), thumb: require("../../../assets/wallpapers/day-20-thumb.jpg") },
 ];
+
+/** The next wallpaper still to earn, or null when every one is unlocked. */
+export function nextLockedWallpaper(bestStreak: number): Wallpaper | null {
+  return WALLPAPERS.find((wallpaper) => !isWallpaperUnlocked(wallpaper, bestStreak)) ?? null;
+}
 
 /** The first wallpaper is a gift; each other one needs a streak as long as its day. */
 export function isWallpaperUnlocked(wallpaper: Wallpaper, bestStreak: number): boolean {

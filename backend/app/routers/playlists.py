@@ -85,6 +85,12 @@ async def list_playlists(
     return result.scalars().all()
 
 
+class StarterTrack(BaseModel):
+    name: str
+    artists: list[str] = []
+    image_url: str | None = None
+
+
 class StarterPlaylistResponse(BaseModel):
     available: bool
     spotify_id: str | None = None
@@ -93,6 +99,7 @@ class StarterPlaylistResponse(BaseModel):
     image_url: str | None = None
     saves: int | None = None
     track_count: int | None = None
+    tracks: list[StarterTrack] = []
 
 
 class StarterPlaylistSaveResponse(BaseModel):
@@ -124,6 +131,7 @@ async def get_starter_playlist(
         image_url=playlist.image_url,
         saves=playlist.saves,
         track_count=playlist.track_count,
+        tracks=[StarterTrack(**track) for track in playlist.tracks],
     )
 
 

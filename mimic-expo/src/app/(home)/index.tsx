@@ -33,11 +33,17 @@ import {
   type PlaylistTrack,
 } from "../../lib/api/playlists";
 import {
+  fetchDailyFlashcards,
   fetchFlashcards,
   fetchReviewStreak,
   type ReviewStreak,
 } from "../../lib/api/flashcards";
 import { fetchCurrentUser, type User } from "../../lib/api/user";
+import { computeFlashcardStats } from "../../lib/flashcards/browse";
+import {
+  setPhraseFlashcardStats,
+  setVocabularyFlashcardStats,
+} from "../../lib/flashcards/stats";
 import {
   getSelectedPlaylistId,
   languageCodeToLabel,
@@ -104,6 +110,7 @@ export default function HomeScreen() {
   const [showSaved, setShowSaved] = useState(false);
   const [savedTracks, setSavedTracks] = useState<PlaylistTrack[]>([]);
   const [streak, setStreak] = useState<ReviewStreak | null>(null);
+  const [reviewsToday, setReviewsToday] = useState(0);
 
   // Refreshed whenever the screen comes back into view, e.g. after a review session.
   useFocusEffect(
@@ -113,6 +120,16 @@ export default function HomeScreen() {
         .then((data) => {
           if (!cancelled) {
             setStreak(data);
+          }
+        })
+        .catch(() => {});
+      // Today's reviews are counted for the language being studied only.
+      fetchDailyFlashcards(selectedLanguageCode ?? undefined)
+        .then((data) => {
+          if (!cancelled) {
+            setReviewsToday(
+              data.decks.reduce((sum, deck) => sum + deck.reviewed_today, 0),
+            );
           }
         })
         .catch(() => {});
@@ -139,6 +156,14 @@ export default function HomeScreen() {
             }
           }
           setSavedTracks(Array.from(bySong.values()));
+          // The bottom bar shows how many cards of each deck are completed.
+          const active = data.flashcards.filter((card) => !card.is_suspended);
+          setVocabularyFlashcardStats(
+            computeFlashcardStats(active.filter((card) => card.selection_type === "word")),
+          );
+          setPhraseFlashcardStats(
+            computeFlashcardStats(active.filter((card) => card.selection_type === "verse")),
+          );
         })
         .catch(() => {});
       return () => {
@@ -319,7 +344,7 @@ export default function HomeScreen() {
   );
 
   const dailyGoal = 10;
-  const dailyProgress = Math.min(streak?.reviews_today ?? 0, dailyGoal);
+  const dailyProgress = Math.min(reviewsToday, dailyGoal);
   const streakDays = streak?.current_streak ?? 0;
 
   const handleRewardPress = useCallback(() => {
@@ -514,27 +539,26 @@ export default function HomeScreen() {
         </ScrollView>
       )}
 
-      <View className="border-t border-[#222222] px-4 pb-4 pt-4">
-        <View className="mb-3 flex-row items-center justify-between">
-          <Text className="text-[14px] font-bold text-white">
-            {dailyProgress}/{dailyGoal}
-          </Text>
+      <View className="px-3 pb-1 pt-2">
+        <View className="border border-white">
+          <View className="h-[22px] justify-center bg-black">
+            <View
+              className="absolute bottom-0 left-0 top-0 bg-[#1DB954]"
+              style={{ width: `${(dailyProgress / dailyGoal) * 100}%` }}
+            />
+            <Text className="text-center text-[13px] font-bold text-white">
+              {dailyProgress}/{dailyGoal}
+            </Text>
+          </View>
+          <Pressable
+            className="flex-row items-center justify-center bg-white py-3.5 active:opacity-90"
+            onPress={() => router.push("/review/daily")}
+            accessibilityRole="button"
+          >
+            <Text className="mr-3 text-[19px] font-bold text-black">Daily Flashcards</Text>
+            <FontAwesome5 name="layer-group" size={18} color="#000000" />
+          </Pressable>
         </View>
-        <View className="mb-4 h-1.5 overflow-hidden rounded-full bg-[#222222]">
-          <View
-            className="h-full bg-[#1DB954]"
-            style={{ width: `${(dailyProgress / dailyGoal) * 100}%` }}
-          />
-        </View>
-        <Pressable
-          className="flex-row items-center justify-center bg-white py-4 active:opacity-90"
-          onPress={() => router.push("/review/daily")}
-        >
-          <FontAwesome5 name="layer-group" size={16} color="#000000" />
-          <Text className="ml-2 text-[17px] font-bold text-black">
-            Daily Flashcards
-          </Text>
-        </Pressable>
       </View>
 
       <LanguagePickerModal

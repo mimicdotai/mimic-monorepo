@@ -1,3 +1,4 @@
+from app.db.models.feedback import Feedback
 from app.db.models.flashcard import Flashcard
 from app.db.models.flashcard_review import FlashcardReview
 from app.db.models.playlist import Playlist, PlaylistTrack
@@ -17,4 +18,5 @@ __all__ = [
     "TrackMeaning",
     "Flashcard",
     "FlashcardReview",
+    "Feedback",
 ]
