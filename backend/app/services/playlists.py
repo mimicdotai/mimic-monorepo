@@ -132,6 +132,80 @@ async def _upsert_playlist(
     return result.scalar_one()
 
 
+_COPIED_TRACK_FIELDS = (
+    "spotify_track_id",
+    "name",
+    "artists",
+    "album_name",
+    "album_images",
+    "duration_ms",
+    "spotify_uri",
+    "position",
+    "added_at",
+)
+
+
+async def _borrow_playlist_tracks(session: AsyncSession, playlist: Playlist, playlist_data: dict) -> int | None:
+    """Fill a playlist Spotify would not list, from its owner or from another user's synced copy.
+
+    Returns the number of tracks stored, or None when there was nowhere to get them from.
+    """
+    owner_spotify_id = (playlist_data.get("owner") or {}).get("id") or playlist.owner_spotify_id
+
+    # The owner may list their own playlist; if they use Mimic, ask Spotify with their login.
+    if owner_spotify_id:
+        owner_id = await session.scalar(select(User.id).where(User.spotify_id == owner_spotify_id))
+        if owner_id is not None and owner_id != playlist.user_id:
+            try:
+                owner_token = await get_valid_spotify_access_token(session, owner_id)
+                items = await fetch_playlist_track_items(owner_token, playlist_data)
+            except (ValueError, SpotifyApiError) as exc:
+                logger.warning("Could not read playlist %s as its owner: %s", playlist.spotify_id, exc)
+            else:
+                await session.execute(delete(PlaylistTrack).where(PlaylistTrack.playlist_id == playlist.id))
+                position = 0
+                for item in items:
+                    track = _map_track(playlist.id, item, position)
+                    if track is not None:
+                        session.add(track)
+                        position += 1
+                playlist.track_count = position
+                return position
+
+    # Otherwise copy what the most complete synced copy of the same playlist holds.
+    source_id = await session.scalar(
+        select(Playlist.id)
+        .where(
+            Playlist.spotify_id == playlist.spotify_id,
+            Playlist.id != playlist.id,
+            Playlist.track_count > 0,
+        )
+        .order_by(Playlist.track_count.desc(), Playlist.synced_at.desc())
+        .limit(1)
+    )
+    if source_id is None:
+        return None
+    source_tracks = (
+        (
+            await session.execute(
+                select(PlaylistTrack).where(PlaylistTrack.playlist_id == source_id).order_by(PlaylistTrack.position)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    await session.execute(delete(PlaylistTrack).where(PlaylistTrack.playlist_id == playlist.id))
+    for source in source_tracks:
+        session.add(
+            PlaylistTrack(
+                playlist_id=playlist.id,
+                **{field: getattr(source, field) for field in _COPIED_TRACK_FIELDS},
+            )
+        )
+    playlist.track_count = len(source_tracks)
+    return len(source_tracks)
+
+
 async def sync_user_playlists(session: AsyncSession, user_id: uuid.UUID) -> dict:
     logger.info("Starting playlist sync for user %s", user_id)
     granted_scopes = await _load_granted_scopes(session, user_id)
@@ -178,6 +252,14 @@ async def sync_user_playlists(session: AsyncSession, user_id: uuid.UUID) -> dict
                     spotify_id,
                     exc.status_code,
                 )
+                # Spotify only hands a playlist's songs to its owner for some apps. A playlist
+                # someone else made (a Mimic starter playlist) is filled in another way.
+                borrowed = await _borrow_playlist_tracks(session, playlist, playlist_data)
+                if borrowed is not None:
+                    synced_tracks += borrowed
+                    synced_playlists += 1
+                    logger.info("Filled %s with %d tracks from its owner's copy", playlist_name, borrowed)
+                    continue
                 skipped_playlists.append(
                     {
                         "spotify_id": spotify_id,
@@ -188,6 +270,15 @@ async def sync_user_playlists(session: AsyncSession, user_id: uuid.UUID) -> dict
                 synced_playlists += 1
                 continue
             raise
+
+        if not track_items and (playlist_data.get("tracks") or {}).get("total"):
+            # Spotify says the playlist has songs but returned none of them.
+            borrowed = await _borrow_playlist_tracks(session, playlist, playlist_data)
+            if borrowed:
+                synced_tracks += borrowed
+                synced_playlists += 1
+                logger.info("Filled %s with %d tracks from its owner's copy", playlist_name, borrowed)
+                continue
 
         await session.execute(delete(PlaylistTrack).where(PlaylistTrack.playlist_id == playlist.id))
 
