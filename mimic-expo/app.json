@@ -5,7 +5,7 @@
     "orientation": "default",
     "name": "Mimic",
     "slug": "expo-uniwind-app",
-    "icon": "./assets/mimic-logo.png",
+    "icon": "./assets/mimic-icon-foreground.png",
     "splash": {
       "image": "./assets/mimic-logo.png",
       "resizeMode": "contain",
@@ -48,7 +48,7 @@
     "android": {
       "package": "com.mimic.learn",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/mimic-logo.png",
+        "foregroundImage": "./assets/mimic-icon-foreground.png",
         "backgroundColor": "#000000"
       }
     },

@@ -114,3 +114,16 @@ def test_the_dictionary_wins_when_the_mark_points_somewhere_else() -> None:
     shown = "I was with you under the bridge"
     assert refined(shown, "<m>I was with</m> you under the bridge", ["you", "buddy"]) == []
     assert refined(shown, "I was <m>with</m> you under the bridge", ["bridge", "railway bridge"]) == ["bridge"]
+
+
+def test_a_mark_that_starts_inside_a_word_drops_the_fragment() -> None:
+    parsed = parse_marked("I<m>'ll bail</m> in a heartbeat")
+    assert [parsed.text[start:end] for start, end in parsed.spans] == ["bail"]
+    parsed = parse_marked("We <m>trav</m>el far")
+    assert [parsed.text[start:end] for start, end in parsed.spans] == ["travel"]
+
+
+def test_a_pronoun_with_a_helper_verb_is_not_a_meaning() -> None:
+    shown = "I'd really like to give it to you in person."
+    assert refined(shown, "<m>I'd</m> really like to give it to you in person.", ["to think", "to consider"]) == []
+    assert not has_content_word("I’ll") and has_content_word("don't")

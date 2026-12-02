@@ -45,6 +45,7 @@ def tokenize_japanese_line(line: str) -> list[LyricToken]:
     """Words of one line; joining their ``text`` gives the line back exactly."""
     tokens: list[LyricToken] = []
     previous_inflected = False
+    previous_kind = ""
 
     for morpheme in _tokenizer().tokenize(line):
         surface = morpheme.surface()
@@ -56,6 +57,31 @@ def tokenize_japanese_line(line: str) -> list[LyricToken]:
         reading = _hiragana(morpheme.reading_form()) if is_word else ""
 
         attaches = kind in _ATTACHED_ENDING or (kind == "助詞" and detail == _ATTACHED_PARTICLE_KIND)
+        head = tokens[-1] if tokens else None
+        if head is not None and head.tappable:
+            # する right after a noun makes it a verb (手渡 + し -> 手渡し...), and endings follow.
+            noun_verb = previous_kind == "名詞" and kind == "動詞" and morpheme.dictionary_form() == "する"
+            # 僕 + ら, 君 + たち: the suffix belongs to the word.
+            suffix = kind == "接尾辞" and previous_kind in {"名詞", "代名詞"}
+            # 思って + いる is one verb form, not two words.
+            progressive = (
+                previous_inflected
+                and kind == "動詞"
+                and detail == "非自立可能"
+                and morpheme.dictionary_form() == "いる"
+                and head.text.endswith(("て", "で"))
+            )
+            if noun_verb or suffix or progressive:
+                tokens[-1] = LyricToken(
+                    text=head.text + surface,
+                    base=head.base + surface if suffix else head.base,
+                    reading=(head.reading or "") + reading or None,
+                    tappable=True,
+                    content=True,
+                )
+                previous_inflected = not suffix
+                previous_kind = kind if suffix else "動詞"
+                continue
         if previous_inflected and attaches and tokens:
             head = tokens[-1]
             tokens[-1] = LyricToken(
@@ -77,6 +103,7 @@ def tokenize_japanese_line(line: str) -> list[LyricToken]:
             )
         )
         previous_inflected = kind in _INFLECTED
+        previous_kind = kind
 
     return tokens
 
