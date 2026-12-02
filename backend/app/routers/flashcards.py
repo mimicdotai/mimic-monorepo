@@ -582,6 +582,44 @@ async def save_flashcard(
     )
 
 
+class UpdateFlashcardRequest(BaseModel):
+    selection_type: Literal["word", "verse"]
+    front_word: str = Field(min_length=1, max_length=512)
+    reading: str | None = Field(default=None, max_length=512)
+    meaning: str = Field(min_length=1)
+    example_lyric: str = Field(min_length=1)
+    example_translation: str = ""
+    is_suspended: bool = False
+    notes: str | None = None
+
+
+@router.put("/{flashcard_id}", response_model=FlashcardResponse)
+async def update_flashcard(
+    flashcard_id: uuid.UUID,
+    body: UpdateFlashcardRequest,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> FlashcardResponse:
+    """Change a saved card's text or deck. Its review schedule is kept."""
+    card = await session.scalar(
+        select(Flashcard).where(Flashcard.id == flashcard_id, Flashcard.user_id == user.id)
+    )
+    if card is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Flashcard not found")
+
+    card.selection_type = body.selection_type
+    card.front_word = body.front_word.strip()
+    card.reading = body.reading.strip() if body.reading and body.reading.strip() else None
+    card.meaning = body.meaning.strip()
+    card.example_lyric = body.example_lyric.strip()
+    card.example_translation = body.example_translation.strip()
+    card.notes = body.notes.strip() if body.notes and body.notes.strip() else None
+    card.is_suspended = body.is_suspended
+    await session.commit()
+    await session.refresh(card)
+    return _flashcard_to_response(card)
+
+
 @router.delete("/{flashcard_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_flashcard(
     flashcard_id: uuid.UUID,

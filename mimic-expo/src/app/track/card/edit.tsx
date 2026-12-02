@@ -18,7 +18,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { TrackImage } from "../../../components/track/TrackImage";
 import { ApiError } from "../../../lib/api/client";
-import { createFlashcard, deleteFlashcard } from "../../../lib/api/flashcards";
+import {
+  createFlashcard,
+  deleteFlashcard,
+  updateFlashcard,
+} from "../../../lib/api/flashcards";
 import { speakText, stopActiveAudio } from "../../../lib/flashcards/audio";
 import { useLineEnd } from "../../../lib/lyrics/useLyricTimings";
 import { playLineClip } from "../../../lib/spotify/playMoment";
@@ -114,11 +118,38 @@ export default function EditCardScreen() {
     setIsSaving(true);
 
     try {
-      await createFlashcard(draftToCreateRequest(draft, isSuspended));
+      const request = draftToCreateRequest(draft, isSuspended);
+      let updated = false;
+      if (draft.id) {
+        // A saved card is changed in place, keeping its review progress.
+        try {
+          await updateFlashcard(draft.id, {
+            selection_type: request.selection_type,
+            front_word: request.front_word,
+            reading: request.reading,
+            meaning: request.meaning,
+            example_lyric: request.example_lyric,
+            example_translation: request.example_translation,
+            is_suspended: request.is_suspended,
+            notes: draft.notes,
+          });
+          updated = true;
+        } catch (error) {
+          // A server that cannot update cards yet answers 404 or 405; save as before then.
+          if (!(error instanceof ApiError) || ![404, 405].includes(error.status)) {
+            throw error;
+          }
+        }
+      }
+      if (!updated) {
+        await createFlashcard(request);
+      }
       clearFlashcardDraft();
       Alert.alert(
         "Card saved",
-        `"${draft.frontWord}" was added to your deck. It will come up in your next review.`,
+        updated
+          ? `"${draft.frontWord}" was updated.`
+          : `"${draft.frontWord}" was added to your deck. It will come up in your next review.`,
       );
       router.back();
     } catch (error) {
@@ -443,6 +474,39 @@ export default function EditCardScreen() {
           STUDY
         </Text>
         <View className="border border-[#333333]">
+          <View className="border-b border-[#333333] px-4 py-4">
+            <Text className="text-[16px] font-bold text-white">Card type</Text>
+            <Text className="mt-1 text-[14px] text-[#888888]">
+              Which deck this card is studied in
+            </Text>
+            <View className="mt-3 flex-row border border-white">
+              {(
+                [
+                  { type: "word", label: "Word" },
+                  { type: "verse", label: "Phrase" },
+                ] as const
+              ).map((option) => {
+                const active = draft.selectionType === option.type;
+                return (
+                  <Pressable
+                    key={option.type}
+                    className={`flex-1 items-center py-3 active:opacity-80 ${
+                      active ? "bg-white" : "bg-black"
+                    } ${option.type === "verse" ? "border-l border-white" : ""}`}
+                    onPress={() => updateDraft({ selectionType: option.type })}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text
+                      className={`text-[15px] font-bold ${active ? "text-black" : "text-white"}`}
+                    >
+                      {option.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
           <View className="flex-row items-center justify-between px-4 py-4">
             <View className="flex-1 pr-4">
               <Text className="text-[16px] font-bold text-white">Suspend card</Text>
