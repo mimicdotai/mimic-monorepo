@@ -1,6 +1,6 @@
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -300,6 +300,9 @@ class ReviewStreakResponse(BaseModel):
     longest_streak: int = 0
     reviews_today: int
     reviewed_today: bool
+    # One missed day a week is forgiven.
+    freeze_available: bool = True
+    last_freeze_day: date | None = None
 
 
 @router.get("/streak", response_model=ReviewStreakResponse)
@@ -308,12 +311,14 @@ async def get_streak(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> ReviewStreakResponse:
     """How many days in a row the user has reviewed at least one card."""
-    current_streak, reviews_today, best = await get_review_streak(session, user.id)
+    summary, reviews_today = await get_review_streak(session, user.id)
     return ReviewStreakResponse(
-        current_streak=current_streak,
-        longest_streak=max(best, current_streak),
+        current_streak=summary.current,
+        longest_streak=max(summary.longest, summary.current),
         reviews_today=reviews_today,
         reviewed_today=reviews_today > 0,
+        freeze_available=summary.freeze_available,
+        last_freeze_day=summary.last_freeze_day,
     )
 
 

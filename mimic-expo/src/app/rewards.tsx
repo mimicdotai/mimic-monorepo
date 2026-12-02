@@ -131,7 +131,22 @@ export default function RewardsScreen() {
         </View>
       </View>
 
-      <View className="mt-4 flex-1 bg-white">
+      {streak?.freeze_available !== undefined ? (
+        <View className="mt-3 flex-row items-center">
+          <FontAwesome5
+            name="snowflake"
+            size={13}
+            color={streak.freeze_available ? "#7cc7ff" : "#666666"}
+          />
+          <Text className="ml-2 flex-1 text-[13px] text-[#aaaaaa]">
+            {streak.freeze_available
+              ? "Streak freeze ready: one missed day this week won't break your streak."
+              : "Streak freeze used. It comes back a week after the day it saved."}
+          </Text>
+        </View>
+      ) : null}
+
+      <View className="mt-3 flex-1 bg-white">
         <Image
           source={wallpaper.image}
           style={{ flex: 1, width: "100%", opacity: unlocked ? 1 : 0.12 }}

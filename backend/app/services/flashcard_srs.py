@@ -214,31 +214,75 @@ async def get_deck_stats(
     )
 
 
-def streak_from_days(days: set[date], today: date) -> int:
-    """Days in a row with at least one review, counting back from today.
+FREEZE_EVERY_DAYS = 7
 
-    A day that has no review yet does not break the streak until it is over, so the count
-    starts from yesterday when today is still empty.
+
+@dataclass(frozen=True)
+class StreakSummary:
+    current: int
+    longest: int
+    # True when a missed day would be forgiven right now.
+    freeze_available: bool
+    # The most recent missed day that a freeze covered in the current streak, if any.
+    last_freeze_day: date | None
+
+
+def summarize_streak(days: set[date], today: date) -> StreakSummary:
+    """Streaks over the days with a review, forgiving one missed day a week.
+
+    A single missed day between two reviewed days does not break a streak, as long as no
+    other day was forgiven in the seven days before it. Forgiven days keep the streak alive
+    but do not add to its length. Today not being reviewed yet never breaks anything.
     """
-    day = today if today in days else today - timedelta(days=1)
-    streak = 0
-    while day in days:
-        streak += 1
-        day -= timedelta(days=1)
-    return streak
+    longest = 0
+    length = 0
+    previous: date | None = None
+    last_freeze: date | None = None
+    run_freeze: date | None = None
+
+    def can_freeze(missed: date) -> bool:
+        return last_freeze is None or (missed - last_freeze).days >= FREEZE_EVERY_DAYS
+
+    for day in sorted(days):
+        gap = (day - previous).days if previous else None
+        missed = previous + timedelta(days=1) if previous else None
+        if gap == 1:
+            length += 1
+        elif gap == 2 and missed is not None and can_freeze(missed):
+            last_freeze = run_freeze = missed
+            length += 1
+        else:
+            length = 1
+            run_freeze = None
+        longest = max(longest, length)
+        previous = day
+
+    current = 0
+    if previous is not None:
+        since = (today - previous).days
+        if since <= 1:
+            current = length
+        elif since == 2 and can_freeze(today - timedelta(days=1)):
+            # Yesterday was missed and is forgiven, provided the user reviews today.
+            current = length
+            last_freeze = run_freeze = today - timedelta(days=1)
+    if current == 0:
+        run_freeze = None
+
+    return StreakSummary(
+        current=current,
+        longest=longest,
+        freeze_available=can_freeze(today),
+        last_freeze_day=run_freeze,
+    )
+
+
+def streak_from_days(days: set[date], today: date) -> int:
+    return summarize_streak(days, today).current
 
 
 def longest_streak(days: set[date]) -> int:
-    """The longest run of consecutive days in the set."""
-    best = 0
-    for day in days:
-        if day - timedelta(days=1) in days:
-            continue  # not the first day of its run
-        length = 1
-        while day + timedelta(days=length) in days:
-            length += 1
-        best = max(best, length)
-    return best
+    return summarize_streak(days, max(days) if days else date.min).longest
 
 
 async def get_review_streak(
@@ -246,8 +290,8 @@ async def get_review_streak(
     user_id: uuid.UUID,
     *,
     now: datetime | None = None,
-) -> tuple[int, int, int]:
-    """(current streak, reviews done today, best streak), by UTC day like the rest of the schedule."""
+) -> tuple[StreakSummary, int]:
+    """(streak summary, reviews done today), by UTC day like the rest of the schedule."""
     now = now or datetime.now(UTC)
     today = now.astimezone(UTC).date()
     result = await session.execute(
@@ -257,8 +301,7 @@ async def get_review_streak(
         )
     )
     review_days = [reviewed_at.astimezone(UTC).date() for reviewed_at in result.scalars().all()]
-    days = set(review_days)
-    return streak_from_days(days, today), sum(1 for day in review_days if day == today), longest_streak(days)
+    return summarize_streak(set(review_days), today), sum(1 for day in review_days if day == today)
 
 
 async def get_daily_overview(
