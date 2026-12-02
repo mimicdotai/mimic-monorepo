@@ -5,12 +5,13 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.deps import get_current_user
 from app.data.supported_languages import validate_language_code
-from app.db.models import Flashcard, User
+from app.db.models import Flashcard, User, UserActiveDay
 from app.db.session import get_session
 from app.services.flashcard_generation import (
     FlashcardConfigError,
@@ -302,6 +303,8 @@ class ReviewStreakResponse(BaseModel):
     reviewed_today: bool
     # One missed day a week is forgiven.
     freeze_available: bool = True
+    # Days the user has opened the app; each one unlocks the next reward.
+    days_active: int = 0
     last_freeze_day: date | None = None
 
 
@@ -312,12 +315,23 @@ async def get_streak(
 ) -> ReviewStreakResponse:
     """How many days in a row the user has reviewed at least one card."""
     summary, reviews_today = await get_review_streak(session, user.id)
+    # The app asks for this whenever it is opened, which is what counts as a day in the app.
+    await session.execute(
+        pg_insert(UserActiveDay)
+        .values(user_id=user.id, day=datetime.now(UTC).date())
+        .on_conflict_do_nothing()
+    )
+    await session.commit()
+    days_active = await session.scalar(
+        select(func.count()).select_from(UserActiveDay).where(UserActiveDay.user_id == user.id)
+    )
     return ReviewStreakResponse(
         current_streak=summary.current,
         longest_streak=max(summary.longest, summary.current),
         reviews_today=reviews_today,
         reviewed_today=reviews_today > 0,
         freeze_available=summary.freeze_available,
+        days_active=int(days_active or 0),
         last_freeze_day=summary.last_freeze_day,
     )
 

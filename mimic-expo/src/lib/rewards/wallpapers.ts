@@ -31,9 +31,21 @@ export const WALLPAPERS: Wallpaper[] = [
   { day: 20, image: require("../../../assets/wallpapers/day-20.png"), thumb: require("../../../assets/wallpapers/day-20-thumb.jpg") },
 ];
 
-/** The first wallpaper is a gift; each other one needs a streak as long as its day. */
-export function isWallpaperUnlocked(wallpaper: Wallpaper, bestStreak: number): boolean {
-  return wallpaper.day === WALLPAPERS[0].day || bestStreak >= wallpaper.day;
+/** One wallpaper is earned for every day the user opens the app; the first is there at once. */
+export function isWallpaperUnlocked(wallpaper: Wallpaper, daysActive: number): boolean {
+  return wallpaper.day === WALLPAPERS[0].day || daysActive >= wallpaper.day;
+}
+
+/** Days in the app, falling back to the best streak for servers that do not count them yet. */
+export function rewardDays(streak: {
+  days_active?: number;
+  longest_streak?: number;
+  current_streak: number;
+} | null): number {
+  if (!streak) {
+    return 0;
+  }
+  return streak.days_active ?? Math.max(streak.longest_streak ?? 0, streak.current_streak);
 }
 
 export type SaveResult = "saved" | "denied";
