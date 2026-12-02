@@ -137,6 +137,27 @@ export function createFlashcard(
   });
 }
 
+/** Change a saved card's text or deck; its review schedule is kept. */
+export function updateFlashcard(
+  flashcardId: string,
+  request: Pick<
+    CreateFlashcardRequest,
+    | "selection_type"
+    | "front_word"
+    | "reading"
+    | "meaning"
+    | "example_lyric"
+    | "example_translation"
+    | "is_suspended"
+    | "notes"
+  >,
+): Promise<Flashcard> {
+  return apiFetch<Flashcard>(`/flashcards/${encodeURIComponent(flashcardId)}`, {
+    method: "PUT",
+    body: JSON.stringify(request),
+  });
+}
+
 export function deleteFlashcard(flashcardId: string): Promise<void> {
   return apiFetch<void>(`/flashcards/${encodeURIComponent(flashcardId)}`, {
     method: "DELETE",
