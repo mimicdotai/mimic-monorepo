@@ -14,7 +14,9 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ApiError } from "../lib/api/client";
+import { setSelectedPlaylistId } from "../lib/onboarding/preferences";
 import {
+  fetchPlaylists,
   fetchStarterPlaylist,
   saveStarterPlaylist,
   type StarterPlaylist,
@@ -79,6 +81,13 @@ export default function StarterPlaylistScreen() {
     setIsSaving(true);
     try {
       await saveStarterPlaylist();
+      // Home opens on the playlist that was just followed.
+      const followed = (await fetchPlaylists().catch(() => [])).find(
+        (item) => item.spotify_id === playlist?.spotify_id,
+      );
+      if (followed) {
+        await setSelectedPlaylistId(followed.id);
+      }
       goHome();
     } catch (error) {
       const needsPermission = error instanceof ApiError && error.status === 403;
@@ -91,7 +100,7 @@ export default function StarterPlaylistScreen() {
     } finally {
       setIsSaving(false);
     }
-  }, [isSaving]);
+  }, [isSaving, playlist?.spotify_id]);
 
   if (!playlist) {
     return (
