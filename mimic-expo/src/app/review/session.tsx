@@ -4,6 +4,7 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  ScrollView,
   Alert,
   Pressable,
   Text,
@@ -401,7 +402,17 @@ export default function ReviewSessionScreen() {
         />
       ) : currentCard && selectionType ? (
         <>
-          <View className="flex-1 justify-center px-4">
+          {/* Scrolls when a card is longer than the screen, instead of spilling over the buttons. */}
+          <ScrollView
+            className="flex-1"
+            contentContainerStyle={{
+              flexGrow: 1,
+              justifyContent: "center",
+              paddingHorizontal: 16,
+              paddingVertical: 16,
+            }}
+            showsVerticalScrollIndicator={false}
+          >
             <ReviewCardContent
               card={currentCard}
               selectionType={selectionType}
@@ -417,7 +428,7 @@ export default function ReviewSessionScreen() {
                 in about a minute
               </Text>
             ) : null}
-          </View>
+          </ScrollView>
 
           <View
             className="border-t border-[#222222] pt-4"

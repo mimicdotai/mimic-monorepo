@@ -110,7 +110,18 @@ export function ReviewCardContent({
         Answer
       </Text>
 
-      <Text className="text-center text-[36px] font-bold text-white">{card.meaning}</Text>
+      {/* Long dictionary meanings get smaller type so the card stays readable. */}
+      <Text
+        className={`text-center font-bold text-white ${
+          card.meaning.length > 70
+            ? "text-[20px] leading-7"
+            : card.meaning.length > 30
+              ? "text-[26px] leading-9"
+              : "text-[36px]"
+        }`}
+      >
+        {card.meaning}
+      </Text>
 
       <Text className="mt-4 text-center text-[22px] font-bold text-white">
         {card.front_word}
