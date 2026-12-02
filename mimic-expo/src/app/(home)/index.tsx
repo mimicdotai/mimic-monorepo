@@ -541,7 +541,8 @@ export default function HomeScreen() {
       )}
 
       <View className="px-3 pb-1 pt-2">
-        <View className="border border-white">
+        {/* White behind the button, so no dark line shows between it and the border. */}
+        <View className="border border-white bg-white">
           <View className="h-[22px] justify-center bg-black">
             <View
               className="absolute bottom-0 left-0 top-0 bg-[#1DB954]"

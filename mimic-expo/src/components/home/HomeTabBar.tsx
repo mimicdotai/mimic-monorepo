@@ -60,7 +60,12 @@ export function HomeTabBar({ state, navigation }: BottomTabBarProps) {
               >
                 {deckLabel(studyLanguage, route.name)}
               </Text>
-              <Text className={`mt-0.5 text-[10px] font-bold ${textTint}`} numberOfLines={1}>
+              <Text
+                className={`mt-0.5 text-[10px] font-bold ${textTint}`}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+              >
                 {[caption, count].filter(Boolean).join(" ") || english}
               </Text>
             </>
