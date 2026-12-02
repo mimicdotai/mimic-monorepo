@@ -42,3 +42,8 @@ export function playTrackFrom(
     body: JSON.stringify({ position_ms: positionMs }),
   });
 }
+
+/** Pause whatever the user's Spotify is playing. */
+export function pausePlayback(): Promise<{ playing: boolean }> {
+  return apiFetch("/tracks/pause", { method: "POST" });
+}

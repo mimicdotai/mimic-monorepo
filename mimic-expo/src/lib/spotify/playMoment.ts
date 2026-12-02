@@ -2,7 +2,7 @@ import { Alert, Linking } from "react-native";
 
 
 import { ApiError } from "../api/client";
-import { playTrackFrom } from "../api/tracks";
+import { pausePlayback, playTrackFrom } from "../api/tracks";
 
 export function formatTimestamp(ms: number): string {
   const totalSeconds = Math.max(0, Math.floor(ms / 1000));
@@ -60,5 +60,14 @@ export async function playSongMoment(spotifyTrackId: string, positionMs: number)
 
     Alert.alert("Playback failed", "Spotify could not start the song. Please try again.");
     return false;
+  }
+}
+
+/** Pause Spotify; quietly does nothing if it cannot. */
+export async function pauseSpotify(): Promise<void> {
+  try {
+    await pausePlayback();
+  } catch {
+    Alert.alert("Could not pause", "Spotify did not respond. Pause it in the Spotify app.");
   }
 }

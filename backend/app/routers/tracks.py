@@ -107,6 +107,29 @@ class PlayTrackResponse(BaseModel):
     playing: bool
 
 
+@router.post("/pause", response_model=PlayTrackResponse)
+async def pause_playback(
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Pause whatever the user's Spotify is playing."""
+    try:
+        access_token = await get_valid_spotify_access_token(session, current_user.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.put(
+            f"{SPOTIFY_API_BASE}/me/player/pause",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+    # Nothing playing (404) or already paused (403 "Restriction violated") is what was asked for.
+    if response.is_error and response.status_code not in {403, 404}:
+        logger.warning("Spotify pause failed: %s %s", response.status_code, response.text[:200])
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Spotify could not pause")
+    return PlayTrackResponse(playing=False)
+
+
 @router.post("/{spotify_track_id}/play", response_model=PlayTrackResponse)
 async def play_track_from(
     spotify_track_id: str,

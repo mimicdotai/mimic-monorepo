@@ -2,7 +2,7 @@ import { FontAwesome5 } from "@expo/vector-icons";
 import { Pressable, Text, View } from "react-native";
 
 import { useCardMoment } from "../../lib/lyrics/useLyricTimings";
-import { formatTimestamp, playSongMoment } from "../../lib/spotify/playMoment";
+import { formatTimestamp, pauseSpotify, playSongMoment } from "../../lib/spotify/playMoment";
 import type { FlashcardSelectionType, ReviewQueueCard } from "../../lib/api/flashcards";
 
 type ReviewCardContentProps = {
@@ -43,6 +43,16 @@ export function ReviewCardContent({
         </Text>
       </Pressable>
     ) : null;
+  const pauseButton = playInSong ? (
+    <Pressable
+      className="mt-3 flex-row items-center justify-center self-center border border-[#555555] px-5 py-3 active:opacity-80"
+      onPress={() => void pauseSpotify()}
+      accessibilityRole="button"
+    >
+      <FontAwesome5 name="pause" size={11} color="#cccccc" />
+      <Text className="ml-3 text-[14px] font-bold text-[#cccccc]">Pause Spotify</Text>
+    </Pressable>
+  ) : null;
 
   if (side === "front") {
     return (
