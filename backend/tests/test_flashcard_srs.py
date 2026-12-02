@@ -118,3 +118,21 @@ def test_one_missed_day_a_week_is_forgiven() -> None:
     # More than a week later the freeze is back.
     days = {d(1), d(2), d(4)} | {d(n) for n in range(5, 13)} | {d(14)}
     assert summarize_streak(days, d(14)).current == 12
+
+
+def test_cards_rated_again_stay_in_todays_queue() -> None:
+    from app.services.flashcard_srs import _is_ready, _queue_order
+
+    again = _card()
+    apply_review(again, rating="again", now=NOW)  # due in one minute
+    assert again.srs_state == "learning"
+    assert _is_ready(again, NOW)
+
+    tomorrow = _card()
+    apply_review(tomorrow, rating="easy", now=NOW)  # due in days
+    assert not _is_ready(tomorrow, NOW)
+
+    # A card waiting out its minute comes after cards that are due right now.
+    fresh = _card()
+    fresh.created_at = again.created_at = NOW
+    assert sorted([again, fresh], key=_queue_order(NOW)) == [fresh, again]

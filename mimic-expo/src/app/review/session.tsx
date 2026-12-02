@@ -32,10 +32,8 @@ import {
 } from "../../lib/api/account";
 import { speakText, stopActiveAudio } from "../../lib/flashcards/audio";
 import {
-  filterAvailableCards,
+  readyCards,
   formatRatingLabel,
-  scheduleAgainReinsert,
-  shouldReinsertOnRating,
   type LocalReviewCard,
 } from "../../lib/flashcards/reviewQueue";
 
@@ -80,7 +78,7 @@ export default function ReviewSessionScreen() {
   const reviewedCardRef = useRef<ReviewQueueCard | null>(null);
 
   const availableQueue = useMemo(
-    () => filterAvailableCards(localQueue),
+    () => readyCards(localQueue),
     [localQueue, clock],
   );
 
@@ -215,7 +213,6 @@ export default function ReviewSessionScreen() {
     }
 
     const reviewedCard = reviewedCardRef.current;
-    const rating = lastReview?.rating;
 
     if (!reviewedCard) {
       setPhase("front");
@@ -224,35 +221,30 @@ export default function ReviewSessionScreen() {
 
     let nextQueue = localQueue.filter((card) => card.id !== reviewedCard.id);
 
-    if (rating && shouldReinsertOnRating(rating)) {
-      const timerId = setTimeout(() => {
-        setLocalQueue((current) => {
-          if (current.some((card) => card.id === reviewedCard.id)) {
-            return current;
-          }
-
-          return [...current, scheduleAgainReinsert(reviewedCard)];
-        });
-      }, 60_000);
-
-      againTimersRef.current.push(timerId);
+    // A card still being learned comes back in this session once its short wait is over.
+    if (lastReview?.srs_state === "learning") {
+      const dueAt = Date.parse(lastReview.due_at);
+      nextQueue = [
+        ...nextQueue,
+        { ...reviewedCard, availableAt: Number.isFinite(dueAt) ? dueAt : Date.now() + 60_000 },
+      ];
     }
 
-    let available = filterAvailableCards(nextQueue);
+    let available = readyCards(nextQueue);
 
     if (available.length === 0) {
       const existingIds = new Set(nextQueue.map((card) => card.id));
       const fetched = await tryLoadMoreCards();
       const additions = fetched.filter((card) => !existingIds.has(card.id));
       nextQueue = [...nextQueue, ...additions];
-      available = filterAvailableCards(nextQueue);
+      available = readyCards(nextQueue);
     }
 
     reviewedCardRef.current = null;
     setLastReview(null);
     setLocalQueue(nextQueue);
     setPhase(available.length > 0 ? "front" : "complete");
-  }, [lastReview?.rating, localQueue, tryLoadMoreCards]);
+  }, [lastReview, localQueue, tryLoadMoreCards]);
 
   useEffect(() => {
     if (phase !== "feedback") {
