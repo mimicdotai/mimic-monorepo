@@ -20,7 +20,30 @@ logger = logging.getLogger(__name__)
 JISHO_SEARCH_URL = "https://jisho.org/api/v1/search/words"
 WIKTIONARY_DEFINITION_URL = "https://en.wiktionary.org/api/rest_v1/page/definition/{word}"
 # Wiktionary files Norwegian under Bokmål, plain Norwegian and Nynorsk.
-WIKTIONARY_LANGUAGE_KEYS = {"fr": ("fr",), "it": ("it",), "no": ("nb", "no", "nn"), "ne": ("ne",), "ja": ("ja",)}
+WIKTIONARY_LANGUAGE_KEYS = {
+    "fr": ("fr",),
+    "it": ("it",),
+    "no": ("nb", "no", "nn"),
+    "ne": ("ne",),
+    "ja": ("ja",),
+    "es": ("es",),
+    "pt": ("pt",),
+    "de": ("de",),
+    "ru": ("ru",),
+    "uk": ("uk",),
+    "ko": ("ko",),
+}
+# Korean writes particles onto the end of a word (사랑 + 을). When the word as written has no
+# entry, it is tried again without one of these endings, longest first.
+KOREAN_PARTICLES = (
+    "에서는", "에게서", "으로는", "이라고", "에서", "에게", "한테", "으로", "이랑", "처럼", "까지", "부터", "보다",
+    "마다", "라고", "하고", "은", "는", "이", "가", "을", "를", "의", "에", "도", "로", "와", "과", "만", "랑", "야",
+)
+
+
+def korean_stems(word: str) -> list[str]:
+    """The word with one trailing particle removed, for each particle it could end in."""
+    return [word[: -len(ending)] for ending in KOREAN_PARTICLES if word.endswith(ending) and len(word) > len(ending)]
 REQUEST_TIMEOUT_SECONDS = 8.0
 MAX_MEANINGS = 3
 MAX_GLOSSES = 30
@@ -110,6 +133,10 @@ async def _lookup_japanese(client: httpx.AsyncClient, word: str) -> WordEntry | 
 
 async def _lookup_wiktionary(client: httpx.AsyncClient, word: str, language: str) -> WordEntry | None:
     candidates = [word] if word == word.lower() else [word, word.lower()]
+    if language == "ko":
+        candidates += korean_stems(word)[:3]
+    elif language == "de" and word[:1].islower():
+        candidates.append(word.capitalize())  # German nouns are filed with a capital
     for candidate in candidates:
         url = WIKTIONARY_DEFINITION_URL.format(word=quote(candidate, safe=""))
         response = await client.get(url, headers=_headers())

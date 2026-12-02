@@ -49,6 +49,12 @@ class Settings(BaseSettings):
     starter_playlist_fr: str | None = None
     starter_playlist_ne: str | None = None
     starter_playlist_no: str | None = None
+    starter_playlist_es: str | None = None
+    starter_playlist_pt: str | None = None
+    starter_playlist_de: str | None = None
+    starter_playlist_ru: str | None = None
+    starter_playlist_uk: str | None = None
+    starter_playlist_ko: str | None = None
 
     database_url: str = Field(default=DEFAULT_DATABASE_URL, validate_default=True)
     token_encryption_key: str

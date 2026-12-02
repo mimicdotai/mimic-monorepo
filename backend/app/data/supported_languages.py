@@ -8,7 +8,7 @@ class SupportedLanguage(BaseModel):
 
 
 # ISO 639-1 codes, the same codes lyrics language detection stores in track_lyrics.lyrics_language.
-SUPPORTED_LANGUAGE_CODES = frozenset({"ja", "it", "fr", "ne", "no"})
+SUPPORTED_LANGUAGE_CODES = frozenset({"ja", "it", "fr", "ne", "no", "es", "pt", "de", "ru", "uk", "ko"})
 
 SUPPORTED_LANGUAGES: list[SupportedLanguage] = [
     SupportedLanguage(
@@ -35,6 +35,36 @@ SUPPORTED_LANGUAGES: list[SupportedLanguage] = [
         name="Norwegian",
         code="no",
         flag_url="https://flagcdn.com/w40/no.png",
+    ),
+    SupportedLanguage(
+        name="Spanish",
+        code="es",
+        flag_url="https://flagcdn.com/w40/es.png",
+    ),
+    SupportedLanguage(
+        name="Portuguese",
+        code="pt",
+        flag_url="https://flagcdn.com/w40/pt.png",
+    ),
+    SupportedLanguage(
+        name="German",
+        code="de",
+        flag_url="https://flagcdn.com/w40/de.png",
+    ),
+    SupportedLanguage(
+        name="Russian",
+        code="ru",
+        flag_url="https://flagcdn.com/w40/ru.png",
+    ),
+    SupportedLanguage(
+        name="Ukrainian",
+        code="uk",
+        flag_url="https://flagcdn.com/w40/ua.png",
+    ),
+    SupportedLanguage(
+        name="Korean",
+        code="ko",
+        flag_url="https://flagcdn.com/w40/kr.png",
     ),
 ]
 

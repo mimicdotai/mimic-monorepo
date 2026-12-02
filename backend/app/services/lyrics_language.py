@@ -16,8 +16,10 @@ from typing import NamedTuple
 
 from py3langid.langid import MODEL_FILE, LanguageIdentifier  # type: ignore[import-untyped]
 
-# Keep in sync with app.data.supported_languages.SUPPORTED_LANGUAGE_CODES.
-STUDY_LANGUAGES: frozenset[str] = frozenset({"ja", "it", "fr", "ne", "no"})
+from app.data.supported_languages import SUPPORTED_LANGUAGE_CODES
+
+# The languages people study get the benefit of the doubt when the model is only fairly sure.
+STUDY_LANGUAGES: frozenset[str] = SUPPORTED_LANGUAGE_CODES
 
 # py3langid reports Bokmal as "no" and Nynorsk as "nn"; the app has one Norwegian code.
 _FOLD: dict[str, str] = {"nn": "no", "nb": "no"}

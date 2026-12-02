@@ -7,6 +7,12 @@ const DECK_LABELS: Record<string, Record<DeckKind, string>> = {
   fr: { vocabulary: "Vocabulaire", phrases: "Phrases" },
   no: { vocabulary: "Ordforråd", phrases: "Fraser" },
   ne: { vocabulary: "शब्दावली", phrases: "वाक्यांश" },
+  es: { vocabulary: "Vocabulario", phrases: "Frases" },
+  pt: { vocabulary: "Vocabulário", phrases: "Frases" },
+  de: { vocabulary: "Wortschatz", phrases: "Sätze" },
+  ru: { vocabulary: "Словарь", phrases: "Фразы" },
+  uk: { vocabulary: "Словник", phrases: "Фрази" },
+  ko: { vocabulary: "어휘", phrases: "가사" },
 };
 
 const ENGLISH: Record<DeckKind, string> = { vocabulary: "Vocabulary", phrases: "Phrases" };

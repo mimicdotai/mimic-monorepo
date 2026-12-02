@@ -14,8 +14,21 @@ from app.config import get_settings
 logger = logging.getLogger(__name__)
 
 TARGET_LANGUAGE = "en"
-DEEPL_SOURCE_LANGUAGES = {"ja": "JA", "it": "IT", "fr": "FR", "no": "NB"}
-MYMEMORY_SOURCE_LANGUAGES = {"ja": "ja", "it": "it", "fr": "fr", "no": "no", "ne": "ne"}
+DEEPL_SOURCE_LANGUAGES = {
+    "ja": "JA",
+    "it": "IT",
+    "fr": "FR",
+    "no": "NB",
+    "es": "ES",
+    "pt": "PT",
+    "de": "DE",
+    "ru": "RU",
+    "uk": "UK",
+    "ko": "KO",
+}
+MYMEMORY_SOURCE_LANGUAGES = {
+    code: code for code in ("ja", "it", "fr", "no", "ne", "es", "pt", "de", "ru", "uk", "ko")
+}
 MYMEMORY_URL = "https://api.mymemory.translated.net/get"
 MYMEMORY_MAX_CHARS = 480  # the service rejects longer queries
 DEEPL_BATCH_SIZE = 50
