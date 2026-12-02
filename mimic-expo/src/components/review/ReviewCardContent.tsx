@@ -89,6 +89,8 @@ export function ReviewCardContent({
             {card.example_lyric}
           </Text>
           {playInSong}
+        {pauseButton}
+          {pauseButton}
         </View>
       </View>
     );
@@ -125,6 +127,7 @@ export function ReviewCardContent({
           {card.example_translation}
         </Text>
         {playInSong}
+        {pauseButton}
       </View>
     </View>
   );

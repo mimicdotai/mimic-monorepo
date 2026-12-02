@@ -53,6 +53,9 @@ function normalizeSelectionType(
   return null;
 }
 
+/** How long the "Scheduled" note stays up before the next card appears. */
+const NEXT_CARD_DELAY_MS = 500;
+
 export default function ReviewSessionScreen() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ selectionType?: string | string[] }>();
@@ -258,7 +261,7 @@ export default function ReviewSessionScreen() {
 
     feedbackTimerRef.current = setTimeout(() => {
       finishFeedback();
-    }, 1600);
+    }, NEXT_CARD_DELAY_MS);
 
     return () => {
       if (feedbackTimerRef.current) {
