@@ -20,3 +20,11 @@ def test_parse_playlist_id_accepts_links_uris_and_ids(value: str) -> None:
 @pytest.mark.parametrize("value", [None, "", "   ", "not a playlist"])
 def test_parse_playlist_id_rejects_empty_or_unrelated_text(value: str | None) -> None:
     assert parse_playlist_id(value) is None
+
+
+def test_languages_with_a_starter_playlist_by_default() -> None:
+    from app.services.starter_playlists import starter_playlist_id
+
+    assert starter_playlist_id("ja") == "2Cn6FDEepWuWmwAnaU3rBN"
+    assert starter_playlist_id("ko") == "3Ks9Waw7zRJuvXHmYabFgi"
+    assert starter_playlist_id("fr") is None

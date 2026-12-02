@@ -43,18 +43,19 @@ class Settings(BaseSettings):
     )
 
     # Playlist suggested to new users, per study language: a Spotify playlist link or id.
-    # Leave unset to skip the suggestion for that language.
-    starter_playlist_ja: str | None = None
-    starter_playlist_it: str | None = None
+    # The defaults are Mimic's own starter playlists; an environment variable replaces one, and
+    # a language left as None gets no suggestion.
+    starter_playlist_ja: str | None = "2Cn6FDEepWuWmwAnaU3rBN"
+    starter_playlist_it: str | None = "2SoEmG2XW40yGSI8fQAmZQ"
     starter_playlist_fr: str | None = None
     starter_playlist_ne: str | None = None
     starter_playlist_no: str | None = None
-    starter_playlist_es: str | None = None
+    starter_playlist_es: str | None = "7j55lbuwODPPrKkSUY8inv"
     starter_playlist_pt: str | None = None
-    starter_playlist_de: str | None = None
+    starter_playlist_de: str | None = "4WhBPH9Qi4CdsGsgsPWz2n"
     starter_playlist_ru: str | None = None
     starter_playlist_uk: str | None = None
-    starter_playlist_ko: str | None = None
+    starter_playlist_ko: str | None = "3Ks9Waw7zRJuvXHmYabFgi"
 
     database_url: str = Field(default=DEFAULT_DATABASE_URL, validate_default=True)
     token_encryption_key: str
