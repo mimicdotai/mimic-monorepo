@@ -274,6 +274,11 @@ export type ReviewStreak = {
   longest_streak?: number;
   reviews_today: number;
   reviewed_today: boolean;
+  /** One missed day a week is forgiven. Missing on older servers. */
+  freeze_available?: boolean;
+  /** Days the user has opened the app; each unlocks the next reward. Missing on older servers. */
+  days_active?: number;
+  last_freeze_day?: string | null;
 };
 
 /** Days in a row with at least one card reviewed. */

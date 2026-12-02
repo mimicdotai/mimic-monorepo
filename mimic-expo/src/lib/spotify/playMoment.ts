@@ -12,13 +12,14 @@ export function formatTimestamp(ms: number): string {
 }
 
 /** Play the song in Spotify starting at the given moment, explaining what to do if it can't. */
-export async function playSongMoment(spotifyTrackId: string, positionMs: number): Promise<void> {
+export async function playSongMoment(spotifyTrackId: string, positionMs: number): Promise<boolean> {
   // Start a moment early so the line isn't clipped.
   const startMs = Math.max(0, positionMs - 500);
   const label = formatTimestamp(positionMs);
 
   try {
     await playTrackFrom(spotifyTrackId, startMs);
+    return true;
   } catch (error) {
     const status = error instanceof ApiError ? error.status : 0;
     const detail = error instanceof ApiError ? error.message : "";
@@ -33,7 +34,7 @@ export async function playSongMoment(spotifyTrackId: string, positionMs: number)
         await new Promise((resolve) => setTimeout(resolve, 1500));
         try {
           await playTrackFrom(spotifyTrackId, startMs);
-          return;
+          return true;
         } catch (retryError) {
           if (!(retryError instanceof ApiError) || retryError.status !== 409) {
             break;
@@ -44,7 +45,7 @@ export async function playSongMoment(spotifyTrackId: string, positionMs: number)
         "Spotify isn't ready",
         `Open Spotify, then come back and tap again to jump to ${label}.`,
       );
-      return;
+      return false;
     }
 
     if (status === 403) {
@@ -54,9 +55,10 @@ export async function playSongMoment(spotifyTrackId: string, positionMs: number)
           ? "Spotify only lets Premium accounts start a song at a chosen moment."
           : "Spotify needs your permission to control playback. Log out and log in again, then try once more.",
       );
-      return;
+      return false;
     }
 
     Alert.alert("Playback failed", "Spotify could not start the song. Please try again.");
+    return false;
   }
 }

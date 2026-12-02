@@ -38,6 +38,7 @@ import {
 import { splitLyricsStanzas } from "../../lib/lyrics/formatLyrics";
 import { useScrollLock } from "../../lib/lyrics/useScrollLock";
 import { useLyricTimings } from "../../lib/lyrics/useLyricTimings";
+import { useLineLoop } from "../../lib/spotify/useLineLoop";
 import { playSongMoment } from "../../lib/spotify/playMoment";
 import { useLyricWordTools } from "../../lib/lyrics/useLyricWordTools";
 import { useLyricsTranslation } from "../../lib/lyrics/useLyricsTranslation";
@@ -150,6 +151,7 @@ export default function TrackDetailScreen() {
   // Dragging across words must not scroll the page underneath.
   const scrollLock = useScrollLock();
   const timings = useLyricTimings(spotifyTrackId, stanzas);
+  const lineLoop = useLineLoop(spotifyTrackId);
   const {
     selection,
     isGenerating,
@@ -302,6 +304,17 @@ export default function TrackDetailScreen() {
                       disabled={isGenerating}
                       wordInfo={wordTools.wordInfo}
                       startMs={timings.startMsFor(selection)}
+                      loop={{
+                        active: lineLoop.loopingStartMs === timings.startMsFor(selection),
+                        label:
+                          lineLoop.loopingStartMs === timings.startMsFor(selection)
+                            ? `${lineLoop.round}/${lineLoop.repeats}`
+                            : `Loop ×${lineLoop.repeats}`,
+                        onToggle: (ms) =>
+                          lineLoop.loopingStartMs === ms
+                            ? lineLoop.stopLoop()
+                            : void lineLoop.startLoop(ms, timings.endMsFor(ms)),
+                      }}
                       onPlayFrom={(ms) => {
                         if (spotifyTrackId) {
                           void playSongMoment(spotifyTrackId, ms);

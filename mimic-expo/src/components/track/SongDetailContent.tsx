@@ -325,6 +325,8 @@ type FlashcardPreviewProps = {
   /** When the selected lyric is sung (ms), if the track has timed lyrics. */
   startMs?: number | null;
   onPlayFrom?: (startMs: number) => void;
+  /** Repeat the selected line a few times; `loop.active` while it is running. */
+  loop?: { active: boolean; label: string; onToggle: (startMs: number) => void };
 };
 
 export function FlashcardPreview({
@@ -334,6 +336,7 @@ export function FlashcardPreview({
   wordInfo = null,
   startMs = null,
   onPlayFrom,
+  loop,
 }: FlashcardPreviewProps) {
   if (!selection) {
     return (
@@ -390,16 +393,41 @@ export function FlashcardPreview({
       </View>
 
       {startMs !== null && onPlayFrom ? (
-        <Pressable
-          className="mt-4 flex-row items-center justify-center border border-[#1DB954] py-4 active:opacity-80"
-          onPress={() => onPlayFrom(startMs)}
-          accessibilityRole="button"
-        >
-          <FontAwesome5 name="play" size={12} color="#1DB954" />
-          <Text className="ml-3 text-[16px] font-bold text-[#1DB954]">
-            Play from {formatTimestamp(startMs)}
-          </Text>
-        </Pressable>
+        <View className="mt-4 flex-row">
+          <Pressable
+            className="flex-1 flex-row items-center justify-center border border-[#1DB954] py-4 active:opacity-80"
+            onPress={() => onPlayFrom(startMs)}
+            accessibilityRole="button"
+          >
+            <FontAwesome5 name="play" size={12} color="#1DB954" />
+            <Text className="ml-3 text-[16px] font-bold text-[#1DB954]">
+              Play from {formatTimestamp(startMs)}
+            </Text>
+          </Pressable>
+          {loop ? (
+            <Pressable
+              className={`ml-3 flex-row items-center justify-center border border-[#1DB954] px-4 py-4 active:opacity-80 ${
+                loop.active ? "bg-[#1DB954]" : ""
+              }`}
+              onPress={() => loop.onToggle(startMs)}
+              accessibilityRole="button"
+              accessibilityLabel={loop.active ? "Stop repeating this line" : "Repeat this line"}
+            >
+              <FontAwesome5
+                name={loop.active ? "stop" : "redo"}
+                size={12}
+                color={loop.active ? "#000000" : "#1DB954"}
+              />
+              <Text
+                className={`ml-2 text-[16px] font-bold ${
+                  loop.active ? "text-black" : "text-[#1DB954]"
+                }`}
+              >
+                {loop.label}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
 
       <Pressable

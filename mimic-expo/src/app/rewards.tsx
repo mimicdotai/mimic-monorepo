@@ -7,11 +7,16 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { fetchReviewStreak, type ReviewStreak } from "../lib/api/flashcards";
 import { fetchCurrentUser, type User } from "../lib/api/user";
-import { isWallpaperUnlocked, saveWallpaper, WALLPAPERS } from "../lib/rewards/wallpapers";
+import {
+  isWallpaperUnlocked,
+  rewardDays,
+  saveWallpaper,
+  WALLPAPERS,
+} from "../lib/rewards/wallpapers";
 
 /**
- * One wallpaper at a time, stepped through with the arrows. A wallpaper unlocks when the
- * user's best streak reaches the day drawn in it, and can then be saved to the phone.
+ * One wallpaper at a time, stepped through with the arrows. The user earns one for every
+ * day they open the app, and an earned one can be saved to the phone.
  */
 export default function RewardsScreen() {
   const insets = useSafeAreaInsets();
@@ -36,7 +41,7 @@ export default function RewardsScreen() {
           if (!hasJumped.current) {
             // Open on the newest wallpaper the user has earned.
             hasJumped.current = true;
-            const earned = Math.max(data.longest_streak ?? 0, data.current_streak);
+            const earned = rewardDays(data);
             let latest = 0;
             WALLPAPERS.forEach((wallpaper, position) => {
               if (isWallpaperUnlocked(wallpaper, earned)) {
@@ -54,7 +59,7 @@ export default function RewardsScreen() {
   );
 
   const current = streak?.current_streak ?? 0;
-  const best = Math.max(streak?.longest_streak ?? 0, current);
+  const best = rewardDays(streak);
   const wallpaper = WALLPAPERS[index];
   const unlocked = isWallpaperUnlocked(wallpaper, best);
   const daysLeft = Math.max(wallpaper.day - best, 0);
@@ -131,7 +136,22 @@ export default function RewardsScreen() {
         </View>
       </View>
 
-      <View className="mt-4 flex-1 bg-white">
+      {streak?.freeze_available !== undefined ? (
+        <View className="mt-3 flex-row items-center">
+          <FontAwesome5
+            name="snowflake"
+            size={13}
+            color={streak.freeze_available ? "#7cc7ff" : "#666666"}
+          />
+          <Text className="ml-2 flex-1 text-[13px] text-[#aaaaaa]">
+            {streak.freeze_available
+              ? "Streak freeze ready: one missed day this week won't break your streak."
+              : "Streak freeze used. It comes back a week after the day it saved."}
+          </Text>
+        </View>
+      ) : null}
+
+      <View className="mt-3 flex-1 bg-white">
         <Image
           source={wallpaper.image}
           style={{ flex: 1, width: "100%", opacity: unlocked ? 1 : 0.12 }}
@@ -142,11 +162,11 @@ export default function RewardsScreen() {
           <View className="absolute inset-0 items-center justify-center bg-black/85 px-8">
             <FontAwesome5 name="lock" size={30} color="#ffffff" />
             <Text className="mt-4 text-center text-[20px] font-bold text-white">
-              Unlocks at a {wallpaper.day}-day streak
+              Unlocks on day {wallpaper.day}
             </Text>
             <Text className="mt-2 text-center text-[14px] text-[#aaaaaa]">
-              {daysLeft} more {daysLeft === 1 ? "day" : "days"} in a row. Review at least one
-              flashcard a day.
+              Open Mimic on {daysLeft} more {daysLeft === 1 ? "day" : "days"}. You get a new
+              wallpaper every day you come back.
             </Text>
           </View>
         )}

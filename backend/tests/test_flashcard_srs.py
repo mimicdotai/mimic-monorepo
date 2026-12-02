@@ -80,8 +80,8 @@ def test_streak_counts_back_from_today_and_forgives_an_unfinished_today() -> Non
     assert streak_from_days({date(2026, 3, 10), date(2026, 3, 9), date(2026, 3, 8)}, today) == 3
     # Nothing reviewed yet today: yesterday's run still stands.
     assert streak_from_days({date(2026, 3, 9), date(2026, 3, 8)}, today) == 2
-    # A missed day ends it.
-    assert streak_from_days({date(2026, 3, 8), date(2026, 3, 7)}, today) == 0
+    # Two missed days in a row end it (one alone is forgiven, see the freeze test).
+    assert streak_from_days({date(2026, 3, 7), date(2026, 3, 6)}, today) == 0
 
 
 def test_longest_streak_finds_the_best_run() -> None:
@@ -92,3 +92,29 @@ def test_longest_streak_finds_the_best_run() -> None:
     days = {date(2026, 3, d) for d in (1, 2, 3, 7, 8, 20)}
     assert longest_streak(days) == 3
     assert longest_streak(set()) == 0
+
+
+def test_one_missed_day_a_week_is_forgiven() -> None:
+    from datetime import date
+
+    from app.services.flashcard_srs import summarize_streak
+
+    def d(day: int) -> date:
+        return date(2026, 3, day)
+
+    # Reviewed 1-3, missed 4, reviewed 5-6: the streak carries on and counts reviewed days.
+    summary = summarize_streak({d(1), d(2), d(3), d(5), d(6)}, d(6))
+    assert (summary.current, summary.longest, summary.last_freeze_day) == (5, 5, d(4))
+    assert not summary.freeze_available
+
+    # A second miss in the same week is not forgiven.
+    summary = summarize_streak({d(1), d(2), d(4), d(6), d(7)}, d(7))
+    assert summary.current == 2
+
+    # Missed yesterday, not reviewed yet today: still alive thanks to the freeze.
+    summary = summarize_streak({d(1), d(2), d(3)}, d(5))
+    assert summary.current == 3 and summary.last_freeze_day == d(4)
+
+    # More than a week later the freeze is back.
+    days = {d(1), d(2), d(4)} | {d(n) for n in range(5, 13)} | {d(14)}
+    assert summarize_streak(days, d(14)).current == 12

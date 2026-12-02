@@ -125,5 +125,24 @@ export function useLyricTimings(spotifyTrackId: string | undefined, stanzas: str
     [stanzas, timings],
   );
 
-  return { startMsFor };
+  /** When the line that starts at ``startMs`` ends: the start of whatever is sung next. */
+  const endMsFor = useCallback(
+    (startMs: number | null): number | null => {
+      if (startMs === null || !timings) {
+        return null;
+      }
+      let next: number | null = null;
+      for (const moments of timings.values()) {
+        for (const moment of moments) {
+          if (moment > startMs && (next === null || moment < next)) {
+            next = moment;
+          }
+        }
+      }
+      return next;
+    },
+    [timings],
+  );
+
+  return { startMsFor, endMsFor };
 }
