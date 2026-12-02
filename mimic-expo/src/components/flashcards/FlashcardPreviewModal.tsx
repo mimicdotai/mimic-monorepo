@@ -1,6 +1,8 @@
-import { Modal, Pressable, Text, View } from "react-native";
+import { FontAwesome5 } from "@expo/vector-icons";
+import { Alert, Modal, Pressable, Text, View } from "react-native";
 
 import type { Flashcard } from "../../lib/api/flashcards";
+import { speakText } from "../../lib/flashcards/audio";
 import { useCardMoment } from "../../lib/lyrics/useLyricTimings";
 import { formatTimestamp, playSongMoment } from "../../lib/spotify/playMoment";
 
@@ -25,6 +27,13 @@ export function FlashcardPreviewModal({
     return null;
   }
 
+  // Read aloud with the phone's voice for the card's language.
+  const speak = (text: string) => {
+    speakText(text, card.language).catch(() => {
+      Alert.alert("No voice", "Your phone has no voice installed for this language.");
+    });
+  };
+
   const readingLabel = card.reading ? `(${card.reading})` : "";
   const isPhrase = card.selection_type === "verse";
 
@@ -43,7 +52,17 @@ export function FlashcardPreviewModal({
           className="w-full border border-[#333333] bg-black px-5 py-6"
           onPress={(event) => event.stopPropagation()}
         >
-          <Text className="mb-4 text-[11px] font-bold text-[#888888]">FRONT</Text>
+          <View className="mb-4 flex-row items-center justify-between">
+            <Text className="text-[11px] font-bold text-[#888888]">FRONT</Text>
+            <Pressable
+              className="h-11 w-11 items-center justify-center rounded-full border border-[#333333] active:opacity-70"
+              onPress={() => speak(card.front_word)}
+              accessibilityRole="button"
+              accessibilityLabel="Hear the word"
+            >
+              <FontAwesome5 name="volume-up" size={15} color="#ffffff" />
+            </Pressable>
+          </View>
           <Text
             className={`text-center font-bold text-white ${
               isPhrase ? "text-[22px] leading-8" : "text-[32px]"
@@ -64,9 +83,21 @@ export function FlashcardPreviewModal({
             {card.meaning}
           </Text>
 
-          <Text className="mt-6 text-[14px] leading-6 text-[#888888]">
-            {card.example_lyric}
-          </Text>
+          <View className="mt-6 flex-row items-center">
+            <Text className="flex-1 text-[14px] leading-6 text-[#888888]">
+              {card.example_lyric}
+            </Text>
+            {card.example_lyric.trim() ? (
+              <Pressable
+                className="ml-3 h-11 w-11 items-center justify-center rounded-full border border-[#333333] active:opacity-70"
+                onPress={() => speak(card.example_lyric)}
+                accessibilityRole="button"
+                accessibilityLabel="Hear the line"
+              >
+                <FontAwesome5 name="volume-up" size={13} color="#ffffff" />
+              </Pressable>
+            ) : null}
+          </View>
           <Text className="mt-2 text-[14px] leading-6 text-[#cccccc]">
             {card.example_translation}
           </Text>
