@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { playTrackFrom } from "../api/tracks";
-import { playSongMoment } from "./playMoment";
+import { pausePlayback, playTrackFrom } from "../api/tracks";
+import { cancelClipPause, playSongMoment } from "./playMoment";
 
 const REPEATS = 3;
 /** Used when the song gives no end for the line (the last line). */
@@ -12,7 +12,7 @@ const MAX_LINE_MS = 20000;
 const LATENCY_MS = 900;
 
 /**
- * Plays one lyric line several times in a row in Spotify, then lets the song carry on.
+ * Plays one lyric line several times in a row in Spotify, then pauses.
  * `loopingStartMs` says which line is being repeated, so its button can show "Stop".
  */
 export function useLineLoop(spotifyTrackId: string | undefined) {
@@ -34,6 +34,7 @@ export function useLineLoop(spotifyTrackId: string | undefined) {
       if (!spotifyTrackId) {
         return;
       }
+      cancelClipPause();
       const mine = (run.current += 1);
       const length = Math.min(
         Math.max((endMs ?? startMs + FALLBACK_LINE_MS) - startMs, MIN_LINE_MS),
@@ -58,11 +59,13 @@ export function useLineLoop(spotifyTrackId: string | undefined) {
         if (run.current !== mine) {
           return;
         }
-        if (pass < REPEATS) {
-          await new Promise((resolve) => setTimeout(resolve, length + LATENCY_MS));
-          if (run.current !== mine) {
-            return;
-          }
+        await new Promise((resolve) => setTimeout(resolve, length + LATENCY_MS));
+        if (run.current !== mine) {
+          return;
+        }
+        if (pass === REPEATS) {
+          // The last repeat is over: stop, rather than letting the song run on.
+          pausePlayback().catch(() => {});
         }
       }
       if (run.current === mine) {

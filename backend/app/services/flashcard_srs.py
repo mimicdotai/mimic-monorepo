@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Flashcard, FlashcardReview, User
@@ -154,8 +154,28 @@ async def _limited(
     )
 
 
-def _queue_order(card: Flashcard):
-    return ({"learning": 0, "review": 1, "new": 2}.get(card.srs_state, 3), card.due_at, card.created_at)
+# A card that is mid-learning and due within this time counts as ready: when nothing else is
+# left, it is shown early rather than ending the session with cards still unlearned.
+LEARN_AHEAD = timedelta(minutes=20)
+
+
+def _is_ready(card: Flashcard, now: datetime) -> bool:
+    if card.srs_state == "new" or card.due_at <= now:
+        return True
+    return card.srs_state == "learning" and card.due_at <= now + LEARN_AHEAD
+
+
+def _queue_order(now: datetime):
+    """Due learning cards, then reviews, then new cards, then learning cards shown early."""
+
+    def key(card: Flashcard):
+        if card.srs_state == "learning":
+            rank = 0 if card.due_at <= now else 4
+        else:
+            rank = {"review": 1, "mastered": 1, "new": 2}.get(card.srs_state, 3)
+        return (rank, card.due_at, card.created_at)
+
+    return key
 
 
 async def get_deck_stats(
@@ -205,7 +225,7 @@ async def get_deck_stats(
             await _limited(
                 session,
                 user_id,
-                sorted((card for card in cards if card.srs_state == "new" or card.due_at <= now), key=_queue_order),
+                sorted((card for card in cards if _is_ready(card, now)), key=_queue_order(now)),
                 selection_type=selection_type,
                 language=language,
                 now=now,
@@ -339,12 +359,13 @@ async def get_review_queue(
             or_(
                 Flashcard.srs_state == "new",
                 Flashcard.due_at <= now,
+                and_(Flashcard.srs_state == "learning", Flashcard.due_at <= now + LEARN_AHEAD),
             ),
         )
         .order_by(Flashcard.due_at.asc(), Flashcard.created_at.asc())
     )
     result = await session.execute(stmt)
-    cards = sorted(result.scalars().all(), key=_queue_order)
+    cards = sorted(result.scalars().all(), key=_queue_order(now))
     cards = await _limited(session, user_id, cards, selection_type=selection_type, language=language, now=now)
     if limit is not None:
         cards = cards[:limit]

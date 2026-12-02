@@ -9,6 +9,22 @@ export function filterAvailableCards(queue: LocalReviewCard[]): LocalReviewCard[
   return queue.filter((card) => !card.availableAt || card.availableAt <= now);
 }
 
+/**
+ * The cards to study now. Cards waiting out a learning step are held back while others are
+ * ready; when only those are left, the one due soonest is shown early, so a session never
+ * ends with cards still waiting to come back.
+ */
+export function readyCards(queue: LocalReviewCard[]): LocalReviewCard[] {
+  const ready = filterAvailableCards(queue);
+  if (ready.length > 0 || queue.length === 0) {
+    return ready;
+  }
+  const soonest = queue.reduce((first, card) =>
+    (card.availableAt ?? 0) < (first.availableAt ?? 0) ? card : first,
+  );
+  return [soonest];
+}
+
 export function removeCurrentCard(queue: LocalReviewCard[]): LocalReviewCard[] {
   return queue.slice(1);
 }

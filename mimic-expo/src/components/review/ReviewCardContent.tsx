@@ -1,8 +1,8 @@
 import { FontAwesome5 } from "@expo/vector-icons";
 import { Pressable, Text, View } from "react-native";
 
-import { useCardMoment } from "../../lib/lyrics/useLyricTimings";
-import { formatTimestamp, playSongMoment } from "../../lib/spotify/playMoment";
+import { useCardMoment, useLineEnd } from "../../lib/lyrics/useLyricTimings";
+import { formatTimestamp, pauseSpotify, playLineClip } from "../../lib/spotify/playMoment";
 import type { FlashcardSelectionType, ReviewQueueCard } from "../../lib/api/flashcards";
 
 type ReviewCardContentProps = {
@@ -30,19 +30,30 @@ export function ReviewCardContent({
     exampleLyric: card.example_lyric,
     savedStartMs: card.source?.lyric_snippet_start_ms,
   });
+  const endMs = useLineEnd(card.source?.spotify_track_id, startMs);
   const playInSong =
     startMs !== null && card.source?.spotify_track_id ? (
       <Pressable
         className="mt-6 flex-row items-center justify-center self-center border border-[#1DB954] px-5 py-3 active:opacity-80"
-        onPress={() => void playSongMoment(card.source.spotify_track_id, startMs)}
+        onPress={() => void playLineClip(card.source.spotify_track_id, startMs, endMs)}
         accessibilityRole="button"
       >
         <FontAwesome5 name="play" size={11} color="#1DB954" />
         <Text className="ml-3 text-[14px] font-bold text-[#1DB954]">
-          Play in song from {formatTimestamp(startMs)}
+          Play line from {formatTimestamp(startMs)}
         </Text>
       </Pressable>
     ) : null;
+  const pauseButton = playInSong ? (
+    <Pressable
+      className="mt-3 flex-row items-center justify-center self-center border border-[#555555] px-5 py-3 active:opacity-80"
+      onPress={() => void pauseSpotify()}
+      accessibilityRole="button"
+    >
+      <FontAwesome5 name="pause" size={11} color="#cccccc" />
+      <Text className="ml-3 text-[14px] font-bold text-[#cccccc]">Pause Spotify</Text>
+    </Pressable>
+  ) : null;
 
   if (side === "front") {
     return (
@@ -79,6 +90,7 @@ export function ReviewCardContent({
             {card.example_lyric}
           </Text>
           {playInSong}
+          {pauseButton}
         </View>
       </View>
     );
@@ -98,7 +110,18 @@ export function ReviewCardContent({
         Answer
       </Text>
 
-      <Text className="text-center text-[36px] font-bold text-white">{card.meaning}</Text>
+      {/* Long dictionary meanings get smaller type so the card stays readable. */}
+      <Text
+        className={`text-center font-bold text-white ${
+          card.meaning.length > 70
+            ? "text-[20px] leading-7"
+            : card.meaning.length > 30
+              ? "text-[26px] leading-9"
+              : "text-[36px]"
+        }`}
+      >
+        {card.meaning}
+      </Text>
 
       <Text className="mt-4 text-center text-[22px] font-bold text-white">
         {card.front_word}
@@ -115,6 +138,7 @@ export function ReviewCardContent({
           {card.example_translation}
         </Text>
         {playInSong}
+        {pauseButton}
       </View>
     </View>
   );

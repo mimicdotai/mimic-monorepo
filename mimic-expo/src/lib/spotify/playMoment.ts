@@ -2,7 +2,7 @@ import { Alert, Linking } from "react-native";
 
 
 import { ApiError } from "../api/client";
-import { playTrackFrom } from "../api/tracks";
+import { pausePlayback, playTrackFrom } from "../api/tracks";
 
 export function formatTimestamp(ms: number): string {
   const totalSeconds = Math.max(0, Math.floor(ms / 1000));
@@ -61,4 +61,56 @@ export async function playSongMoment(spotifyTrackId: string, positionMs: number)
     Alert.alert("Playback failed", "Spotify could not start the song. Please try again.");
     return false;
   }
+}
+
+/** Pause Spotify; quietly does nothing if it cannot. */
+export async function pauseSpotify(): Promise<void> {
+  cancelClipPause();
+  try {
+    await pausePlayback();
+  } catch {
+    Alert.alert("Could not pause", "Spotify did not respond. Pause it in the Spotify app.");
+  }
+}
+
+/** Used when the song gives no end for a line (its last line, or no timings loaded). */
+const FALLBACK_CLIP_MS = 5000;
+const MIN_CLIP_MS = 1500;
+const MAX_CLIP_MS = 20000;
+/** Spotify takes a moment to start; without this the end of the line would be cut off. */
+const CLIP_LATENCY_MS = 900;
+
+let clipTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Forget a pending automatic pause (a new clip, a manual pause, or continuous play). */
+export function cancelClipPause(): void {
+  if (clipTimer) {
+    clearTimeout(clipTimer);
+    clipTimer = null;
+  }
+}
+
+/** How long a line lasts, from its start to the start of whatever is sung next. */
+export function clipLengthMs(startMs: number, endMs: number | null): number {
+  const length = endMs !== null && endMs > startMs ? endMs - startMs : FALLBACK_CLIP_MS;
+  return Math.min(Math.max(length, MIN_CLIP_MS), MAX_CLIP_MS);
+}
+
+/**
+ * Play just one lyric line: start the song at the line and pause Spotify when the line ends
+ * (about five seconds later when the song does not say where it ends).
+ */
+export async function playLineClip(
+  spotifyTrackId: string,
+  startMs: number,
+  endMs: number | null,
+): Promise<void> {
+  cancelClipPause();
+  if (!(await playSongMoment(spotifyTrackId, startMs))) {
+    return;
+  }
+  clipTimer = setTimeout(() => {
+    clipTimer = null;
+    pausePlayback().catch(() => {});
+  }, clipLengthMs(startMs, endMs) + CLIP_LATENCY_MS);
 }

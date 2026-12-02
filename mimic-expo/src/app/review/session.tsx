@@ -4,6 +4,7 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  ScrollView,
   Alert,
   Pressable,
   Text,
@@ -32,10 +33,8 @@ import {
 } from "../../lib/api/account";
 import { speakText, stopActiveAudio } from "../../lib/flashcards/audio";
 import {
-  filterAvailableCards,
+  readyCards,
   formatRatingLabel,
-  scheduleAgainReinsert,
-  shouldReinsertOnRating,
   type LocalReviewCard,
 } from "../../lib/flashcards/reviewQueue";
 
@@ -52,6 +51,9 @@ function normalizeSelectionType(
 
   return null;
 }
+
+/** How long the "Scheduled" note stays up before the next card appears. */
+const NEXT_CARD_DELAY_MS = 500;
 
 export default function ReviewSessionScreen() {
   const insets = useSafeAreaInsets();
@@ -77,7 +79,7 @@ export default function ReviewSessionScreen() {
   const reviewedCardRef = useRef<ReviewQueueCard | null>(null);
 
   const availableQueue = useMemo(
-    () => filterAvailableCards(localQueue),
+    () => readyCards(localQueue),
     [localQueue, clock],
   );
 
@@ -212,7 +214,6 @@ export default function ReviewSessionScreen() {
     }
 
     const reviewedCard = reviewedCardRef.current;
-    const rating = lastReview?.rating;
 
     if (!reviewedCard) {
       setPhase("front");
@@ -221,35 +222,30 @@ export default function ReviewSessionScreen() {
 
     let nextQueue = localQueue.filter((card) => card.id !== reviewedCard.id);
 
-    if (rating && shouldReinsertOnRating(rating)) {
-      const timerId = setTimeout(() => {
-        setLocalQueue((current) => {
-          if (current.some((card) => card.id === reviewedCard.id)) {
-            return current;
-          }
-
-          return [...current, scheduleAgainReinsert(reviewedCard)];
-        });
-      }, 60_000);
-
-      againTimersRef.current.push(timerId);
+    // A card still being learned comes back in this session once its short wait is over.
+    if (lastReview?.srs_state === "learning") {
+      const dueAt = Date.parse(lastReview.due_at);
+      nextQueue = [
+        ...nextQueue,
+        { ...reviewedCard, availableAt: Number.isFinite(dueAt) ? dueAt : Date.now() + 60_000 },
+      ];
     }
 
-    let available = filterAvailableCards(nextQueue);
+    let available = readyCards(nextQueue);
 
     if (available.length === 0) {
       const existingIds = new Set(nextQueue.map((card) => card.id));
       const fetched = await tryLoadMoreCards();
       const additions = fetched.filter((card) => !existingIds.has(card.id));
       nextQueue = [...nextQueue, ...additions];
-      available = filterAvailableCards(nextQueue);
+      available = readyCards(nextQueue);
     }
 
     reviewedCardRef.current = null;
     setLastReview(null);
     setLocalQueue(nextQueue);
     setPhase(available.length > 0 ? "front" : "complete");
-  }, [lastReview?.rating, localQueue, tryLoadMoreCards]);
+  }, [lastReview, localQueue, tryLoadMoreCards]);
 
   useEffect(() => {
     if (phase !== "feedback") {
@@ -258,7 +254,7 @@ export default function ReviewSessionScreen() {
 
     feedbackTimerRef.current = setTimeout(() => {
       finishFeedback();
-    }, 1600);
+    }, NEXT_CARD_DELAY_MS);
 
     return () => {
       if (feedbackTimerRef.current) {
@@ -406,7 +402,17 @@ export default function ReviewSessionScreen() {
         />
       ) : currentCard && selectionType ? (
         <>
-          <View className="flex-1 justify-center px-4">
+          {/* Scrolls when a card is longer than the screen, instead of spilling over the buttons. */}
+          <ScrollView
+            className="flex-1"
+            contentContainerStyle={{
+              flexGrow: 1,
+              justifyContent: "center",
+              paddingHorizontal: 16,
+              paddingVertical: 16,
+            }}
+            showsVerticalScrollIndicator={false}
+          >
             <ReviewCardContent
               card={currentCard}
               selectionType={selectionType}
@@ -422,7 +428,7 @@ export default function ReviewSessionScreen() {
                 in about a minute
               </Text>
             ) : null}
-          </View>
+          </ScrollView>
 
           <View
             className="border-t border-[#222222] pt-4"
