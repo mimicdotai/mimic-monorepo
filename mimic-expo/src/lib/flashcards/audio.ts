@@ -7,6 +7,12 @@ const SPEECH_LOCALES: Record<string, string> = {
   fr: "fr-FR",
   ne: "ne-NP",
   no: "nb-NO",
+  es: "es-ES",
+  pt: "pt-PT",
+  de: "de-DE",
+  ru: "ru-RU",
+  uk: "uk-UA",
+  ko: "ko-KR",
 };
 
 /**

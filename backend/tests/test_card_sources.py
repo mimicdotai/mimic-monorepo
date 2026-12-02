@@ -209,3 +209,25 @@ def test_deepl_sends_the_line_as_context() -> None:
 
     assert asyncio.run(run()) == ["penny"]
     assert sent["context"] == "Ti amo, un soldo"
+
+
+def test_new_study_languages_are_supported_everywhere() -> None:
+    from app.data.supported_languages import SUPPORTED_LANGUAGE_CODES, SUPPORTED_LANGUAGES, validate_language_code
+    from app.services.dictionary import WIKTIONARY_LANGUAGE_KEYS, korean_stems
+    from app.services.lyrics_language import detect_lyrics_language
+    from app.services.translation import DEEPL_SOURCE_LANGUAGES
+
+    added = {"es", "pt", "de", "ru", "uk", "ko"}
+    assert added <= SUPPORTED_LANGUAGE_CODES == {language.code for language in SUPPORTED_LANGUAGES}
+    for code in added:
+        assert validate_language_code(code) == code
+        assert code in DEEPL_SOURCE_LANGUAGES and code in WIKTIONARY_LANGUAGE_KEYS
+
+    assert korean_stems("사랑을") == ["사랑"]
+    assert "학교" in korean_stems("학교에서")
+    assert detect_lyrics_language("Quiero bailar contigo toda la noche bajo la luna llena de la ciudad") == "es"
+    assert detect_lyrics_language("Ich will mit dir durch die Nacht gehen und nie wieder nach Hause kommen") == "de"
+    assert detect_lyrics_language("Я хочу быть с тобой, я так хочу быть с тобой, и я буду с тобой") == "ru"
+    assert detect_lyrics_language("Я не здамся без бою, я хочу бути з тобою, що ж ти робиш зі мною") == "uk"
+    assert detect_lyrics_language("Eu sei que vou te amar, por toda a minha vida eu vou te amar, não vou esquecer") == "pt"
+    assert detect_lyrics_language("너를 사랑해 영원히 내 곁에 있어줘 오늘 밤 우리 함께 춤을 춰요") == "ko"

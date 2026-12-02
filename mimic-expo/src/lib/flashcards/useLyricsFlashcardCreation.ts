@@ -23,7 +23,9 @@ import {
   type LyricsSelection,
 } from "../lyrics/formatLyrics";
 
-const CARD_LANGUAGES = new Set(["ja", "it", "fr", "ne", "no"]);
+const CARD_LANGUAGES = new Set([
+  "ja", "it", "fr", "ne", "no", "es", "pt", "de", "ru", "uk", "ko",
+]);
 
 type UseLyricsFlashcardCreationOptions = {
   spotifyTrackId: string | undefined;
