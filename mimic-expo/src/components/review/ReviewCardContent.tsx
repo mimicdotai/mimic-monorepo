@@ -1,8 +1,8 @@
 import { FontAwesome5 } from "@expo/vector-icons";
 import { Pressable, Text, View } from "react-native";
 
-import { useCardMoment } from "../../lib/lyrics/useLyricTimings";
-import { formatTimestamp, pauseSpotify, playSongMoment } from "../../lib/spotify/playMoment";
+import { useCardMoment, useLineEnd } from "../../lib/lyrics/useLyricTimings";
+import { formatTimestamp, pauseSpotify, playLineClip } from "../../lib/spotify/playMoment";
 import type { FlashcardSelectionType, ReviewQueueCard } from "../../lib/api/flashcards";
 
 type ReviewCardContentProps = {
@@ -30,16 +30,17 @@ export function ReviewCardContent({
     exampleLyric: card.example_lyric,
     savedStartMs: card.source?.lyric_snippet_start_ms,
   });
+  const endMs = useLineEnd(card.source?.spotify_track_id, startMs);
   const playInSong =
     startMs !== null && card.source?.spotify_track_id ? (
       <Pressable
         className="mt-6 flex-row items-center justify-center self-center border border-[#1DB954] px-5 py-3 active:opacity-80"
-        onPress={() => void playSongMoment(card.source.spotify_track_id, startMs)}
+        onPress={() => void playLineClip(card.source.spotify_track_id, startMs, endMs)}
         accessibilityRole="button"
       >
         <FontAwesome5 name="play" size={11} color="#1DB954" />
         <Text className="ml-3 text-[14px] font-bold text-[#1DB954]">
-          Play in song from {formatTimestamp(startMs)}
+          Play line from {formatTimestamp(startMs)}
         </Text>
       </Pressable>
     ) : null;

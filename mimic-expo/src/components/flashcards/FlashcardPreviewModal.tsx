@@ -3,8 +3,8 @@ import { Alert, Modal, Pressable, Text, View } from "react-native";
 
 import type { Flashcard } from "../../lib/api/flashcards";
 import { speakText } from "../../lib/flashcards/audio";
-import { useCardMoment } from "../../lib/lyrics/useLyricTimings";
-import { formatTimestamp, pauseSpotify, playSongMoment } from "../../lib/spotify/playMoment";
+import { useCardMoment, useLineEnd } from "../../lib/lyrics/useLyricTimings";
+import { formatTimestamp, pauseSpotify, playLineClip } from "../../lib/spotify/playMoment";
 
 type FlashcardPreviewModalProps = {
   card: Flashcard | null;
@@ -22,6 +22,8 @@ export function FlashcardPreviewModal({
     exampleLyric: card?.example_lyric,
     savedStartMs: card?.source.lyric_snippet_start_ms,
   });
+
+  const endMs = useLineEnd(card?.spotify_track_id, startMs);
 
   if (!card) {
     return null;
@@ -105,10 +107,10 @@ export function FlashcardPreviewModal({
           {startMs != null ? (
             <Pressable
               className="mt-8 items-center border border-[#1DB954] py-4 active:opacity-80"
-              onPress={() => void playSongMoment(card.spotify_track_id, startMs)}
+              onPress={() => void playLineClip(card.spotify_track_id, startMs, endMs)}
             >
               <Text className="text-[16px] font-bold text-[#1DB954]">
-                Play in song from {formatTimestamp(startMs)}
+                Play line from {formatTimestamp(startMs)}
               </Text>
             </Pressable>
           ) : null}

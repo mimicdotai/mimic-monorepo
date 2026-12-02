@@ -61,6 +61,42 @@ export function useCardMoment({ spotifyTrackId, exampleLyric, savedStartMs }: Ca
   return lookedUp?.key === key ? lookedUp.ms : null;
 }
 
+/** When the line starting at ``startMs`` ends: the start of whatever is sung next, if known. */
+export function useLineEnd(
+  spotifyTrackId: string | null | undefined,
+  startMs: number | null,
+): number | null {
+  const [found, setFound] = useState<{ key: string; ms: number | null } | null>(null);
+  const key = `${spotifyTrackId ?? ""}|${startMs ?? ""}`;
+
+  useEffect(() => {
+    if (!spotifyTrackId || startMs === null) {
+      return;
+    }
+    let cancelled = false;
+    loadLyricTimings(spotifyTrackId)
+      .then((map) => {
+        let next: number | null = null;
+        for (const moments of map.values()) {
+          for (const moment of moments) {
+            if (moment > startMs && (next === null || moment < next)) {
+              next = moment;
+            }
+          }
+        }
+        if (!cancelled) {
+          setFound({ key, ms: next });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [key, spotifyTrackId, startMs]);
+
+  return found?.key === key ? found.ms : null;
+}
+
 function selectionLineIndex(selection: LyricsSelection): [number, number] | null {
   const match = selection.id.match(/^(?:verse|word|range):(\d+)-(\d+)/);
   return match ? [Number(match[1]), Number(match[2])] : null;
