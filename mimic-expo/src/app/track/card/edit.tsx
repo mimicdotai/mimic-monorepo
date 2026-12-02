@@ -20,7 +20,8 @@ import { TrackImage } from "../../../components/track/TrackImage";
 import { ApiError } from "../../../lib/api/client";
 import { createFlashcard, deleteFlashcard } from "../../../lib/api/flashcards";
 import { speakText, stopActiveAudio } from "../../../lib/flashcards/audio";
-import { playSongMoment } from "../../../lib/spotify/playMoment";
+import { useLineEnd } from "../../../lib/lyrics/useLyricTimings";
+import { playLineClip } from "../../../lib/spotify/playMoment";
 import {
   clearFlashcardDraft,
   draftToCreateRequest,
@@ -177,11 +178,13 @@ export default function EditCardScreen() {
     );
   }, [draft, isDeleting]);
 
+  const snippetEndMs = useLineEnd(draft?.spotifyTrackId, draft?.lyricSnippetStartMs ?? null);
+
   const handlePlaySnippet = useCallback(async () => {
     // With a known moment, play the real song there; otherwise read the line aloud.
     if (draft && draft.lyricSnippetStartMs != null) {
       setIsPlayingSnippet(true);
-      await playSongMoment(draft.spotifyTrackId, draft.lyricSnippetStartMs);
+      await playLineClip(draft.spotifyTrackId, draft.lyricSnippetStartMs, snippetEndMs);
       setIsPlayingSnippet(false);
       return;
     }

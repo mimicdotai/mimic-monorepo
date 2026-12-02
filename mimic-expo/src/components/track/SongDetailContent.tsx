@@ -401,7 +401,7 @@ export function FlashcardPreview({
           >
             <FontAwesome5 name="play" size={12} color="#1DB954" />
             <Text className="ml-3 text-[16px] font-bold text-[#1DB954]">
-              Play from {formatTimestamp(startMs)}
+              Play line {formatTimestamp(startMs)}
             </Text>
           </Pressable>
           {loop ? (

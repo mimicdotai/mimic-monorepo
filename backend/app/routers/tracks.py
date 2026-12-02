@@ -123,6 +123,7 @@ async def pause_playback(
             f"{SPOTIFY_API_BASE}/me/player/pause",
             headers={"Authorization": f"Bearer {access_token}"},
         )
+    logger.info("Spotify pause: %s %s", response.status_code, response.text[:160])
     # Nothing playing (404) or already paused (403 "Restriction violated") is what was asked for.
     if response.is_error and response.status_code not in {403, 404}:
         logger.warning("Spotify pause failed: %s %s", response.status_code, response.text[:200])

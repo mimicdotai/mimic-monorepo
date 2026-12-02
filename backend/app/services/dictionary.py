@@ -63,6 +63,16 @@ class WordEntry:
     # Every meaning found, for matching against a translation (``meaning`` is the short form).
     glosses: tuple[str, ...] = ()
 
+    @property
+    def first_sense(self) -> str:
+        """Only the first, most common sense: short enough to learn from a card."""
+        return first_sense(self.meaning)
+
+
+def first_sense(meaning: str) -> str:
+    """Senses are joined with "; " - keep the first ("to go, to move; to proceed" -> "to go, to move")."""
+    return meaning.split("; ", 1)[0].strip() or meaning.strip()
+
 
 _cache: dict[tuple[str, str], WordEntry | None] = {}
 

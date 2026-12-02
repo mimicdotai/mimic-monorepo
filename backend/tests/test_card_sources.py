@@ -231,3 +231,11 @@ def test_new_study_languages_are_supported_everywhere() -> None:
     assert detect_lyrics_language("Я не здамся без бою, я хочу бути з тобою, що ж ти робиш зі мною") == "uk"
     assert detect_lyrics_language("Eu sei que vou te amar, por toda a minha vida eu vou te amar, não vou esquecer") == "pt"
     assert detect_lyrics_language("너를 사랑해 영원히 내 곁에 있어줘 오늘 밤 우리 함께 춤을 춰요") == "ko"
+
+
+def test_cards_keep_only_the_first_sense() -> None:
+    from app.services.dictionary import WordEntry, first_sense
+
+    long = "to go, to move (towards), to head (towards); to move through, to walk along (e.g. a road); to proceed"
+    assert WordEntry(meaning=long).first_sense == "to go, to move (towards), to head (towards)"
+    assert first_sense("warmth") == "warmth"
