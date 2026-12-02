@@ -54,14 +54,14 @@ export function HomeTabBar({ state, navigation }: BottomTabBarProps) {
           content = (
             <>
               <Text
-                className={`text-[19px] font-bold ${textTint}`}
+                className={`text-[21px] font-bold ${textTint}`}
                 numberOfLines={1}
                 adjustsFontSizeToFit
               >
                 {deckLabel(studyLanguage, route.name)}
               </Text>
               <Text
-                className={`mt-0.5 text-[10px] font-bold ${textTint}`}
+                className={`mt-0.5 text-[11px] font-bold ${textTint}`}
                 numberOfLines={1}
                 adjustsFontSizeToFit
                 minimumFontScale={0.7}
@@ -74,19 +74,19 @@ export function HomeTabBar({ state, navigation }: BottomTabBarProps) {
           label = "Settings";
           content = (
             <>
-              <FontAwesome5 name="cog" size={20} color={tint} />
-              <Text className={`mt-1 text-[10px] font-bold ${textTint}`}>Settings</Text>
+              <FontAwesome5 name="cog" size={23} color={tint} />
+              <Text className={`mt-1 text-[11px] font-bold ${textTint}`}>Settings</Text>
             </>
           );
         } else {
           label = "Home";
-          content = <FontAwesome5 name="home" size={22} color={tint} />;
+          content = <FontAwesome5 name="home" size={26} color={tint} />;
         }
 
         return (
           <Pressable
             key={route.key}
-            className={`h-[60px] flex-1 items-center justify-center border px-1 active:opacity-70 ${
+            className={`h-[72px] flex-1 items-center justify-center border px-1 active:opacity-70 ${
               isFocused ? "rounded-lg border-white bg-white" : "border-white"
             } ${index > 0 ? "ml-2" : ""}`}
             onPress={onPress}

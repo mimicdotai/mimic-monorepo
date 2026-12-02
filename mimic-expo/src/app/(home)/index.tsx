@@ -628,7 +628,8 @@ export default function HomeScreen() {
         </ScrollView>
       )}
 
-      <View className="px-3 pb-1 pt-2">
+      {/* No gap above: the song list runs straight under the box instead of ending in a dark strip. */}
+      <View className="px-3 pb-1">
         {/* White behind the button, so no dark line shows between it and the border. */}
         <View className="border border-white bg-white">
           <View className="h-[22px] justify-center bg-black">
