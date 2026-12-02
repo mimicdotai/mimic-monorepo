@@ -72,7 +72,7 @@ async def _dictionary_flashcard_content(
     if selection_type == "word":
         entry = await lookup_word(selected_text, language)
         if entry is not None:
-            meaning = entry.meaning
+            meaning = entry.first_sense
             reading = entry.reading or reading
             if entry.dictionary_form and entry.dictionary_form != selected_text:
                 notes = f"Dictionary form: {entry.dictionary_form}"
