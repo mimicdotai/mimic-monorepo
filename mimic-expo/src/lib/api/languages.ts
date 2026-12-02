@@ -6,11 +6,31 @@ export type SupportedLanguage = {
   flag_url: string;
 };
 
+const NATIVE_NAMES: Record<string, string> = {
+  ja: "日本語",
+  it: "Italiano",
+  fr: "Français",
+  ne: "नेपाली",
+  no: "Norsk",
+  es: "Español",
+  pt: "Português",
+  de: "Deutsch",
+  ru: "Русский",
+  uk: "Українська",
+  ko: "한국어",
+};
+
+/** The language's own name for itself, or nothing when it is not known (never the bare code). */
 export function getNativeLanguageName(code: string): string {
+  const known = NATIVE_NAMES[code.toLowerCase()];
+  if (known) {
+    return known;
+  }
   try {
-    return new Intl.DisplayNames([code], { type: "language" }).of(code) ?? code;
+    const name = new Intl.DisplayNames([code], { type: "language" }).of(code);
+    return name && name.toLowerCase() !== code.toLowerCase() ? name : "";
   } catch {
-    return code;
+    return "";
   }
 }
 
