@@ -1,5 +1,5 @@
 import { FontAwesome5 } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { OnboardingProgress } from "../components/onboarding/OnboardingProgress";
 import { ApiError } from "../lib/api/client";
 import { setSelectedPlaylistId } from "../lib/onboarding/preferences";
 import {
@@ -40,6 +41,7 @@ function describe(playlist: StarterPlaylist): string {
 /** Onboarding step after picking a language: offer one playlist to start with. */
 export default function StarterPlaylistScreen() {
   const insets = useSafeAreaInsets();
+  const isOnboarding = useLocalSearchParams<{ onboarding?: string }>().onboarding === "1";
   const [playlist, setPlaylist] = useState<StarterPlaylist | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -120,10 +122,16 @@ export default function StarterPlaylistScreen() {
     >
       <ScrollView
         className="flex-1 px-5"
-        contentContainerClassName="pb-4 pt-8"
+        contentContainerClassName="pb-4 pt-6"
         showsVerticalScrollIndicator={false}
       >
-        <Text className="text-[28px] font-bold text-white">Start with this playlist</Text>
+        {/* The same screen is offered later when switching language; steps only show at sign-up. */}
+        {isOnboarding ? <OnboardingProgress step={3} /> : null}
+        <Text
+          className={`text-[28px] font-bold leading-9 text-white ${isOnboarding ? "mt-6" : ""}`}
+        >
+          Start with this playlist
+        </Text>
         <Text className="mt-2 text-[16px] leading-6 text-[#888888]">
           Follow it on Spotify. Mimic turns these songs into your first flashcards.
         </Text>
