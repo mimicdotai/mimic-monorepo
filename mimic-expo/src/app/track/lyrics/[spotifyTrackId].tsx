@@ -34,7 +34,7 @@ import { splitLyricsStanzas } from "../../../lib/lyrics/formatLyrics";
 import { useScrollLock } from "../../../lib/lyrics/useScrollLock";
 import { useLyricTimings } from "../../../lib/lyrics/useLyricTimings";
 import { useLineLoop } from "../../../lib/spotify/useLineLoop";
-import { playSongMoment } from "../../../lib/spotify/playMoment";
+import { playLineClip } from "../../../lib/spotify/playMoment";
 import { useLyricWordTools } from "../../../lib/lyrics/useLyricWordTools";
 import { useLyricsTranslation } from "../../../lib/lyrics/useLyricsTranslation";
 
@@ -271,7 +271,8 @@ export default function TrackLyricsScreen() {
                 }}
                 onPlayFrom={(ms) => {
                   if (spotifyTrackId) {
-                    void playSongMoment(spotifyTrackId, ms);
+                    lineLoop.stopLoop();
+                          void playLineClip(spotifyTrackId, ms, timings.endMsFor(ms));
                   }
                 }}
               />

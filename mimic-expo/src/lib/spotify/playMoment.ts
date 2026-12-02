@@ -78,7 +78,7 @@ const FALLBACK_CLIP_MS = 5000;
 const MIN_CLIP_MS = 1500;
 const MAX_CLIP_MS = 20000;
 /** Spotify takes a moment to start; without this the end of the line would be cut off. */
-const CLIP_LATENCY_MS = 900;
+const CLIP_LATENCY_MS = 1500;
 
 let clipTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -106,11 +106,17 @@ export async function playLineClip(
   endMs: number | null,
 ): Promise<void> {
   cancelClipPause();
+  const askedAt = Date.now();
   if (!(await playSongMoment(spotifyTrackId, startMs))) {
     return;
   }
-  clipTimer = setTimeout(() => {
-    clipTimer = null;
-    pausePlayback().catch(() => {});
-  }, clipLengthMs(startMs, endMs) + CLIP_LATENCY_MS);
+  // The line started around when play was asked for, not when the answer came back.
+  const stopAt = askedAt + clipLengthMs(startMs, endMs) + CLIP_LATENCY_MS;
+  clipTimer = setTimeout(
+    () => {
+      clipTimer = null;
+      pausePlayback().catch(() => {});
+    },
+    Math.max(stopAt - Date.now(), 300),
+  );
 }
