@@ -14,8 +14,15 @@ _STOPWORDS = frozenset(
     "a an the to of in on at by for with from as and or but if so not no be is am are was were been being it its "
     "this that these those do does did have has had will would can could may might shall should must one's "
     "oneself someone something sth sb etc esp e g i you he she we they me him her us them my your his our their "
-    "up out off into over about than then there here very just also too".split()
+    "up out off into over about than then there here very just also too "
+    # Pronouns glued to a helper verb say nothing about a lyric word either.
+    "i'd i'll i'm i've you'd you'll you're you've he'd he'll he's she'd she'll she's it's we'd we'll we're "
+    "we've they'd they'll they're they've that's there's let's".split()
 )
+
+
+def _plain_word(word: str) -> str:
+    return word.lower().replace("’", "'")
 
 
 def _stem(word: str) -> str:
@@ -47,7 +54,7 @@ def _gloss_stems(glosses: list[str]) -> set[str]:
 
 def has_content_word(text: str) -> bool:
     """True when the text has at least one word that carries meaning of its own."""
-    return any(match.group(0).lower() not in _STOPWORDS for match in _WORD.finditer(text))
+    return any(_plain_word(match.group(0)) not in _STOPWORDS for match in _WORD.finditer(text))
 
 
 def gloss_words(glosses: list[str]) -> set[str]:

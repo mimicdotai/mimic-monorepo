@@ -93,6 +93,31 @@ def mark_line(line: str, start: int, end: int) -> str:
     return f"{before}{_MARK_OPEN}{inside}{_MARK_CLOSE}{after}"
 
 
+def _in_word(text: str, index: int) -> bool:
+    """True when the characters on both sides of ``index`` belong to the same word."""
+    if index <= 0 or index >= len(text):
+        return False
+    before, after = text[index - 1], text[index]
+    joins = "'’"
+    return (before.isalnum() or before in joins) and (after.isalnum() or after in joins)
+
+
+def _snap_to_words(text: str, start: int, end: int) -> tuple[int, int]:
+    """Keep a mark from starting or ending in the middle of a word.
+
+    A mark that opens inside a word ("I<m>'ll bail</m>") drops that fragment; one that closes
+    inside a word grows to the end of it.
+    """
+    if _in_word(text, start):
+        while start < end and not text[start].isspace():
+            start += 1
+        while start < end and text[start].isspace():
+            start += 1
+    while end > start and _in_word(text, end):
+        end += 1
+    return start, end
+
+
 def parse_marked(translated: str) -> MarkedTranslation:
     """Take the marks out of a translated line, remembering what they surrounded."""
     pieces: list[str] = []
@@ -127,6 +152,7 @@ def parse_marked(translated: str) -> MarkedTranslation:
             start += 1
         while end > start and text[end - 1] in _EDGE:
             end -= 1
+        start, end = _snap_to_words(text, start, end)
         if start < end:
             cleaned.append((start, end))
     return MarkedTranslation(text=text, spans=tuple(cleaned))

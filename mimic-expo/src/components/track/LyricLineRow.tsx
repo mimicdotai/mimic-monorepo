@@ -242,6 +242,8 @@ export function LyricLineRow({
                   : ""
             }`}
             delayLongPress={HOLD_MS}
+            // Short words are small targets; let a near miss above or below still count.
+            hitSlop={{ top: 6, bottom: 6 }}
             onLayout={(event) => {
               const { x, y, width, height } = event.nativeEvent.layout;
               rects.current.set(tokenIndex, { x, y, width, height });
