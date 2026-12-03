@@ -51,22 +51,48 @@ export function rewardDays(streak: {
 export type SaveResult = "saved" | "denied";
 
 /** Copy a wallpaper into the phone's photo gallery. */
-export async function saveWallpaper(wallpaper: Wallpaper): Promise<SaveResult> {
-  // The picture ships inside the app; this gives it a real file path to copy from.
-  const bundled = await BundledAsset.fromModule(wallpaper.image).downloadAsync();
-  if (!bundled.localUri) {
+/**
+ * A real file holding the wallpaper. In an installed Android app a bundled picture is an app
+ * resource known only by name, and expo-asset reports that name as if it were the file, so the
+ * copy into a file has to be asked for explicitly.
+ */
+async function wallpaperFileUri(wallpaper: Wallpaper): Promise<string> {
+  const bundled = BundledAsset.fromModule(wallpaper.image);
+  if (bundled.localUri?.startsWith("file:")) {
+    return bundled.localUri;
+  }
+  const copy = new BundledAsset({
+    name: bundled.name,
+    type: bundled.type,
+    hash: bundled.hash,
+    uri: bundled.uri,
+  });
+  await copy.downloadAsync();
+  if (!copy.localUri?.startsWith("file:")) {
     throw new Error("Wallpaper file is not available");
   }
+  return copy.localUri;
+}
+
+export async function saveWallpaper(wallpaper: Wallpaper): Promise<SaveResult> {
+  const fileUri = await wallpaperFileUri(wallpaper);
   try {
     // Recent Android versions let an app add its own pictures without asking.
-    await LibraryAsset.create(bundled.localUri);
+    await LibraryAsset.create(fileUri);
     return "saved";
-  } catch {
-    const permission = await requestPermissionsAsync(true, ["photo"]);
-    if (!permission.granted) {
+  } catch (error) {
+    // Older Android versions need the storage permission first.
+    let granted = false;
+    try {
+      granted = (await requestPermissionsAsync(true, ["photo"])).granted;
+    } catch {
+      // Nothing to ask for on this Android version: the first failure is the real one.
+      throw error;
+    }
+    if (!granted) {
       return "denied";
     }
-    await LibraryAsset.create(bundled.localUri);
+    await LibraryAsset.create(fileUri);
     return "saved";
   }
 }
