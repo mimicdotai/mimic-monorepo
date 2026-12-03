@@ -4,6 +4,8 @@ import { Stack } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
+import { YouTubePlayerHost } from "../components/youtube/YouTubePlayerHost";
+
 WebBrowser.maybeCompleteAuthSession();
 
 export default function Layout() {
@@ -27,6 +29,8 @@ export default function Layout() {
         <Stack.Screen name="review/daily" />
         <Stack.Screen name="review/session" />
       </Stack>
+      {/* Above every screen, so a line keeps playing while moving around the app. */}
+      <YouTubePlayerHost />
     </SafeAreaProvider>
   );
 }

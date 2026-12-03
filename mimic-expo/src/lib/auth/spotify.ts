@@ -86,16 +86,26 @@ export function loginWithApple(): Promise<AuthResult> {
   return signInThroughBackend(new URL(`${API_BASE_URL}/auth/apple/login`), "Apple");
 }
 
-/** Whether the server has Apple sign-in set up; the Apple button is hidden until it does. */
-export async function isAppleSignInAvailable(): Promise<boolean> {
+/** Google sign-in, which also lets Mimic read the person's YouTube Music playlists. */
+export function loginWithGoogle(): Promise<AuthResult> {
+  return signInThroughBackend(new URL(`${API_BASE_URL}/auth/google/login`), "Google");
+}
+
+export type ExtraSignIns = { apple: boolean; google: boolean };
+
+/**
+ * Which sign-ins besides Spotify the server has set up. A button is only shown once its
+ * service is ready on the server.
+ */
+export async function fetchExtraSignIns(): Promise<ExtraSignIns> {
   try {
     const response = await fetch(`${API_BASE_URL}/auth/providers`);
     if (!response.ok) {
-      return false;
+      return { apple: false, google: false };
     }
-    const data = (await response.json()) as { apple?: boolean };
-    return data.apple === true;
+    const data = (await response.json()) as Partial<ExtraSignIns>;
+    return { apple: data.apple === true, google: data.google === true };
   } catch {
-    return false;
+    return { apple: false, google: false };
   }
 }

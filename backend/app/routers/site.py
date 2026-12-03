@@ -171,6 +171,7 @@ function report(message) {
     window.ReactNativeWebView.postMessage(JSON.stringify(message));
   }
 }
+var watcher = null;
 function start(request) {
   nonce = request.nonce;
   if (currentId === request.id) {
@@ -180,6 +181,19 @@ function start(request) {
     currentId = request.id;
     player.loadVideoById({ videoId: request.id, startSeconds: request.seconds });
   }
+  // Jumping inside a video that is already playing does not always change the player's
+  // state, so also look for "playing" directly and report it for this request.
+  if (watcher) { clearInterval(watcher); }
+  var checks = 0;
+  watcher = setInterval(function () {
+    checks += 1;
+    if (player.getPlayerState && player.getPlayerState() === 1) {
+      clearInterval(watcher); watcher = null;
+      report({ type: "state", state: 1, nonce: request.nonce });
+    } else if (checks > 150) {
+      clearInterval(watcher); watcher = null;
+    }
+  }, 100);
 }
 window.mimicPlay = function (id, seconds, requestNonce) {
   var request = { id: id, seconds: seconds, nonce: requestNonce };

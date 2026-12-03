@@ -16,12 +16,13 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { OnboardingProgress } from "../components/onboarding/OnboardingProgress";
 import {
   type AuthResult,
-  isAppleSignInAvailable,
+  fetchExtraSignIns,
   loginWithApple,
+  loginWithGoogle,
   loginWithSpotify,
 } from "../lib/auth/spotify";
 import { setAccessToken } from "../lib/auth/token";
-import { setMusicService } from "../lib/music/service";
+import { type MusicService, setMusicService } from "../lib/music/service";
 
 const POINTS: { icon: string; title: string; detail: string }[] = [
   {
@@ -41,18 +42,44 @@ const POINTS: { icon: string; title: string; detail: string }[] = [
   },
 ];
 
+type Provider = "spotify" | "google" | "apple";
+
+const SIGN_INS: Record<
+  Provider,
+  { label: string; icon: string; service: MusicService; login: () => Promise<AuthResult> }
+> = {
+  spotify: {
+    label: "Continue with Spotify",
+    icon: "spotify",
+    service: "spotify",
+    login: loginWithSpotify,
+  },
+  google: {
+    label: "Continue with YouTube Music",
+    icon: "youtube",
+    service: "youtube_music",
+    login: loginWithGoogle,
+  },
+  apple: {
+    label: "Continue with Apple Music",
+    icon: "apple",
+    service: "apple_music",
+    login: loginWithApple,
+  },
+};
+
 export default function OnboardingScreen() {
   const insets = useSafeAreaInsets();
   // Which sign-in is in progress, so only that button shows a spinner.
-  const [loggingInWith, setLoggingInWith] = useState<"spotify" | "apple" | null>(null);
-  const [appleAvailable, setAppleAvailable] = useState(false);
+  const [loggingInWith, setLoggingInWith] = useState<Provider | null>(null);
+  const [extraSignIns, setExtraSignIns] = useState({ apple: false, google: false });
   const isLoggingIn = loggingInWith !== null;
 
   useEffect(() => {
     let cancelled = false;
-    isAppleSignInAvailable().then((available) => {
+    fetchExtraSignIns().then((available) => {
       if (!cancelled) {
-        setAppleAvailable(available);
+        setExtraSignIns(available);
       }
     });
     return () => {
@@ -61,7 +88,7 @@ export default function OnboardingScreen() {
   }, []);
 
   const handleLogin = useCallback(
-    async (provider: "spotify" | "apple") => {
+    async (provider: Provider) => {
       if (isLoggingIn) {
         return;
       }
@@ -69,12 +96,11 @@ export default function OnboardingScreen() {
       setLoggingInWith(provider);
 
       try {
-        const result: AuthResult =
-          provider === "apple" ? await loginWithApple() : await loginWithSpotify();
+        const result: AuthResult = await SIGN_INS[provider].login();
 
         if (result.type === "success") {
           await setAccessToken(result.accessToken);
-          setMusicService(provider === "apple" ? "apple_music" : "spotify");
+          setMusicService(SIGN_INS[provider].service);
           // Home sends first-time users on to the language and starter-playlist steps.
           router.replace("/");
           return;
@@ -166,28 +192,31 @@ export default function OnboardingScreen() {
             </>
           )}
         </Pressable>
-        {appleAvailable ? (
-          <Pressable
-            className="mt-3 flex-row items-center justify-center bg-white py-4 active:opacity-90 disabled:opacity-60"
-            disabled={isLoggingIn}
-            onPress={() => handleLogin("apple")}
-            accessibilityRole="button"
-          >
-            {loggingInWith === "apple" ? (
-              <ActivityIndicator color="#000000" />
-            ) : (
-              <>
-                <Text className="mr-3 text-[18px] font-bold text-black">
-                  Continue with Apple Music
-                </Text>
-                <FontAwesome5 name="apple" size={20} color="#000000" />
-              </>
-            )}
-          </Pressable>
-        ) : null}
+        {(["google", "apple"] as const)
+          .filter((provider) => extraSignIns[provider])
+          .map((provider) => (
+            <Pressable
+              key={provider}
+              className="mt-3 flex-row items-center justify-center bg-white py-4 active:opacity-90 disabled:opacity-60"
+              disabled={isLoggingIn}
+              onPress={() => handleLogin(provider)}
+              accessibilityRole="button"
+            >
+              {loggingInWith === provider ? (
+                <ActivityIndicator color="#000000" />
+              ) : (
+                <>
+                  <Text className="mr-3 text-[18px] font-bold text-black">
+                    {SIGN_INS[provider].label}
+                  </Text>
+                  <FontAwesome5 name={SIGN_INS[provider].icon} size={20} color="#000000" />
+                </>
+              )}
+            </Pressable>
+          ))}
         <Text className="mt-3 text-center text-[12px] leading-4 text-[#777777]">
           Mimic reads your playlists to find songs to learn from. It is not affiliated
-          with Spotify or Apple.
+          with Spotify, YouTube or Apple.
         </Text>
       </View>
 
