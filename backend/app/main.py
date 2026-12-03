@@ -8,7 +8,7 @@ from starlette.responses import Response
 
 from app.config import get_settings
 from app.logging_config import setup_logging
-from app.routers import auth, flashcards, lyrics, playlists, public, tracks
+from app.routers import auth, flashcards, lyrics, playlists, public, site, tracks
 
 setup_logging()
 logger = logging.getLogger(__name__)
@@ -42,6 +42,7 @@ app.include_router(tracks.router)
 app.include_router(lyrics.router)
 app.include_router(flashcards.router)
 app.include_router(public.router)
+app.include_router(site.router)
 
 
 @app.get("/")

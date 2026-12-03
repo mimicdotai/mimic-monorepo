@@ -21,6 +21,7 @@ import {
 import { fetchLanguagePreference, updateLanguagePreference } from "../lib/api/languagePreference";
 import { ApiError } from "../lib/api/client";
 import { getAccessToken } from "../lib/auth/token";
+import { OnboardingProgress } from "../components/onboarding/OnboardingProgress";
 
 function LanguageOption({
   language,
@@ -33,26 +34,26 @@ function LanguageOption({
 }) {
   return (
     <Pressable
-      className={`mb-3 flex-row items-center border px-4 py-3 active:opacity-90 ${
-        isSelected ? "border-[#1DB954]" : "border-[#333333]"
+      className={`mb-3 flex-row items-center border px-4 py-3 active:opacity-80 ${
+        isSelected ? "border-[#1DB954] bg-[#0c1f14]" : "border-white"
       }`}
       onPress={onSelect}
+      accessibilityRole="radio"
+      accessibilityState={{ selected: isSelected }}
     >
       <Image
         source={{ uri: language.flag_url }}
-        className="h-8 w-10"
+        className="h-8 w-12 rounded-sm"
         resizeMode="cover"
         accessibilityLabel={`${language.name} flag`}
       />
       <View className="ml-4 flex-1">
         <Text className="text-[17px] font-bold text-white">{language.name}</Text>
-        <Text className="mt-0.5 text-[15px] text-[#888888]">
+        <Text className="mt-0.5 text-[13px] text-[#888888]">
           {getNativeLanguageName(language.code)}
         </Text>
       </View>
-      {isSelected ? (
-        <FontAwesome5 name="check" size={18} color="#1DB954" />
-      ) : null}
+      {isSelected ? <FontAwesome5 name="check" size={16} color="#1DB954" /> : null}
     </Pressable>
   );
 }
@@ -119,7 +120,7 @@ export default function LanguageScreen() {
     try {
       await updateLanguagePreference(selectedCode);
       // Next onboarding step; it forwards to the app when there is nothing to suggest.
-      router.replace("/starter-playlist");
+      router.replace({ pathname: "/starter-playlist", params: { onboarding: "1" } });
     } catch (error) {
       if (error instanceof ApiError && error.status === 400) {
         Alert.alert("Invalid language", "Please choose a supported language.");
@@ -139,10 +140,13 @@ export default function LanguageScreen() {
       className="flex-1 bg-black"
       style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}
     >
-      <View className="flex-1 px-6 pt-8">
-        <Text className="text-[28px] font-bold text-white">Pick language</Text>
-        <Text className="mt-2 text-[17px] text-[#888888]">
-          What language would you like to learn?
+      <View className="flex-1 px-6 pt-6">
+        <OnboardingProgress step={2} />
+        <Text className="mt-6 text-[28px] font-bold leading-9 text-white">
+          What do you want to learn?
+        </Text>
+        <Text className="mt-2 text-[16px] leading-6 text-[#888888]">
+          Pick one to start. You can add or switch languages any time.
         </Text>
 
         {isLoading ? (
@@ -172,7 +176,7 @@ export default function LanguageScreen() {
           </View>
         ) : (
           <ScrollView
-            className="mt-8 flex-1"
+            className="mt-6 flex-1"
             contentContainerClassName="pb-4"
             showsVerticalScrollIndicator={false}
           >
