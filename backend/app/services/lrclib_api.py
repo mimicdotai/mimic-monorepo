@@ -187,6 +187,35 @@ def pick_best_candidate(
     return sorted(kept, key=sort_key)[0], instrumental
 
 
+LENGTH_MATCH_TOLERANCE_SECONDS = 2.0
+
+
+def pick_by_length(
+    candidates: list[dict],
+    *,
+    artists: list[str],
+    duration_seconds: int,
+) -> dict | None:
+    """The artist's one song of this length, or None when that does not single out a song."""
+    kept: list[dict] = []
+    for candidate in candidates:
+        if not isinstance(candidate, dict) or candidate.get("instrumental"):
+            continue
+        # The whole artist name must match, not just a word of it.
+        if not any(_fold(artist) == _fold(candidate.get("artistName")) for artist in artists):
+            continue
+        if not _lyrics_text(candidate).strip():
+            continue
+        if abs(float(candidate.get("duration") or 0) - duration_seconds) > LENGTH_MATCH_TOLERANCE_SECONDS:
+            continue
+        kept.append(candidate)
+    titles = {_fold(clean_track_title(candidate.get("trackName") or "")) for candidate in kept}
+    if len(titles) != 1:
+        return None  # nothing, or two different songs of the same length: do not guess
+    # Prefer the song in its own script over a romanised copy.
+    return sorted(kept, key=lambda c: (1 if _is_latin_only(_lyrics_text(c)) else 0, int(c.get("id") or 0)))[0]
+
+
 def _retry_after_seconds(response: httpx.Response) -> float:
     try:
         seconds = float(response.headers.get("Retry-After", ""))
@@ -282,8 +311,12 @@ async def fetch_track_lyrics(
     track_name: str,
     artists: list[str],
     duration_ms: int | None = None,
+    match_by_length: bool = False,
 ) -> FetchedLyrics:
     """Look one track up on LRCLIB.
+
+    ``match_by_length`` adds a last attempt for a song whose title cannot be trusted (YouTube
+    gives some Japanese songs a romanised title): the artist's song of exactly this length.
 
     Raises LrclibTransientError when LRCLIB cannot answer right now and LrclibError when it
     rejects the request outright.
@@ -330,6 +363,13 @@ async def fetch_track_lyrics(
 
     if record is None:
         best, instrumental = await search()
+        if best is None and match_by_length and duration_seconds is not None:
+            payload = await _lrclib_get(client, "/api/search", {"q": primary_artist})
+            best = pick_by_length(
+                payload if isinstance(payload, list) else [],
+                artists=artist_names,
+                duration_seconds=duration_seconds,
+            )
         if best is None:
             return FetchedLyrics(status="instrumental" if instrumental else "not_found")
         return _to_fetched(best)

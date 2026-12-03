@@ -142,6 +142,22 @@ def thumbnail_images(thumbnails: dict | None) -> list[dict] | None:
     return images or None
 
 
+def original_title(title: str, details: dict) -> str:
+    """The video's title in the language it is sung in, when YouTube has one.
+
+    YouTube shows some songs under a translated or romanised title ("Nozomi" for 望み) and
+    keeps the original as a "localization". Lyrics are filed under the original.
+    """
+    localizations = details.get("localizations")
+    sung_in = ((details.get("snippet") or {}).get("defaultAudioLanguage") or "").split("-")[0].lower()
+    if not isinstance(localizations, dict) or not sung_in:
+        return title
+    for language, localized in localizations.items():
+        if language.split("-")[0].lower() == sung_in and isinstance(localized, dict):
+            return (localized.get("title") or "").strip() or title
+    return title
+
+
 def map_video(item: dict, details: dict | None) -> dict | None:
     """One playlist item as the fields of a stored track, or None if it is not a playable song."""
     snippet = item.get("snippet") or {}
@@ -155,7 +171,7 @@ def map_video(item: dict, details: dict | None) -> dict | None:
         song_length = duration_ms is not None and SONG_MIN_MS <= duration_ms <= SONG_MAX_MS
         if category not in SONG_LIKE_CATEGORY_IDS or not song_length:
             return None
-    name, artists = parse_video_title(snippet.get("title") or "", channel)
+    name, artists = parse_video_title(original_title(snippet.get("title") or "", details), channel)
     if not name:
         return None
     return {
@@ -244,7 +260,10 @@ async def _video_details(client: httpx.AsyncClient, access_token: str, video_ids
             client,
             access_token,
             "videos",
-            {"part": "snippet,contentDetails", "id": ",".join(unique[start : start + PAGE_SIZE])},
+            {
+                "part": "snippet,contentDetails,localizations",
+                "id": ",".join(unique[start : start + PAGE_SIZE]),
+            },
         )
         for video in page.get("items") or []:
             details[video["id"]] = video
