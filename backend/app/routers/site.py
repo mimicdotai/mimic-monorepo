@@ -53,6 +53,13 @@ collects, why, and how to delete it. __CONTACT__</p>
 <li>Access tokens that let the app read your playlists, follow a starter playlist you
 choose, and start playback when you ask it to. Tokens are stored encrypted.</li>
 </ul>
+<h3>From Apple, when you sign in with Apple</h3>
+<ul>
+<li>Your Apple user ID, and your name and email address if you choose to share them.</li>
+<li>If you connect Apple Music: your playlists and library songs (names, artists and
+cover images), and an access token that lets the app read them. The token is stored
+encrypted. Mimic never changes your library.</li>
+</ul>
 <h3>What you create in the app</h3>
 <ul>
 <li>Flashcards (the word or phrase, meaning, example line and notes), your review
@@ -73,6 +80,7 @@ advertising.</p>
 <p>To provide its features, the app's server sends limited data to:</p>
 <ul>
 <li><strong>Spotify</strong>: to sign you in, read your playlists and control playback.</li>
+<li><strong>Apple</strong>: to sign you in and read your Apple Music library.</li>
 <li><strong>DeepL</strong>, or <strong>MyMemory</strong> when DeepL is unavailable: lyric
 lines and words, for translation. No account details are sent.</li>
 <li><strong>LRCLIB</strong>: song title and artist, to find lyrics.</li>
@@ -93,7 +101,8 @@ lines and words, for translation. No account details are sent.</li>
 <p>This permanently removes your profile, playlists, flashcards, review history and
 streak. A reason you choose to give when deleting is kept without any link to you.</p>
 <p>__DELETE_HELP__You can also disconnect Mimic from your Spotify account at
-<a href="https://www.spotify.com/account/apps/">spotify.com/account/apps</a>.</p>
+<a href="https://www.spotify.com/account/apps/">spotify.com/account/apps</a>, or from
+Apple in your Apple Account settings under "Sign in with Apple".</p>
 
 <h2>Children</h2>
 <p>Mimic is not directed at children under 13.</p>
