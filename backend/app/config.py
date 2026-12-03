@@ -57,6 +57,17 @@ class Settings(BaseSettings):
     starter_playlist_uk: str | None = None
     starter_playlist_ko: str | None = "3Ks9Waw7zRJuvXHmYabFgi"
 
+    # The same suggestion for people who sign in with YouTube Music: a YouTube playlist link
+    # or id per study language. A JSON object in the environment replaces the whole set.
+    starter_youtube_playlists: dict[str, str] = {
+        "ja": "PLQALhOSN6_g4",
+        "de": "PLU9RA-gK9RwU",
+        "ko": "PLdJR2AmijQ7k",
+        "es": "PLED5wu0mpExY",
+        "fr": "PLP6SR2k9HVS8",
+        "it": "PLe7Mta7S3cvc",
+    }
+
     database_url: str = Field(default=DEFAULT_DATABASE_URL, validate_default=True)
     token_encryption_key: str
 
