@@ -21,6 +21,7 @@ import {
   loginWithGoogle,
   loginWithSpotify,
 } from "../lib/auth/spotify";
+import { resetAppleMusicPlayer } from "../lib/appleMusic/player";
 import { setAccessToken } from "../lib/auth/token";
 import { type MusicService, setMusicService } from "../lib/music/service";
 
@@ -101,6 +102,8 @@ export default function OnboardingScreen() {
         if (result.type === "success") {
           await setAccessToken(result.accessToken);
           setMusicService(SIGN_INS[provider].service);
+          // A new account must not play with the previous account's Apple Music.
+          resetAppleMusicPlayer();
           // Home sends first-time users on to the language and starter-playlist steps.
           router.replace("/");
           return;

@@ -230,3 +230,99 @@ function onYouTubeIframeAPIReady() {
 def youtube_player_page() -> HTMLResponse:
     """The YouTube player the app shows when a line of a YouTube Music song is played."""
     return HTMLResponse(_YOUTUBE_PLAYER_PAGE, headers={"Cache-Control": "public, max-age=300"})
+
+
+_APPLE_MUSIC_PLAYER_PAGE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mimic Apple Music player</title>
+<style>html,body{margin:0;background:#000}</style>
+</head>
+<body>
+<script>
+// The app drives this page: mimicConfigure(developerToken, userToken), then
+// mimicPlay(songId, seconds, nonce) and mimicPause(). It has nothing to show: it only plays.
+var music = null, kitLoaded = false, tokens = null, configuring = null;
+var currentId = null, watcher = null;
+function report(message) {
+  if (window.ReactNativeWebView) {
+    window.ReactNativeWebView.postMessage(JSON.stringify(message));
+  }
+}
+function configure() {
+  if (music) { return Promise.resolve(music); }
+  if (!kitLoaded || !tokens) { return Promise.reject(new Error("not_ready")); }
+  if (!configuring) {
+    configuring = MusicKit.configure({
+      developerToken: tokens.developer,
+      app: { name: "Mimic", build: "1.0.0" }
+    }).then(function () {
+      music = MusicKit.getInstance();
+      music.musicUserToken = tokens.user;
+      music.addEventListener("mediaPlaybackError", function (event) {
+        report({ type: "error", reason: "playback", detail: String((event && (event.name || event.message)) || "") });
+      });
+      music.addEventListener("drmUnsupported", function () {
+        report({ type: "error", reason: "protected" });
+      });
+      return music;
+    });
+  }
+  return configuring;
+}
+document.addEventListener("musickitloaded", function () {
+  kitLoaded = true;
+  report({ type: "loaded" });
+});
+window.mimicConfigure = function (developerToken, userToken) {
+  tokens = { developer: developerToken, user: userToken };
+};
+window.mimicPlay = function (songId, seconds, nonce) {
+  if (watcher) { clearInterval(watcher); watcher = null; }
+  configure().then(function (player) {
+    var queued = currentId === songId && player.nowPlayingItem
+      ? Promise.resolve()
+      : player.setQueue({ song: songId, startPlaying: false }).then(function () { currentId = songId; });
+    return queued
+      .then(function () { return player.play(); })
+      .then(function () { return player.seekToTime(seconds); })
+      .then(function () {
+        if (player.previewOnly) {
+          // Only the 30 second sample is available: no subscription, or protected playback
+          // is not possible in this view. A line cannot be found in a sample.
+          player.pause();
+          report({ type: "error", reason: "preview", nonce: nonce });
+          return;
+        }
+        var checks = 0;
+        watcher = setInterval(function () {
+          checks += 1;
+          if (player.playbackState === 2) {
+            clearInterval(watcher); watcher = null;
+            report({ type: "started", nonce: nonce });
+          } else if (checks > 150) {
+            clearInterval(watcher); watcher = null;
+          }
+        }, 100);
+      });
+  }).catch(function (error) {
+    report({ type: "error", reason: "failed", nonce: nonce, detail: String((error && (error.errorCode || error.name || error.message)) || error) });
+  });
+};
+window.mimicPause = function () {
+  if (watcher) { clearInterval(watcher); watcher = null; }
+  if (music) { music.pause(); }
+};
+</script>
+<script src="https://js-cdn.music.apple.com/musickit/v3/musickit.js" async></script>
+</body>
+</html>
+"""
+
+
+@router.get("/player/apple-music", response_class=HTMLResponse)
+def apple_music_player_page() -> HTMLResponse:
+    """The hidden Apple Music player the app uses to play a line of an Apple Music song."""
+    return HTMLResponse(_APPLE_MUSIC_PLAYER_PAGE, headers={"Cache-Control": "public, max-age=300"})

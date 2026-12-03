@@ -1,4 +1,11 @@
 import {
+  appleMusicSongId,
+  isAppleMusicPlayerActive,
+  isAppleMusicTrackId,
+  pauseAppleMusic,
+  playAppleMusicFrom,
+} from "../appleMusic/player";
+import {
   isYouTubePlayerActive,
   isYouTubeTrack,
   finishYouTubeClip,
@@ -38,18 +45,34 @@ export function fetchTracks(language?: string): Promise<TracksListResponse> {
   return apiFetch<TracksListResponse>(`/tracks${query}`);
 }
 
+/** Which player was asked to play last, so "pause" reaches the right one. */
+let lastPlayer: "spotify" | "youtube" | "apple" = "spotify";
+
 /**
- * Start the song at a given moment: in the user's Spotify, or for a YouTube Music song in
- * the app's own YouTube player.
+ * Start the song at a given moment: in the user's Spotify, or for a YouTube Music or Apple
+ * Music song in the app's own player for that service.
  */
 export async function playTrackFrom(
   spotifyTrackId: string,
   positionMs: number,
 ): Promise<{ playing: boolean }> {
   if (isYouTubeTrack(spotifyTrackId)) {
+    if (isAppleMusicPlayerActive()) {
+      pauseAppleMusic();
+    }
+    lastPlayer = "youtube";
     await playYouTubeFrom(youTubeVideoId(spotifyTrackId), positionMs);
     return { playing: true };
   }
+  if (isAppleMusicTrackId(spotifyTrackId)) {
+    if (isYouTubePlayerActive()) {
+      finishYouTubeClip();
+    }
+    lastPlayer = "apple";
+    await playAppleMusicFrom(appleMusicSongId(spotifyTrackId), positionMs);
+    return { playing: true };
+  }
+  lastPlayer = "spotify";
   return apiFetch(`/tracks/${spotifyTrackId}/play`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -57,9 +80,13 @@ export async function playTrackFrom(
   });
 }
 
-/** Pause whatever is playing: the app's YouTube player if it is up, otherwise Spotify. */
+/** Pause whatever was asked to play last: one of the app's own players, or Spotify. */
 export async function pausePlayback(): Promise<{ playing: boolean }> {
-  if (isYouTubePlayerActive()) {
+  if (lastPlayer === "apple") {
+    pauseAppleMusic();
+    return { playing: false };
+  }
+  if (lastPlayer === "youtube" || isYouTubePlayerActive()) {
     finishYouTubeClip();
     return { playing: false };
   }
