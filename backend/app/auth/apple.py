@@ -143,6 +143,31 @@ def parse_apple_state(state: str) -> str | None:
     return validate_redirect_uri(redirect_uri) if redirect_uri is not None else None
 
 
+_TOKEN_ERRORS = {
+    "invalid_client": (
+        "Apple did not accept the server's key (invalid_client). Check that APPLE_TEAM_ID, "
+        "APPLE_KEY_ID and APPLE_SERVICES_ID are exact, and that the key has Sign in with Apple "
+        "enabled for the Mimic App ID."
+    ),
+    "invalid_grant": (
+        "Apple did not accept the sign-in code (invalid_grant). The Return URL of the Services "
+        "ID must be exactly the server's /auth/apple/callback address, and the Services ID must "
+        "be the one in APPLE_SERVICES_ID."
+    ),
+}
+
+
+def _token_error_message(response: httpx.Response) -> str:
+    """Apple's reason for refusing the code exchange, in words that say what to check."""
+    try:
+        code = str(response.json().get("error") or "")
+    except ValueError:
+        code = ""
+    return _TOKEN_ERRORS.get(code) or (
+        f"Apple could not complete the sign-in ({code or response.status_code})."
+    )
+
+
 async def exchange_apple_code(code: str) -> dict:
     """Trade a Sign in with Apple code for the verified identity: {"sub", "email"}."""
     settings = _require(get_settings())
@@ -157,7 +182,8 @@ async def exchange_apple_code(code: str) -> dict:
                 "redirect_uri": apple_callback_url(settings),
             },
         )
-        response.raise_for_status()
+        if response.is_error:
+            raise ValueError(_token_error_message(response))
         id_token = response.json().get("id_token")
         if not id_token:
             raise ValueError("Apple did not return an identity")

@@ -207,8 +207,9 @@ async def sync_user_lyrics(
                     track_name=track_name,
                     artists=artists,
                     duration_ms=duration_ms,
-                    # YouTube titles are not always the song's real name.
-                    match_by_length=spotify_track_id.startswith("yt."),
+                    # YouTube and Apple Music show some songs under a romanised or
+                    # translated title ("Nozomi" for 望み), not the name lyrics are filed under.
+                    match_by_length=spotify_track_id.startswith(("yt.", "am.")),
                 )
             except LrclibTransientError as exc:
                 # Nothing is stored, so the track is tried again on the next sync.

@@ -154,3 +154,15 @@ def test_unreadable_private_key_is_reported_without_echoing_it(apple_key, monkey
     with pytest.raises(apple.AppleNotConfiguredError) as error:
         apple.developer_token()
     assert "not a key" not in str(error.value)
+
+
+def test_apples_refusal_says_what_to_check() -> None:
+    import httpx
+
+    refused = httpx.Response(400, json={"error": "invalid_client"})
+    assert "invalid_client" in apple._token_error_message(refused)
+    assert "APPLE_KEY_ID" in apple._token_error_message(refused)
+    assert "invalid_grant" in apple._token_error_message(httpx.Response(400, json={"error": "invalid_grant"}))
+    assert apple._token_error_message(httpx.Response(500, text="oops")) == (
+        "Apple could not complete the sign-in (500)."
+    )
