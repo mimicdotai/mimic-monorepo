@@ -4,6 +4,7 @@ import { Stack } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
+import { AppleMusicPlayerHost } from "../components/appleMusic/AppleMusicPlayerHost";
 import { YouTubePlayerHost } from "../components/youtube/YouTubePlayerHost";
 
 WebBrowser.maybeCompleteAuthSession();
@@ -31,6 +32,7 @@ export default function Layout() {
       </Stack>
       {/* Above every screen, so a line keeps playing while moving around the app. */}
       <YouTubePlayerHost />
+      <AppleMusicPlayerHost />
     </SafeAreaProvider>
   );
 }

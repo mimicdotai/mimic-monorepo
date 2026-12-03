@@ -3,6 +3,7 @@ import { Alert, Linking } from "react-native";
 
 import { ApiError } from "../api/client";
 import { pausePlayback, playTrackFrom } from "../api/tracks";
+import { AppleMusicPlaybackError, isAppleMusicTrackId } from "../appleMusic/player";
 import { isYouTubeTrack, YouTubePlaybackError } from "../youtube/player";
 
 export function formatTimestamp(ms: number): string {
@@ -12,23 +13,29 @@ export function formatTimestamp(ms: number): string {
   return `${minutes}:${seconds.toString().padStart(2, "0")}`;
 }
 
+/** Songs played by a player inside the app, which reports the moment it really starts. */
+function playsInsideMimic(trackId: string): boolean {
+  return isYouTubeTrack(trackId) || isAppleMusicTrackId(trackId);
+}
+
 /** Play the song in Spotify starting at the given moment, explaining what to do if it can't. */
 export async function playSongMoment(spotifyTrackId: string, positionMs: number): Promise<boolean> {
   // Start a moment early so the line isn't clipped.
   const startMs = Math.max(0, positionMs - 500);
   const label = formatTimestamp(positionMs);
 
-  if (isYouTubeTrack(spotifyTrackId)) {
+  if (playsInsideMimic(spotifyTrackId)) {
     try {
       await playTrackFrom(spotifyTrackId, startMs);
       return true;
     } catch (error) {
+      const known = error instanceof YouTubePlaybackError || error instanceof AppleMusicPlaybackError;
       // A newer tap or the close button ended this one: nothing to explain.
-      const silent = error instanceof YouTubePlaybackError && /started|closed/.test(error.message);
+      const silent = known && /Another line was started|player was closed/.test(error.message);
       if (!silent) {
         Alert.alert(
           "Can't play this line",
-          error instanceof YouTubePlaybackError ? error.message : "YouTube could not play this video.",
+          known ? error.message : "The song could not be played. Please try again.",
         );
       }
       return false;
@@ -132,7 +139,7 @@ const LEAD_IN_MS = 500;
  * for a YouTube song the clock runs from now, which is when that report came in.
  */
 export function clipClock(spotifyTrackId: string, askedAt: number): number {
-  return isYouTubeTrack(spotifyTrackId) ? Date.now() - CLIP_LATENCY_MS + LEAD_IN_MS : askedAt;
+  return playsInsideMimic(spotifyTrackId) ? Date.now() - CLIP_LATENCY_MS + LEAD_IN_MS : askedAt;
 }
 
 /**

@@ -41,15 +41,19 @@ export function isYouTubeMusicTrack(trackId: string | null | undefined): boolean
 }
 
 /**
- * Whether Mimic can start this song at a chosen moment: a YouTube Music song plays in the
- * app's own YouTube player, and a Spotify song plays in Spotify for a Spotify account.
- * Apple Music offers neither.
+ * Whether Mimic can start this song at a chosen moment. YouTube Music and Apple Music songs
+ * play in the app's own player for that service; a Spotify song plays in Spotify, for a
+ * Spotify account.
  */
 export function canPlayInSong(service: MusicService, trackId: string | null | undefined): boolean {
   if (isYouTubeMusicTrack(trackId)) {
     return true;
   }
-  return service === "spotify" && !isAppleMusicTrack(trackId);
+  if (isAppleMusicTrack(trackId)) {
+    // Only songs from Apple's catalogue (numeric ids) can be played; uploads cannot.
+    return /^am\.\d+$/.test(trackId ?? "");
+  }
+  return service === "spotify";
 }
 
 /** The icon and name to show next to the account, per service. */

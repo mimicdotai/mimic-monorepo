@@ -23,11 +23,13 @@ from app.auth.apple import (
     parse_apple_state,
     parse_connect_ticket,
 )
+from app.auth.deps import get_current_user
+from app.auth.encryption import decrypt_token
 from app.auth.exchange_codes import create_exchange_code
 from app.auth.redirects import build_app_redirect, validate_redirect_uri
 from app.auth.spotify import create_user_access_token
 from app.config import get_settings
-from app.db.models import User
+from app.db.models import AppleMusicCredential, User
 from app.db.session import get_session
 from app.services.apple_music import has_apple_music, save_music_user_token
 from app.services.playlists import sync_user_playlists_task
@@ -288,3 +290,29 @@ async def apple_music_done(
     if account is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found")
     return _finish(account, redirect_uri)
+
+
+class PlayerTokensResponse(BaseModel):
+    developer_token: str
+    music_user_token: str
+
+
+@router.get("/apple-music/player-tokens", response_model=PlayerTokensResponse)
+async def apple_music_player_tokens(
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """What the app's Apple Music player needs to play songs as the signed-in person."""
+    credential = await session.scalar(
+        select(AppleMusicCredential).where(AppleMusicCredential.user_id == current_user.id)
+    )
+    if credential is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Apple Music is not connected")
+    try:
+        token = developer_token()
+    except AppleNotConfiguredError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    return PlayerTokensResponse(
+        developer_token=token,
+        music_user_token=decrypt_token(credential.music_user_token),
+    )
