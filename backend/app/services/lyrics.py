@@ -207,6 +207,8 @@ async def sync_user_lyrics(
                     track_name=track_name,
                     artists=artists,
                     duration_ms=duration_ms,
+                    # YouTube titles are not always the song's real name.
+                    match_by_length=spotify_track_id.startswith("yt."),
                 )
             except LrclibTransientError as exc:
                 # Nothing is stored, so the track is tried again on the next sync.
@@ -306,7 +308,14 @@ async def playlist_tracks_without_lyrics(
     "other_language".
     """
     rows = await session.execute(
-        select(PlaylistTrack.name, PlaylistTrack.artists, TrackLyrics.status, TrackLyrics.lyrics_language, TrackLyrics.track_name)
+        select(
+            PlaylistTrack.name,
+            PlaylistTrack.artists,
+            TrackLyrics.status,
+            TrackLyrics.lyrics_language,
+            TrackLyrics.track_name,
+            TrackLyrics.needs_refetch,
+        )
         .outerjoin(TrackLyrics, TrackLyrics.spotify_track_id == PlaylistTrack.spotify_track_id)
         .where(PlaylistTrack.playlist_id == playlist_id)
         .order_by(PlaylistTrack.position)
@@ -314,12 +323,12 @@ async def playlist_tracks_without_lyrics(
     missing: list[dict] = []
     pending = 0
     wanted = (language or "").lower()
-    for name, artists, status, lyrics_language, looked_up_as in rows.all():
+    for name, artists, status, lyrics_language, looked_up_as, needs_refetch in rows.all():
         if status == "found":
             if not wanted or (lyrics_language or "").lower() == wanted:
                 continue
             reason = "other_language"
-        elif status is None or (status == "not_found" and looked_up_as != name):
+        elif status is None or needs_refetch or (status == "not_found" and looked_up_as != name):
             reason = "pending"
             pending += 1
         elif status == "instrumental":

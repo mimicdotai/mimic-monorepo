@@ -98,3 +98,31 @@ def test_videos_that_are_not_songs_are_skipped() -> None:
 def test_thumbnails_are_largest_first() -> None:
     assert thumbnail_images(None) is None
     assert not is_youtube_id("am.123")
+
+
+def test_original_language_title_is_preferred() -> None:
+    from app.services.youtube_music import original_title
+
+    details = {
+        "snippet": {"defaultAudioLanguage": "ja"},
+        "localizations": {"en": {"title": "Nozomi"}, "ja": {"title": "望み"}},
+    }
+    assert original_title("Nozomi", details) == "望み"
+    assert original_title("Nozomi", {"snippet": {"defaultAudioLanguage": "ja"}}) == "Nozomi"
+    assert original_title("Nozomi", {"snippet": {}, "localizations": {"ja": {"title": "望み"}}}) == "Nozomi"
+
+
+def test_song_is_found_by_artist_and_length_when_the_title_is_romanised() -> None:
+    from app.services.lrclib_api import pick_by_length
+
+    songs = [
+        {"id": 1, "trackName": "身体", "artistName": "odol", "duration": 224.0, "plainLyrics": "か"},
+        {"id": 2, "trackName": "望み", "artistName": "odol", "duration": 212.0, "plainLyrics": "の"},
+        {"id": 3, "trackName": "Odol", "artistName": "Rippps", "duration": 212.0, "plainLyrics": "la"},
+        {"id": 4, "trackName": "未来", "artistName": "odol", "duration": 223.0, "plainLyrics": "み"},
+    ]
+    assert pick_by_length(songs, artists=["odol"], duration_seconds=212)["trackName"] == "望み"
+    # Two different songs of the same length: no guessing.
+    assert pick_by_length(songs, artists=["odol"], duration_seconds=223.5) is None
+    assert pick_by_length(songs, artists=["odol"], duration_seconds=100) is None
+    assert pick_by_length(songs, artists=["someone else"], duration_seconds=212) is None
