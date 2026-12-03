@@ -28,6 +28,13 @@ from app.services.youtube_music import (
         # No artist in the title: the channel is the artist
         ("Bella Ciao (Official Audio)", "Manu Pilas Official", ("Bella Ciao", ["Manu Pilas"])),
         ("Papaoutai", "StromaeVEVO", ("Papaoutai", ["Stromae"])),
+        # The artist is recognised by the channel's name, wherever it stands
+        ("odol - 望み (Official Music Video)", "odol", ("望み", ["odol"])),
+        ("望み / odol", "odol", ("望み", ["odol"])),
+        ("odol / 望み", "odol", ("望み", ["odol"])),
+        ("odol 望み", "odol", ("望み", ["odol"])),
+        ("望み odol", "odol", ("望み", ["odol"])),
+        ("Olodum", "Olo", ("Olodum", ["Olo"])),
     ],
 )
 def test_song_and_artist_are_read_from_video_titles(title, channel, expected) -> None:
@@ -80,6 +87,9 @@ def test_music_video_becomes_a_track() -> None:
 
 def test_videos_that_are_not_songs_are_skipped() -> None:
     assert map_video(_item(), _details(category="27")) is None  # a tutorial
+    assert map_video(_item(), _details(category="22")) is not None  # a band's own upload
+    assert map_video(_item(), _details(category="22", duration="PT42M")) is None  # a vlog
+    assert map_video(_item(), _details(category="22", duration="PT20S")) is None  # a clip
     assert map_video(_item(), None) is None  # details missing: deleted or private
     deleted = _item(title="Deleted video", channel=None)
     assert map_video(deleted, _details()) is None

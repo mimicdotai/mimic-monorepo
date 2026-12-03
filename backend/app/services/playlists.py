@@ -169,8 +169,10 @@ async def _borrow_playlist_tracks(session: AsyncSession, playlist: Playlist, pla
                     if track is not None:
                         session.add(track)
                         position += 1
-                playlist.track_count = position
-                return position
+                if position:
+                    playlist.track_count = position
+                    return position
+                # Spotify listed nothing even for the owner: fall back to a stored copy.
 
     # Otherwise copy what the most complete synced copy of the same playlist holds.
     source_id = await session.scalar(

@@ -24,6 +24,12 @@ YOUTUBE_API = "https://www.googleapis.com/youtube/v3"
 ID_PREFIX = "yt."
 LIKED_PLAYLIST_ID = f"{ID_PREFIX}liked"
 MUSIC_CATEGORY_ID = "10"
+# Bands often upload their own songs under a general category instead of "Music". Videos in
+# these are kept when they are about as long as a song; what has no lyrics is never shown.
+# 1 Film & Animation, 22 People & Blogs, 23 Comedy, 24 Entertainment.
+SONG_LIKE_CATEGORY_IDS = frozenset({"1", "22", "23", "24"})
+SONG_MIN_MS = 60 * 1000
+SONG_MAX_MS = 10 * 60 * 1000
 PAGE_SIZE = 50
 MAX_PLAYLISTS = 50
 MAX_PLAYLIST_ITEMS = 300
@@ -59,7 +65,7 @@ _TRAILING = re.compile(
     r"(?:video|audio|lyric\s+video|lyrics|m/?v|4k|hd|hq)\s*$",
     re.IGNORECASE,
 )
-_SEPARATOR = re.compile(r"\s+[-–—]\s+|\s*[｜|]\s*")
+_SEPARATOR = re.compile(r"\s+[-–—/／]\s+|\s*[｜|]\s*")
 _QUOTED = re.compile(
     r"^(?P<artist>.+?)\s*(?:[「『“\"](?P<title>[^」』”\"]+)[」』”\"]|\s['‘](?P<single>[^'’]+)['’](?=\s|$))"
 )
@@ -71,6 +77,10 @@ def _clean_channel(channel: str) -> str:
     for _ in range(2):  # "ArtistVEVO", "Artist Official Channel"
         cleaned = _CHANNEL_NOISE.sub("", cleaned).strip()
     return cleaned or channel.strip()
+
+
+def _same_name(left: str, right: str) -> bool:
+    return bool(right) and re.sub(r"\s+", "", left).casefold() == re.sub(r"\s+", "", right).casefold()
 
 
 def parse_video_title(title: str, channel: str | None) -> tuple[str, list[str]]:
@@ -90,11 +100,22 @@ def parse_video_title(title: str, channel: str | None) -> tuple[str, list[str]]:
         song = quoted.group("title") or quoted.group("single")
         return song.strip(), [quoted.group("artist").strip(" -–—/")]
 
+    artist = _clean_channel(channel)
     parts = [part.strip() for part in _SEPARATOR.split(cleaned) if part.strip()]
     if len(parts) >= 2:
-        # "Artist - Song" is by far the most common order.
-        return parts[1].strip("\"'“”"), [parts[0]]
-    artist = _clean_channel(channel)
+        # When one part is the channel's name, that part is the artist wherever it stands
+        # ("Song / Artist"). Otherwise "Artist - Song" is by far the most common order.
+        named = [index for index, part in enumerate(parts) if _same_name(part, artist)]
+        artist_index = named[0] if named else 0
+        song = next(part for index, part in enumerate(parts) if index != artist_index)
+        return song.strip("\"'“”"), [parts[artist_index]]
+    # "Artist Song" with nothing between them: take the artist's name off either end.
+    if artist and len(cleaned) > len(artist) + 1:
+        folded, name = cleaned.casefold(), artist.casefold()
+        if folded.startswith(name + " "):
+            return cleaned[len(artist) :].strip(" \"'“”"), [artist]
+        if folded.endswith(" " + name):
+            return cleaned[: -len(artist)].strip(" \"'“”"), [artist]
     return cleaned.strip("\"'“”"), [artist] if artist else []
 
 
@@ -128,9 +149,12 @@ def map_video(item: dict, details: dict | None) -> dict | None:
     channel = snippet.get("videoOwnerChannelTitle")
     if not video_id or not channel or details is None:
         return None  # deleted or private videos have no owner and no details
-    detail_snippet = details.get("snippet") or {}
-    if detail_snippet.get("categoryId") != MUSIC_CATEGORY_ID:
-        return None
+    category = (details.get("snippet") or {}).get("categoryId")
+    duration_ms = parse_duration_ms((details.get("contentDetails") or {}).get("duration"))
+    if category != MUSIC_CATEGORY_ID:
+        song_length = duration_ms is not None and SONG_MIN_MS <= duration_ms <= SONG_MAX_MS
+        if category not in SONG_LIKE_CATEGORY_IDS or not song_length:
+            return None
     name, artists = parse_video_title(snippet.get("title") or "", channel)
     if not name:
         return None
@@ -140,7 +164,7 @@ def map_video(item: dict, details: dict | None) -> dict | None:
         "artists": artists,
         "album_name": None,
         "album_images": thumbnail_images(snippet.get("thumbnails")),
-        "duration_ms": parse_duration_ms((details.get("contentDetails") or {}).get("duration")),
+        "duration_ms": duration_ms,
         "spotify_uri": f"https://music.youtube.com/watch?v={video_id}",
     }
 
