@@ -96,6 +96,12 @@ async def _upsert_apple_user(
         user.email = email
     if name:
         user.display_name = name
+    elif not user.display_name:
+        # Apple only sends the name at the very first sign-in, and only if the person shares
+        # it. A real address gives something better than nothing; a relay address does not.
+        local_part = (email or "").split("@")[0]
+        relay = (email or "").endswith("@privaterelay.appleid.com")
+        user.display_name = (local_part[:64] if local_part and not relay else None) or "Mimic learner"
     user.last_login_at = datetime.now(UTC)
     await session.commit()
     await session.refresh(user)
