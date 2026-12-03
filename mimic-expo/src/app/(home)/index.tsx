@@ -463,8 +463,17 @@ export default function HomeScreen() {
     const languageName =
       selectedLanguage?.name ?? languageCodeToLabel(selectedLanguageCode);
 
-    return `No songs with ${languageName} lyrics in this playlist. Try another playlist or language.`;
+    // How many songs the playlist holds in all, with or without lyrics.
+    const imported =
+      playlists.find((playlist) => playlist.id === selectedPlaylistId)?.track_count ?? 0;
+    if (imported === 0) {
+      return "This playlist has no songs yet. If you just signed in, they are still being brought in: come back in a minute.";
+    }
+
+    return `This playlist has ${imported} ${imported === 1 ? "song" : "songs"}, but none with ${languageName} lyrics yet. Lyrics are looked up after you sign in and can take a few minutes. Otherwise, try another playlist or language.`;
   }, [
+    playlists,
+    selectedPlaylistId,
     playlists.length,
     searchQuery,
     selectedLanguage?.name,

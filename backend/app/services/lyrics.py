@@ -3,7 +3,7 @@ import time
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -117,7 +117,14 @@ async def _tracks_needing_lyrics(session: AsyncSession, user_id: uuid.UUID) -> l
         .join(Playlist, Playlist.id == PlaylistTrack.playlist_id)
         .outerjoin(TrackLyrics, TrackLyrics.spotify_track_id == PlaylistTrack.spotify_track_id)
         .where(Playlist.user_id == user_id)
-        .where(PlaylistTrack.spotify_track_id.not_in(settled_ids))
+        .where(
+            or_(
+                PlaylistTrack.spotify_track_id.not_in(settled_ids),
+                # A miss is only final for the name it was looked up under: a song whose
+                # title is now read differently (YouTube titles) deserves another look.
+                and_(TrackLyrics.status == "not_found", TrackLyrics.track_name != PlaylistTrack.name),
+            )
+        )
         # Never-fetched tracks first, then cached excerpts to upgrade, then old misses.
         .order_by(
             TrackLyrics.id.is_not(None),
