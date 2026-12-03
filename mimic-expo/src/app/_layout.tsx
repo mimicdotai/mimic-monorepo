@@ -12,6 +12,7 @@ export default function Layout() {
       <Stack screenOptions={{ headerShown: false }}>
         {/* "/" is the home tabs; signing in lives at its own address so the two never collide. */}
         <Stack.Screen name="login" />
+        <Stack.Screen name="auth/callback" options={{ animation: "none" }} />
         <Stack.Screen name="language" />
         <Stack.Screen name="starter-playlist" />
         <Stack.Screen name="rewards" />

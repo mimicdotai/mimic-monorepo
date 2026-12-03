@@ -57,7 +57,13 @@ export default function OnboardingScreen() {
       }
 
       if (result.type === "error") {
-        Alert.alert("Login failed", result.message);
+        const notInvited = /not registered for this application/i.test(result.message);
+        Alert.alert(
+          notInvited ? "This Spotify account doesn't have access yet" : "Login failed",
+          notInvited
+            ? "Mimic is still in testing and this Spotify account hasn't been added to the tester list. Ask for the email on your Spotify account to be added, then try again."
+            : result.message,
+        );
       }
     } finally {
       setIsLoggingIn(false);
