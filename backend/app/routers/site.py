@@ -60,6 +60,13 @@ choose, and start playback when you ask it to. Tokens are stored encrypted.</li>
 cover images), and an access token that lets the app read them. The token is stored
 encrypted. Mimic never changes your library.</li>
 </ul>
+<h3>From Google, when you sign in with Google</h3>
+<ul>
+<li>Your Google account ID, name and email address.</li>
+<li>Your YouTube and YouTube Music playlists and liked songs (video titles, channel names
+and thumbnails), and access tokens that let the app read them. Access is read-only and the
+tokens are stored encrypted.</li>
+</ul>
 <h3>What you create in the app</h3>
 <ul>
 <li>Flashcards (the word or phrase, meaning, example line and notes), your review
@@ -81,6 +88,10 @@ advertising.</p>
 <ul>
 <li><strong>Spotify</strong>: to sign you in, read your playlists and control playback.</li>
 <li><strong>Apple</strong>: to sign you in and read your Apple Music library.</li>
+<li><strong>Google and YouTube</strong>: to sign you in, read your playlists and play songs
+in the YouTube player. Mimic uses YouTube API Services; by using them you also agree to the
+<a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>, and the
+<a href="https://policies.google.com/privacy">Google Privacy Policy</a> applies.</li>
 <li><strong>DeepL</strong>, or <strong>MyMemory</strong> when DeepL is unavailable: lyric
 lines and words, for translation. No account details are sent.</li>
 <li><strong>LRCLIB</strong>: song title and artist, to find lyrics.</li>
@@ -102,7 +113,8 @@ lines and words, for translation. No account details are sent.</li>
 streak. A reason you choose to give when deleting is kept without any link to you.</p>
 <p>__DELETE_HELP__You can also disconnect Mimic from your Spotify account at
 <a href="https://www.spotify.com/account/apps/">spotify.com/account/apps</a>, or from
-Apple in your Apple Account settings under "Sign in with Apple".</p>
+Apple in your Apple Account settings under "Sign in with Apple", or from Google at
+<a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</p>
 
 <h2>Children</h2>
 <p>Mimic is not directed at children under 13.</p>
@@ -134,3 +146,73 @@ def render_privacy_page(support_email: str | None) -> str:
 @router.get("/privacy", response_class=HTMLResponse)
 def privacy_policy() -> HTMLResponse:
     return HTMLResponse(render_privacy_page(get_settings().support_email))
+
+
+_YOUTUBE_PLAYER_PAGE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Mimic player</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+#player{position:absolute;inset:0;width:100%;height:100%}
+</style>
+</head>
+<body>
+<div id="player"></div>
+<script>
+// The app drives this page: mimicPlay(videoId, seconds, nonce) and mimicPause().
+// Everything the player does is reported back so the app knows when a line really started.
+var player = null, ready = false, pending = null, currentId = null, nonce = 0;
+function report(message) {
+  if (window.ReactNativeWebView) {
+    window.ReactNativeWebView.postMessage(JSON.stringify(message));
+  }
+}
+function start(request) {
+  nonce = request.nonce;
+  if (currentId === request.id) {
+    player.seekTo(request.seconds, true);
+    player.playVideo();
+  } else {
+    currentId = request.id;
+    player.loadVideoById({ videoId: request.id, startSeconds: request.seconds });
+  }
+}
+window.mimicPlay = function (id, seconds, requestNonce) {
+  var request = { id: id, seconds: seconds, nonce: requestNonce };
+  if (ready) { start(request); } else { pending = request; }
+};
+window.mimicPause = function () {
+  pending = null;
+  if (ready) { player.pauseVideo(); }
+};
+function onYouTubeIframeAPIReady() {
+  player = new YT.Player("player", {
+    width: "100%",
+    height: "100%",
+    playerVars: { playsinline: 1, rel: 0, controls: 1, fs: 0 },
+    events: {
+      onReady: function () {
+        ready = true;
+        report({ type: "ready" });
+        if (pending) { var request = pending; pending = null; start(request); }
+      },
+      onStateChange: function (event) { report({ type: "state", state: event.data, nonce: nonce }); },
+      onError: function (event) { report({ type: "error", code: event.data, nonce: nonce }); }
+    }
+  });
+}
+</script>
+<script src="https://www.youtube.com/iframe_api"></script>
+</body>
+</html>
+"""
+
+
+@router.get("/player/youtube", response_class=HTMLResponse)
+def youtube_player_page() -> HTMLResponse:
+    """The YouTube player the app shows when a line of a YouTube Music song is played."""
+    return HTMLResponse(_YOUTUBE_PLAYER_PAGE, headers={"Cache-Control": "public, max-age=300"})

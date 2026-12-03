@@ -39,12 +39,14 @@ logger = logging.getLogger(__name__)
 class ProvidersResponse(BaseModel):
     spotify: bool = True
     apple: bool
+    google: bool
 
 
 @router.get("/providers", response_model=ProvidersResponse)
 def sign_in_providers():
     """Which sign-in buttons the app should show."""
-    return ProvidersResponse(apple=get_settings().apple_configured)
+    settings = get_settings()
+    return ProvidersResponse(apple=settings.apple_configured, google=settings.google_configured)
 
 
 def _fail(redirect_uri: str | None, message: str) -> RedirectResponse:

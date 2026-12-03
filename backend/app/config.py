@@ -97,6 +97,15 @@ class Settings(BaseSettings):
     apple_private_key: str | None = None
     apple_services_id: str | None = None
 
+    # Google sign-in with read access to YouTube playlists (YouTube Music). Both come from a
+    # "Web application" OAuth client in the Google Cloud console.
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+
+    @property
+    def google_configured(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
+
     @property
     def apple_configured(self) -> bool:
         return bool(

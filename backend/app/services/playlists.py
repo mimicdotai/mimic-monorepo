@@ -212,11 +212,15 @@ async def sync_user_playlists(session: AsyncSession, user_id: uuid.UUID) -> dict
         select(SpotifyCredential.id).where(SpotifyCredential.user_id == user_id)
     )
     if spotify_connected is None:
-        # An account that signed in with Apple: its music comes from Apple Music, if connected.
+        # An account without Spotify: its music comes from Apple Music or YouTube Music.
         from app.services.apple_music import has_apple_music, sync_apple_music_playlists
 
         if await has_apple_music(session, user_id):
             return await sync_apple_music_playlists(session, user_id)
+        from app.services.youtube_music import has_youtube_music, sync_youtube_music_playlists
+
+        if await has_youtube_music(session, user_id):
+            return await sync_youtube_music_playlists(session, user_id)
         return {
             "playlists_synced": 0,
             "tracks_synced": 0,

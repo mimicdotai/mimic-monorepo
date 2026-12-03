@@ -49,7 +49,7 @@ class ExchangeRequest(BaseModel):
 class UserResponse(BaseModel):
     id: uuid.UUID
     spotify_id: str | None = None
-    # "spotify" or "apple_music": which service the account signs in with.
+    # "spotify", "apple_music" or "youtube_music": which service the account signs in with.
     music_service: str = "spotify"
     display_name: str | None = None
     email: str | None = None
