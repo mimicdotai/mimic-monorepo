@@ -86,6 +86,9 @@ class Settings(BaseSettings):
     deepl_api_url: str = "https://api-free.deepl.com"
     mymemory_email: str | None = None
 
+    # Contact address shown on the public privacy policy page (/privacy).
+    support_email: str | None = None
+
     s3_url: str | None = None
     s3_access_id: str | None = None
     s3_secret_access_key: str | None = None

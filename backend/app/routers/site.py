@@ -1,0 +1,127 @@
+"""Public web pages served next to the API (privacy policy, account deletion)."""
+
+from html import escape
+
+from fastapi import APIRouter
+from fastapi.responses import HTMLResponse
+
+from app.config import get_settings
+
+router = APIRouter(tags=["site"], include_in_schema=False)
+
+LAST_UPDATED = "3 December 2026"
+
+_PAGE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mimic Privacy Policy</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#000;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+font-size:17px;line-height:1.6}
+main{max-width:680px;margin:0 auto;padding:40px 20px 64px}
+.brand{font-weight:800;font-size:22px;letter-spacing:-.3px;border:1px solid #fff;display:inline-block;padding:6px 12px}
+h1{font-size:34px;line-height:1.15;letter-spacing:-.5px;margin:32px 0 6px}
+h2{font-size:21px;margin:40px 0 10px;padding-top:20px;border-top:1px solid #333}
+h3{font-size:16px;margin:20px 0 6px;color:#1db954}
+p,ul,ol{margin:0 0 14px;color:#d5d5d5}
+ul,ol{padding-left:22px}
+li{margin-bottom:6px}
+strong{color:#fff}
+a{color:#1db954}
+.muted{color:#888;font-size:15px}
+.box{border:1px solid #fff;padding:16px 18px;margin:16px 0}
+.box p:last-child,.box ol:last-child{margin-bottom:0}
+</style>
+</head>
+<body>
+<main>
+<span class="brand">Mimic</span>
+<h1>Privacy Policy</h1>
+<p class="muted">Last updated: __UPDATED__</p>
+
+<p>Mimic helps you learn languages from song lyrics. This page explains what the app
+collects, why, and how to delete it. __CONTACT__</p>
+
+<h2>What we collect</h2>
+<h3>From Spotify, when you sign in</h3>
+<ul>
+<li>Your Spotify user ID, display name, email address, country and subscription type.</li>
+<li>Your playlists and saved songs: names, track titles, artists and cover images.</li>
+<li>Access tokens that let the app read your playlists, follow a starter playlist you
+choose, and start playback when you ask it to. Tokens are stored encrypted.</li>
+</ul>
+<h3>What you create in the app</h3>
+<ul>
+<li>Flashcards (the word or phrase, meaning, example line and notes), your review
+history, streak, daily settings and chosen study language.</li>
+<li>Feedback you send from Settings.</li>
+<li>The days on which you open the app, used to unlock rewards.</li>
+</ul>
+<p>We do not collect your location, contacts, photos, microphone audio or advertising
+identifiers. Saving a wallpaper writes one image to your photo gallery and reads
+nothing from it.</p>
+
+<h2>How we use it</h2>
+<p>Only to run the app: showing your songs, translating lyrics, scheduling flashcard
+reviews and keeping your progress. We do not sell your data and we do not use it for
+advertising.</p>
+
+<h2>Who else receives data</h2>
+<p>To provide its features, the app's server sends limited data to:</p>
+<ul>
+<li><strong>Spotify</strong>: to sign you in, read your playlists and control playback.</li>
+<li><strong>DeepL</strong>, or <strong>MyMemory</strong> when DeepL is unavailable: lyric
+lines and words, for translation. No account details are sent.</li>
+<li><strong>LRCLIB</strong>: song title and artist, to find lyrics.</li>
+<li><strong>Jisho and Wiktionary</strong>: a word, to look up its meaning.</li>
+<li><strong>Railway</strong>: hosts the server and database.</li>
+</ul>
+<p>Data is sent over encrypted connections.</p>
+
+<h2 id="delete">Deleting your account and data</h2>
+<p>Your data is kept while your account exists. You can delete it at any time:</p>
+<div class="box">
+<ol>
+<li>Open Mimic and go to <strong>Settings</strong>.</li>
+<li>Tap <strong>Delete my account</strong>.</li>
+<li>Confirm.</li>
+</ol>
+</div>
+<p>This permanently removes your profile, playlists, flashcards, review history and
+streak. A reason you choose to give when deleting is kept without any link to you.</p>
+<p>__DELETE_HELP__You can also disconnect Mimic from your Spotify account at
+<a href="https://www.spotify.com/account/apps/">spotify.com/account/apps</a>.</p>
+
+<h2>Children</h2>
+<p>Mimic is not directed at children under 13.</p>
+
+<h2>Changes</h2>
+<p>We will update this page if the policy changes.</p>
+</main>
+</body>
+</html>
+"""
+
+
+def render_privacy_page(support_email: str | None) -> str:
+    email = (support_email or "").strip()
+    if email:
+        link = f'<a href="mailto:{escape(email, quote=True)}">{escape(email)}</a>'
+        contact = f"Questions: {link}."
+        delete_help = f"If you cannot open the app, email {link} and we will delete it for you. "
+    else:
+        contact = "Questions can be sent from <strong>Settings → Feedback</strong> in the app."
+        delete_help = ""
+    return (
+        _PAGE.replace("__UPDATED__", LAST_UPDATED)
+        .replace("__CONTACT__", contact)
+        .replace("__DELETE_HELP__", delete_help)
+    )
+
+
+@router.get("/privacy", response_class=HTMLResponse)
+def privacy_policy() -> HTMLResponse:
+    return HTMLResponse(render_privacy_page(get_settings().support_email))
