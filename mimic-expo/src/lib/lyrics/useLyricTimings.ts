@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { fetchLyricsTimings } from "../api/lyrics";
+import { canPlayInSong, useMusicService } from "../music/service";
 import { lyricLineKey, type LyricsSelection } from "./formatLyrics";
 
 /** Line text -> every moment (ms) it is sung, in song order. */
@@ -37,6 +38,7 @@ type CardMomentSource = {
 export function useCardMoment({ spotifyTrackId, exampleLyric, savedStartMs }: CardMomentSource) {
   const [lookedUp, setLookedUp] = useState<{ key: string; ms: number | null } | null>(null);
   const key = `${spotifyTrackId ?? ""}|${exampleLyric ?? ""}`;
+  const playable = canPlayInSong(useMusicService(), spotifyTrackId);
 
   useEffect(() => {
     if (savedStartMs != null || !spotifyTrackId || !exampleLyric?.trim()) {
@@ -55,6 +57,10 @@ export function useCardMoment({ spotifyTrackId, exampleLyric, savedStartMs }: Ca
     };
   }, [exampleLyric, key, savedStartMs, spotifyTrackId]);
 
+  if (!playable) {
+    // Nothing can play the moment, so no play controls are offered for it.
+    return null;
+  }
   if (savedStartMs != null) {
     return savedStartMs;
   }
@@ -107,6 +113,7 @@ export function useLyricTimings(spotifyTrackId: string | undefined, stanzas: str
   const [timings, setTimings] = useState<Timings | null>(
     spotifyTrackId ? (timingsCache.get(spotifyTrackId) ?? null) : null,
   );
+  const playable = canPlayInSong(useMusicService(), spotifyTrackId);
 
   useEffect(() => {
     if (!spotifyTrackId || stanzas.length === 0 || timingsCache.has(spotifyTrackId)) {
@@ -132,7 +139,7 @@ export function useLyricTimings(spotifyTrackId: string | undefined, stanzas: str
   const startMsFor = useCallback(
     (selection: LyricsSelection | null): number | null => {
       const index = selection ? selectionLineIndex(selection) : null;
-      if (!timings || !index) {
+      if (!playable || !timings || !index) {
         return null;
       }
       const [stanzaIndex, lineIndex] = index;
@@ -158,7 +165,7 @@ export function useLyricTimings(spotifyTrackId: string | undefined, stanzas: str
       }
       return moments[Math.min(earlier, moments.length - 1)];
     },
-    [stanzas, timings],
+    [playable, stanzas, timings],
   );
 
   /** When the line that starts at ``startMs`` ends: the start of whatever is sung next. */

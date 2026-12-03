@@ -1,0 +1,385 @@
+"""Reading a person's YouTube Music playlists and storing them like Spotify ones.
+
+YouTube Music has no interface of its own; its playlists are ordinary YouTube playlists and
+its songs are YouTube videos. They go into the same tables as Spotify's with ids prefixed
+"yt." so lyrics, translations and flashcards work the same way.
+"""
+
+import logging
+import re
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import httpx
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.encryption import decrypt_token, encrypt_token
+from app.auth.google import refresh_google_tokens
+from app.db.models import GoogleCredential, Playlist, PlaylistTrack
+
+logger = logging.getLogger(__name__)
+
+YOUTUBE_API = "https://www.googleapis.com/youtube/v3"
+ID_PREFIX = "yt."
+LIKED_PLAYLIST_ID = f"{ID_PREFIX}liked"
+MUSIC_CATEGORY_ID = "10"
+PAGE_SIZE = 50
+MAX_PLAYLISTS = 50
+MAX_PLAYLIST_ITEMS = 300
+# Liked music first ("LM"); plain liked videos ("LL") when YouTube will not list that one.
+LIKED_SOURCE_IDS = ("LM", "LL")
+
+
+class YouTubeError(Exception):
+    def __init__(self, status_code: int, message: str):
+        super().__init__(message)
+        self.status_code = status_code
+        self.message = message
+
+
+def is_youtube_id(value: str | None) -> bool:
+    return bool(value) and value.startswith(ID_PREFIX)
+
+
+# Words that mark a bracket as decoration rather than part of the song's name.
+_DECORATION = (
+    r"official|video|audio|lyrics?|\bm/?v\b|visuali[sz]er|\bhd\b|\b4k\b|\bhq\b|color coded|"
+    r"remaster(?:ed)?|full version|performance|teaser|trailer|subtitles?|"
+    r"officiel|oficial|ufficiale|offiziell\w*|videoclip|v[ií]deo|"
+    r"가사|歌詞|公式|ミュージックビデオ|ライブ"
+)
+_BRACKETED = re.compile(
+    r"\s*[\(\[\{【〔［（][^\)\]\}】〕］）]*(?:" + _DECORATION + r")[^\)\]\}】〕］）]*[\)\]\}】〕］）]",
+    re.IGNORECASE,
+)
+# The same words left bare at the end of a title: "... Official MV", "... [Lyrics] 4K".
+_TRAILING = re.compile(
+    r"(?:\s*[\|｜/／-])?\s+(?:official\s+)?(?:music\s+)?"
+    r"(?:video|audio|lyric\s+video|lyrics|m/?v|4k|hd|hq)\s*$",
+    re.IGNORECASE,
+)
+_SEPARATOR = re.compile(r"\s+[-–—]\s+|\s*[｜|]\s*")
+_QUOTED = re.compile(
+    r"^(?P<artist>.+?)\s*(?:[「『“\"](?P<title>[^」』”\"]+)[」』”\"]|\s['‘](?P<single>[^'’]+)['’](?=\s|$))"
+)
+_CHANNEL_NOISE = re.compile(r"\s*(?:-\s*topic|vevo|official(?:\s+channel)?|channel|公式(?:チャンネル)?)\s*$", re.IGNORECASE)
+
+
+def _clean_channel(channel: str) -> str:
+    cleaned = channel.strip()
+    for _ in range(2):  # "ArtistVEVO", "Artist Official Channel"
+        cleaned = _CHANNEL_NOISE.sub("", cleaned).strip()
+    return cleaned or channel.strip()
+
+
+def parse_video_title(title: str, channel: str | None) -> tuple[str, list[str]]:
+    """Work out the song's name and artist from a YouTube video's title and channel."""
+    channel = (channel or "").strip()
+    title = title.strip()
+    if channel.endswith(" - Topic"):
+        # YouTube's own album uploads: the title is the song, the channel is the artist.
+        return title, [channel.removesuffix(" - Topic").strip()]
+
+    cleaned = _BRACKETED.sub("", title).strip()
+    for _ in range(3):  # "... Official Video HD"
+        cleaned = _TRAILING.sub("", cleaned).strip()
+    cleaned = cleaned or title
+    quoted = _QUOTED.match(cleaned)
+    if quoted:
+        song = quoted.group("title") or quoted.group("single")
+        return song.strip(), [quoted.group("artist").strip(" -–—/")]
+
+    parts = [part.strip() for part in _SEPARATOR.split(cleaned) if part.strip()]
+    if len(parts) >= 2:
+        # "Artist - Song" is by far the most common order.
+        return parts[1].strip("\"'“”"), [parts[0]]
+    artist = _clean_channel(channel)
+    return cleaned.strip("\"'“”"), [artist] if artist else []
+
+
+_DURATION = re.compile(r"^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$")
+
+
+def parse_duration_ms(value: str | None) -> int | None:
+    """An ISO 8601 length such as "PT3M45S" in milliseconds."""
+    match = _DURATION.match(value or "")
+    if not match or not any(match.groups()):
+        return None
+    days, hours, minutes, seconds = (int(part or 0) for part in match.groups())
+    return (((days * 24 + hours) * 60 + minutes) * 60 + seconds) * 1000
+
+
+def thumbnail_images(thumbnails: dict | None) -> list[dict] | None:
+    """YouTube thumbnails as a largest-first list, the shape Spotify artwork is stored in."""
+    images = [
+        {"url": image["url"], "height": image.get("height"), "width": image.get("width")}
+        for image in (thumbnails or {}).values()
+        if isinstance(image, dict) and image.get("url")
+    ]
+    images.sort(key=lambda image: image.get("width") or 0, reverse=True)
+    return images or None
+
+
+def map_video(item: dict, details: dict | None) -> dict | None:
+    """One playlist item as the fields of a stored track, or None if it is not a playable song."""
+    snippet = item.get("snippet") or {}
+    video_id = (item.get("contentDetails") or {}).get("videoId") or (snippet.get("resourceId") or {}).get("videoId")
+    channel = snippet.get("videoOwnerChannelTitle")
+    if not video_id or not channel or details is None:
+        return None  # deleted or private videos have no owner and no details
+    detail_snippet = details.get("snippet") or {}
+    if detail_snippet.get("categoryId") != MUSIC_CATEGORY_ID:
+        return None
+    name, artists = parse_video_title(snippet.get("title") or "", channel)
+    if not name:
+        return None
+    return {
+        "spotify_track_id": f"{ID_PREFIX}{video_id}",
+        "name": name[:512],
+        "artists": artists,
+        "album_name": None,
+        "album_images": thumbnail_images(snippet.get("thumbnails")),
+        "duration_ms": parse_duration_ms((details.get("contentDetails") or {}).get("duration")),
+        "spotify_uri": f"https://music.youtube.com/watch?v={video_id}",
+    }
+
+
+async def save_google_tokens(session: AsyncSession, user_id: uuid.UUID, token_data: dict) -> None:
+    credential = await session.scalar(select(GoogleCredential).where(GoogleCredential.user_id == user_id))
+    expires_at = datetime.now(UTC) + timedelta(seconds=int(token_data.get("expires_in") or 3600))
+    if credential is None:
+        credential = GoogleCredential(user_id=user_id, access_token="", expires_at=expires_at)
+        session.add(credential)
+    credential.access_token = encrypt_token(token_data["access_token"])
+    credential.expires_at = expires_at
+    if token_data.get("refresh_token"):
+        credential.refresh_token = encrypt_token(token_data["refresh_token"])
+    await session.commit()
+
+
+async def has_youtube_music(session: AsyncSession, user_id: uuid.UUID) -> bool:
+    found = await session.scalar(select(GoogleCredential.id).where(GoogleCredential.user_id == user_id))
+    return found is not None
+
+
+async def get_valid_google_access_token(session: AsyncSession, user_id: uuid.UUID) -> str:
+    credential = await session.scalar(select(GoogleCredential).where(GoogleCredential.user_id == user_id))
+    if credential is None:
+        raise ValueError("YouTube Music is not connected")
+    if credential.expires_at > datetime.now(UTC) + timedelta(seconds=60):
+        return decrypt_token(credential.access_token)
+    if not credential.refresh_token:
+        raise ValueError("YouTube Music access has expired. Sign in again to reconnect.")
+    try:
+        token_data = await refresh_google_tokens(decrypt_token(credential.refresh_token))
+    except httpx.HTTPStatusError as exc:
+        # The person removed Mimic's access in their Google account.
+        await session.delete(credential)
+        await session.commit()
+        raise ValueError("YouTube Music access has expired. Sign in again to reconnect.") from exc
+    await save_google_tokens(session, user_id, token_data)
+    return token_data["access_token"]
+
+
+async def _get(client: httpx.AsyncClient, access_token: str, path: str, params: dict) -> dict:
+    response = await client.get(
+        f"{YOUTUBE_API}/{path}",
+        params=params,
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    if response.is_error:
+        raise YouTubeError(response.status_code, response.text[:300])
+    return response.json()
+
+
+async def _get_all(
+    client: httpx.AsyncClient, access_token: str, path: str, params: dict, *, limit: int
+) -> list[dict]:
+    items: list[dict] = []
+    page_token: str | None = None
+    while True:
+        page = await _get(
+            client,
+            access_token,
+            path,
+            {**params, "maxResults": PAGE_SIZE, **({"pageToken": page_token} if page_token else {})},
+        )
+        items.extend(page.get("items") or [])
+        page_token = page.get("nextPageToken")
+        if not page_token or len(items) >= limit:
+            return items[:limit]
+
+
+async def _video_details(client: httpx.AsyncClient, access_token: str, video_ids: list[str]) -> dict[str, dict]:
+    """Category and length for each video, asked for fifty at a time."""
+    details: dict[str, dict] = {}
+    unique = list(dict.fromkeys(video_ids))
+    for start in range(0, len(unique), PAGE_SIZE):
+        page = await _get(
+            client,
+            access_token,
+            "videos",
+            {"part": "snippet,contentDetails", "id": ",".join(unique[start : start + PAGE_SIZE])},
+        )
+        for video in page.get("items") or []:
+            details[video["id"]] = video
+    return details
+
+
+async def _playlist_songs(client: httpx.AsyncClient, access_token: str, playlist_id: str) -> list[dict]:
+    items = await _get_all(
+        client,
+        access_token,
+        "playlistItems",
+        {"part": "snippet,contentDetails", "playlistId": playlist_id},
+        limit=MAX_PLAYLIST_ITEMS,
+    )
+    video_ids = [
+        video_id for item in items if (video_id := (item.get("contentDetails") or {}).get("videoId"))
+    ]
+    details = await _video_details(client, access_token, video_ids) if video_ids else {}
+    songs: list[dict] = []
+    seen: set[str] = set()
+    for item in items:
+        video_id = (item.get("contentDetails") or {}).get("videoId")
+        song = map_video(item, details.get(video_id))
+        if song and song["spotify_track_id"] not in seen:
+            seen.add(song["spotify_track_id"])
+            songs.append(song)
+    return songs
+
+
+async def _store_playlist(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    playlist_id: str,
+    name: str,
+    description: str | None,
+    link: str | None,
+    songs: list[dict],
+    synced_at: datetime,
+) -> Playlist:
+    playlist = await session.scalar(
+        select(Playlist).where(Playlist.user_id == user_id, Playlist.spotify_id == playlist_id)
+    )
+    if playlist is None:
+        playlist = Playlist(user_id=user_id, spotify_id=playlist_id, name=name)
+        session.add(playlist)
+    first_images = songs[0]["album_images"] or []
+    playlist.name = name[:512]
+    playlist.description = description or None
+    playlist.spotify_uri = link
+    playlist.image_url = first_images[0]["url"] if first_images else None
+    playlist.synced_at = synced_at
+    playlist.track_count = len(songs)
+    await session.flush()
+    await session.execute(delete(PlaylistTrack).where(PlaylistTrack.playlist_id == playlist.id))
+    for position, song in enumerate(songs):
+        session.add(PlaylistTrack(playlist_id=playlist.id, position=position, **song))
+    return playlist
+
+
+async def sync_youtube_music_playlists(session: AsyncSession, user_id: uuid.UUID) -> dict:
+    """Bring the person's YouTube Music playlists and liked songs into Mimic."""
+    access_token = await get_valid_google_access_token(session, user_id)
+    synced_at = datetime.now(UTC)
+    synced_playlists = 0
+    synced_tracks = 0
+    seen_ids: set[str] = set()
+
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        try:
+            playlists = await _get_all(
+                client,
+                access_token,
+                "playlists",
+                {"part": "snippet,contentDetails", "mine": "true"},
+                limit=MAX_PLAYLISTS,
+            )
+        except YouTubeError as exc:
+            if exc.status_code == 404:
+                playlists = []  # a Google account that has never used YouTube has no channel
+            elif exc.status_code in {401, 403} and "quota" not in exc.message.lower():
+                raise ValueError(
+                    "YouTube did not allow reading your playlists. Sign in again and keep the YouTube box ticked."
+                ) from exc
+            else:
+                raise
+
+        for data in playlists:
+            youtube_id = data.get("id")
+            snippet = data.get("snippet") or {}
+            if not youtube_id:
+                continue
+            try:
+                songs = await _playlist_songs(client, access_token, youtube_id)
+            except YouTubeError as exc:
+                logger.warning("Skipped YouTube playlist %s: %s", youtube_id, exc.message[:120])
+                continue
+            if not songs:
+                continue  # a playlist with no music in it has nothing to learn from
+            playlist = await _store_playlist(
+                session,
+                user_id,
+                playlist_id=f"{ID_PREFIX}{youtube_id}"[:64],
+                name=snippet.get("title") or "Untitled playlist",
+                description=snippet.get("description"),
+                link=f"https://music.youtube.com/playlist?list={youtube_id}",
+                songs=songs,
+                synced_at=synced_at,
+            )
+            seen_ids.add(playlist.spotify_id)
+            synced_tracks += len(songs)
+            synced_playlists += 1
+
+        for source_id in LIKED_SOURCE_IDS:
+            try:
+                liked = await _playlist_songs(client, access_token, source_id)
+            except YouTubeError as exc:
+                logger.info("YouTube liked list %s unavailable: %s", source_id, exc.message[:120])
+                continue
+            if liked:
+                playlist = await _store_playlist(
+                    session,
+                    user_id,
+                    playlist_id=LIKED_PLAYLIST_ID,
+                    name="Liked music",
+                    description="Songs you liked on YouTube Music",
+                    link="https://music.youtube.com/playlist?list=LM",
+                    songs=liked,
+                    synced_at=synced_at,
+                )
+                seen_ids.add(playlist.spotify_id)
+                synced_tracks += len(liked)
+                synced_playlists += 1
+                break
+
+    # Only YouTube playlists are cleaned up here: a starter playlist added in Mimic stays.
+    existing = await session.execute(select(Playlist.spotify_id).where(Playlist.user_id == user_id))
+    removed = {
+        playlist_id
+        for playlist_id in existing.scalars().all()
+        if is_youtube_id(playlist_id) and playlist_id not in seen_ids
+    }
+    if removed:
+        await session.execute(
+            delete(Playlist).where(Playlist.user_id == user_id, Playlist.spotify_id.in_(removed))
+        )
+    await session.commit()
+    logger.info(
+        "YouTube Music sync complete for user %s: %d playlists, %d tracks, %d removed",
+        user_id,
+        synced_playlists,
+        synced_tracks,
+        len(removed),
+    )
+    return {
+        "playlists_synced": synced_playlists,
+        "tracks_synced": synced_tracks,
+        "playlists_removed": len(removed),
+        "playlists_skipped": 0,
+        "skipped_playlists": [],
+        "synced_at": synced_at.isoformat(),
+    }

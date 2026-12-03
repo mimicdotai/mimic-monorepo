@@ -42,6 +42,7 @@ import {
   type ReviewStreak,
 } from "../../lib/api/flashcards";
 import { fetchCurrentUser, type User } from "../../lib/api/user";
+import { musicServiceBadge, useMusicService } from "../../lib/music/service";
 import { computeFlashcardStats } from "../../lib/flashcards/browse";
 import {
   setPhraseFlashcardStats,
@@ -91,6 +92,7 @@ function TrackRow({
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
+  const musicService = useMusicService();
   const [user, setUser] = useState<User | null>(null);
   const [languages, setLanguages] = useState<SupportedLanguage[]>([]);
   const [selectedLanguageCode, setSelectedLanguageCode] = useState<string | null>(
@@ -455,7 +457,7 @@ export default function HomeScreen() {
     }
 
     if (playlists.length === 0) {
-      return "No playlists found. Sync your Spotify account first.";
+      return "No playlists found yet.";
     }
 
     const languageName =
@@ -479,7 +481,7 @@ export default function HomeScreen() {
             <Text className="mr-2 flex-1 text-[15px] font-bold text-white" numberOfLines={1}>
               {user?.display_name ?? "Username"}
             </Text>
-            <FontAwesome5 name="spotify" size={16} color="#1DB954" />
+            <FontAwesome5 name={musicServiceBadge(musicService).icon} size={16} color="#1DB954" />
           </View>
 
           <View className="flex-row items-center gap-2">
@@ -574,7 +576,7 @@ export default function HomeScreen() {
           <ActivityIndicator color="#ffffff" size="large" />
           {isSyncing ? (
             <Text className="mt-4 text-[14px] text-[#888888]">
-              Syncing your Spotify playlists…
+              Syncing your playlists…
             </Text>
           ) : null}
         </View>

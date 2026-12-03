@@ -1,7 +1,7 @@
 import { FontAwesome5 } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -14,8 +14,15 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { OnboardingProgress } from "../components/onboarding/OnboardingProgress";
-import { loginWithSpotify } from "../lib/auth/spotify";
+import {
+  type AuthResult,
+  fetchExtraSignIns,
+  loginWithApple,
+  loginWithGoogle,
+  loginWithSpotify,
+} from "../lib/auth/spotify";
 import { setAccessToken } from "../lib/auth/token";
+import { type MusicService, setMusicService } from "../lib/music/service";
 
 const POINTS: { icon: string; title: string; detail: string }[] = [
   {
@@ -35,40 +42,85 @@ const POINTS: { icon: string; title: string; detail: string }[] = [
   },
 ];
 
+type Provider = "spotify" | "google" | "apple";
+
+const SIGN_INS: Record<
+  Provider,
+  { label: string; icon: string; service: MusicService; login: () => Promise<AuthResult> }
+> = {
+  spotify: {
+    label: "Continue with Spotify",
+    icon: "spotify",
+    service: "spotify",
+    login: loginWithSpotify,
+  },
+  google: {
+    label: "Continue with YouTube Music",
+    icon: "youtube",
+    service: "youtube_music",
+    login: loginWithGoogle,
+  },
+  apple: {
+    label: "Continue with Apple Music",
+    icon: "apple",
+    service: "apple_music",
+    login: loginWithApple,
+  },
+};
+
 export default function OnboardingScreen() {
   const insets = useSafeAreaInsets();
-  const [isLoggingIn, setIsLoggingIn] = useState(false);
+  // Which sign-in is in progress, so only that button shows a spinner.
+  const [loggingInWith, setLoggingInWith] = useState<Provider | null>(null);
+  const [extraSignIns, setExtraSignIns] = useState({ apple: false, google: false });
+  const isLoggingIn = loggingInWith !== null;
 
-  const handleSpotifyLogin = useCallback(async () => {
-    if (isLoggingIn) {
-      return;
-    }
+  useEffect(() => {
+    let cancelled = false;
+    fetchExtraSignIns().then((available) => {
+      if (!cancelled) {
+        setExtraSignIns(available);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-    setIsLoggingIn(true);
-
-    try {
-      const result = await loginWithSpotify();
-
-      if (result.type === "success") {
-        await setAccessToken(result.accessToken);
-        // Home sends first-time users on to the language and starter-playlist steps.
-        router.replace("/");
+  const handleLogin = useCallback(
+    async (provider: Provider) => {
+      if (isLoggingIn) {
         return;
       }
 
-      if (result.type === "error") {
-        const notInvited = /not registered for this application/i.test(result.message);
-        Alert.alert(
-          notInvited ? "This Spotify account doesn't have access yet" : "Login failed",
-          notInvited
-            ? "Mimic is still in testing and this Spotify account hasn't been added to the tester list. Ask for the email on your Spotify account to be added, then try again."
-            : result.message,
-        );
+      setLoggingInWith(provider);
+
+      try {
+        const result: AuthResult = await SIGN_INS[provider].login();
+
+        if (result.type === "success") {
+          await setAccessToken(result.accessToken);
+          setMusicService(SIGN_INS[provider].service);
+          // Home sends first-time users on to the language and starter-playlist steps.
+          router.replace("/");
+          return;
+        }
+
+        if (result.type === "error") {
+          const notInvited = /not registered for this application/i.test(result.message);
+          Alert.alert(
+            notInvited ? "This Spotify account doesn't have access yet" : "Login failed",
+            notInvited
+              ? "Mimic is still in testing and this Spotify account hasn't been added to the tester list. Ask for the email on your Spotify account to be added, then try again."
+              : result.message,
+          );
+        }
+      } finally {
+        setLoggingInWith(null);
       }
-    } finally {
-      setIsLoggingIn(false);
-    }
-  }, [isLoggingIn]);
+    },
+    [isLoggingIn],
+  );
 
   return (
     <View
@@ -126,10 +178,10 @@ export default function OnboardingScreen() {
         <Pressable
           className="flex-row items-center justify-center bg-[#1DB954] py-4 active:opacity-90 disabled:opacity-60"
           disabled={isLoggingIn}
-          onPress={handleSpotifyLogin}
+          onPress={() => handleLogin("spotify")}
           accessibilityRole="button"
         >
-          {isLoggingIn ? (
+          {loggingInWith === "spotify" ? (
             <ActivityIndicator color="#000000" />
           ) : (
             <>
@@ -140,9 +192,31 @@ export default function OnboardingScreen() {
             </>
           )}
         </Pressable>
+        {(["google", "apple"] as const)
+          .filter((provider) => extraSignIns[provider])
+          .map((provider) => (
+            <Pressable
+              key={provider}
+              className="mt-3 flex-row items-center justify-center bg-white py-4 active:opacity-90 disabled:opacity-60"
+              disabled={isLoggingIn}
+              onPress={() => handleLogin(provider)}
+              accessibilityRole="button"
+            >
+              {loggingInWith === provider ? (
+                <ActivityIndicator color="#000000" />
+              ) : (
+                <>
+                  <Text className="mr-3 text-[18px] font-bold text-black">
+                    {SIGN_INS[provider].label}
+                  </Text>
+                  <FontAwesome5 name={SIGN_INS[provider].icon} size={20} color="#000000" />
+                </>
+              )}
+            </Pressable>
+          ))}
         <Text className="mt-3 text-center text-[12px] leading-4 text-[#777777]">
           Mimic reads your playlists to find songs to learn from. It is not affiliated
-          with Spotify.
+          with Spotify, YouTube or Apple.
         </Text>
       </View>
 

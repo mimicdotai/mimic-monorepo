@@ -208,6 +208,27 @@ async def _borrow_playlist_tracks(session: AsyncSession, playlist: Playlist, pla
 
 async def sync_user_playlists(session: AsyncSession, user_id: uuid.UUID) -> dict:
     logger.info("Starting playlist sync for user %s", user_id)
+    spotify_connected = await session.scalar(
+        select(SpotifyCredential.id).where(SpotifyCredential.user_id == user_id)
+    )
+    if spotify_connected is None:
+        # An account without Spotify: its music comes from Apple Music or YouTube Music.
+        from app.services.apple_music import has_apple_music, sync_apple_music_playlists
+
+        if await has_apple_music(session, user_id):
+            return await sync_apple_music_playlists(session, user_id)
+        from app.services.youtube_music import has_youtube_music, sync_youtube_music_playlists
+
+        if await has_youtube_music(session, user_id):
+            return await sync_youtube_music_playlists(session, user_id)
+        return {
+            "playlists_synced": 0,
+            "tracks_synced": 0,
+            "playlists_removed": 0,
+            "playlists_skipped": 0,
+            "skipped_playlists": [],
+            "synced_at": datetime.now(UTC).isoformat(),
+        }
     granted_scopes = await _load_granted_scopes(session, user_id)
     ensure_playlist_scopes(granted_scopes)
     access_token = await get_valid_spotify_access_token(session, user_id)

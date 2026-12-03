@@ -3,6 +3,7 @@ import { Alert, Linking } from "react-native";
 
 import { ApiError } from "../api/client";
 import { pausePlayback, playTrackFrom } from "../api/tracks";
+import { isYouTubeTrack, YouTubePlaybackError } from "../youtube/player";
 
 export function formatTimestamp(ms: number): string {
   const totalSeconds = Math.max(0, Math.floor(ms / 1000));
@@ -16,6 +17,23 @@ export async function playSongMoment(spotifyTrackId: string, positionMs: number)
   // Start a moment early so the line isn't clipped.
   const startMs = Math.max(0, positionMs - 500);
   const label = formatTimestamp(positionMs);
+
+  if (isYouTubeTrack(spotifyTrackId)) {
+    try {
+      await playTrackFrom(spotifyTrackId, startMs);
+      return true;
+    } catch (error) {
+      // A newer tap or the close button ended this one: nothing to explain.
+      const silent = error instanceof YouTubePlaybackError && /started|closed/.test(error.message);
+      if (!silent) {
+        Alert.alert(
+          "Can't play this line",
+          error instanceof YouTubePlaybackError ? error.message : "YouTube could not play this video.",
+        );
+      }
+      return false;
+    }
+  }
 
   try {
     await playTrackFrom(spotifyTrackId, startMs);
@@ -105,6 +123,18 @@ export function clipEndsAt(askedAt: number, startMs: number, endMs: number | nul
   return askedAt + clipLengthMs(startMs, endMs) + CLIP_LATENCY_MS;
 }
 
+/** The half second every play starts early, so the first word is not clipped. */
+const LEAD_IN_MS = 500;
+
+/**
+ * The time to count a line's length from. Spotify starts some time after it is asked, so its
+ * clock runs from the request. The YouTube player reports the moment it really starts, so
+ * for a YouTube song the clock runs from now, which is when that report came in.
+ */
+export function clipClock(spotifyTrackId: string, askedAt: number): number {
+  return isYouTubeTrack(spotifyTrackId) ? Date.now() - CLIP_LATENCY_MS + LEAD_IN_MS : askedAt;
+}
+
 /**
  * Play just one lyric line: start the song at the line and pause Spotify when the line ends
  * (about five seconds later when the song does not say where it ends).
@@ -119,7 +149,7 @@ export async function playLineClip(
   if (!(await playSongMoment(spotifyTrackId, startMs))) {
     return;
   }
-  const stopAt = clipEndsAt(askedAt, startMs, endMs);
+  const stopAt = clipEndsAt(clipClock(spotifyTrackId, askedAt), startMs, endMs);
   clipTimer = setTimeout(
     () => {
       clipTimer = null;

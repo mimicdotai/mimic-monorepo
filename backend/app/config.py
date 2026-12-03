@@ -89,6 +89,29 @@ class Settings(BaseSettings):
     # Contact address shown on the public privacy policy page (/privacy).
     support_email: str | None = None
 
+    # Apple sign-in and Apple Music. All four come from the Apple Developer account:
+    # the team id, the id of a key with "Sign in with Apple" and "MusicKit" enabled, that
+    # key's .p8 file contents, and the Services ID used for Sign in with Apple on the web.
+    apple_team_id: str | None = None
+    apple_key_id: str | None = None
+    apple_private_key: str | None = None
+    apple_services_id: str | None = None
+
+    # Google sign-in with read access to YouTube playlists (YouTube Music). Both come from a
+    # "Web application" OAuth client in the Google Cloud console.
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+
+    @property
+    def google_configured(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
+
+    @property
+    def apple_configured(self) -> bool:
+        return bool(
+            self.apple_team_id and self.apple_key_id and self.apple_private_key and self.apple_services_id
+        )
+
     s3_url: str | None = None
     s3_access_id: str | None = None
     s3_secret_access_key: str | None = None

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { pausePlayback, playTrackFrom } from "../api/tracks";
-import { cancelClipPause, clipEndsAt, playSongMoment } from "./playMoment";
+import { cancelClipPause, clipClock, clipEndsAt, playSongMoment } from "./playMoment";
 
 const REPEATS = 3;
 
@@ -51,7 +51,10 @@ export function useLineLoop(spotifyTrackId: string | undefined) {
           return;
         }
         // Each repeat ends exactly where a single "Play line" would.
-        const wait = Math.max(clipEndsAt(askedAt, startMs, endMs) - Date.now(), 300);
+        const wait = Math.max(
+          clipEndsAt(clipClock(spotifyTrackId, askedAt), startMs, endMs) - Date.now(),
+          300,
+        );
         await new Promise((resolve) => setTimeout(resolve, wait));
         if (run.current !== mine) {
           return;

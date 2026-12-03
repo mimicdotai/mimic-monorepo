@@ -1,3 +1,10 @@
+import {
+  isYouTubePlayerActive,
+  isYouTubeTrack,
+  finishYouTubeClip,
+  playYouTubeFrom,
+  youTubeVideoId,
+} from "../youtube/player";
 import { apiFetch } from "./client";
 
 export type TrackLyricsDetail = {
@@ -31,11 +38,18 @@ export function fetchTracks(language?: string): Promise<TracksListResponse> {
   return apiFetch<TracksListResponse>(`/tracks${query}`);
 }
 
-/** Start the song in the user's Spotify at a given moment. */
-export function playTrackFrom(
+/**
+ * Start the song at a given moment: in the user's Spotify, or for a YouTube Music song in
+ * the app's own YouTube player.
+ */
+export async function playTrackFrom(
   spotifyTrackId: string,
   positionMs: number,
 ): Promise<{ playing: boolean }> {
+  if (isYouTubeTrack(spotifyTrackId)) {
+    await playYouTubeFrom(youTubeVideoId(spotifyTrackId), positionMs);
+    return { playing: true };
+  }
   return apiFetch(`/tracks/${spotifyTrackId}/play`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -43,7 +57,11 @@ export function playTrackFrom(
   });
 }
 
-/** Pause whatever the user's Spotify is playing. */
-export function pausePlayback(): Promise<{ playing: boolean }> {
+/** Pause whatever is playing: the app's YouTube player if it is up, otherwise Spotify. */
+export async function pausePlayback(): Promise<{ playing: boolean }> {
+  if (isYouTubePlayerActive()) {
+    finishYouTubeClip();
+    return { playing: false };
+  }
   return apiFetch("/tracks/pause", { method: "POST" });
 }

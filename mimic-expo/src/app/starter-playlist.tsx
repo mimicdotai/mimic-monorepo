@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useMusicService } from "../lib/music/service";
 import { OnboardingProgress } from "../components/onboarding/OnboardingProgress";
 import { ApiError } from "../lib/api/client";
 import { setSelectedPlaylistId } from "../lib/onboarding/preferences";
@@ -41,6 +42,7 @@ function describe(playlist: StarterPlaylist): string {
 /** Onboarding step after picking a language: offer one playlist to start with. */
 export default function StarterPlaylistScreen() {
   const insets = useSafeAreaInsets();
+  const onSpotify = useMusicService() === "spotify";
   const isOnboarding = useLocalSearchParams<{ onboarding?: string }>().onboarding === "1";
   const [playlist, setPlaylist] = useState<StarterPlaylist | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -133,7 +135,8 @@ export default function StarterPlaylistScreen() {
           Start with this playlist
         </Text>
         <Text className="mt-2 text-[16px] leading-6 text-[#888888]">
-          Follow it on Spotify. Mimic turns these songs into your first flashcards.
+          {onSpotify ? "Follow it on Spotify. " : ""}Mimic turns these songs into your first
+          flashcards.
         </Text>
 
         <View className="mt-6 flex-row border border-white p-4">
@@ -203,8 +206,10 @@ export default function StarterPlaylistScreen() {
             <ActivityIndicator color="#000000" />
           ) : (
             <>
-              <Text className="mr-3 text-[18px] font-bold text-black">Follow on Spotify</Text>
-              <FontAwesome5 name="spotify" size={20} color="#000000" />
+              <Text className="mr-3 text-[18px] font-bold text-black">
+                {onSpotify ? "Follow on Spotify" : "Add this playlist"}
+              </Text>
+              {onSpotify ? <FontAwesome5 name="spotify" size={20} color="#000000" /> : null}
             </>
           )}
         </Pressable>

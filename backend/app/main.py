@@ -8,7 +8,7 @@ from starlette.responses import Response
 
 from app.config import get_settings
 from app.logging_config import setup_logging
-from app.routers import auth, flashcards, lyrics, playlists, public, site, tracks
+from app.routers import apple, auth, flashcards, google, lyrics, playlists, public, site, tracks
 
 setup_logging()
 logger = logging.getLogger(__name__)
@@ -37,6 +37,8 @@ app = FastAPI(title="Mimic API")
 app.add_middleware(RequestLoggingMiddleware)
 
 app.include_router(auth.router)
+app.include_router(apple.router)
+app.include_router(google.router)
 app.include_router(playlists.router)
 app.include_router(tracks.router)
 app.include_router(lyrics.router)
