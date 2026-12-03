@@ -1,8 +1,10 @@
+import { type MusicService, setMusicService } from "../music/service";
 import { apiFetch } from "./client";
 
 export type User = {
   id: string;
-  spotify_id: string;
+  spotify_id: string | null;
+  music_service?: MusicService;
   display_name: string | null;
   email: string | null;
   spotify_uri: string | null;
@@ -11,6 +13,9 @@ export type User = {
   preferred_language: string | null;
 };
 
-export function fetchCurrentUser(): Promise<User> {
-  return apiFetch<User>("/auth/me");
+export async function fetchCurrentUser(): Promise<User> {
+  const user = await apiFetch<User>("/auth/me");
+  // Remembered app-wide: it decides which playback controls and wording are shown.
+  setMusicService(user.music_service);
+  return user;
 }

@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { fetchReviewStreak, type ReviewStreak } from "../lib/api/flashcards";
 import { fetchCurrentUser, type User } from "../lib/api/user";
+import { musicServiceBadge, useMusicService } from "../lib/music/service";
 import {
   isWallpaperUnlocked,
   rewardDays,
@@ -20,6 +21,7 @@ import {
  */
 export default function RewardsScreen() {
   const insets = useSafeAreaInsets();
+  const musicService = useMusicService();
   const [streak, setStreak] = useState<ReviewStreak | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [index, setIndex] = useState(0);
@@ -120,7 +122,7 @@ export default function RewardsScreen() {
           <Text className="flex-1 text-[15px] font-bold text-[#1DB954]" numberOfLines={1}>
             {user?.display_name ?? "Username"}
           </Text>
-          <FontAwesome5 name="spotify" size={18} color="#1DB954" />
+          <FontAwesome5 name={musicServiceBadge(musicService).icon} size={18} color="#1DB954" />
         </View>
         <View
           className="flex-row items-center border border-white px-3 py-2"

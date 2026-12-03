@@ -1,6 +1,6 @@
 import logging
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
@@ -12,7 +12,11 @@ from app.auth.deps import get_current_user
 from app.db.models import Playlist, PlaylistTrack, User
 from app.db.session import get_session
 from app.services.lyrics import sync_user_lyrics_task
-from app.services.playlists import sync_user_playlists, sync_user_playlists_task
+from app.services.playlists import (
+    _borrow_playlist_tracks,
+    sync_user_playlists,
+    sync_user_playlists_task,
+)
 from app.services.spotify_tokens import get_valid_spotify_access_token
 from app.services.starter_playlists import (
     fetch_starter_playlist,
@@ -137,6 +141,56 @@ async def _stored_starter_tracks(session: AsyncSession, spotify_id: str) -> list
     return tracks
 
 
+async def _starter_source(session: AsyncSession, spotify_id: str) -> Playlist | None:
+    """The most complete copy of a starter playlist that any account has synced."""
+    return await session.scalar(
+        select(Playlist)
+        .where(Playlist.spotify_id == spotify_id, Playlist.track_count > 0)
+        .order_by(Playlist.track_count.desc())
+        .limit(1)
+    )
+
+
+async def _stored_starter_playlist(session: AsyncSession, spotify_id: str) -> StarterPlaylistResponse:
+    """The starter playlist for an account without Spotify, read from what Mimic already holds."""
+    source = await _starter_source(session, spotify_id)
+    if source is None:
+        return StarterPlaylistResponse(available=False)
+    stored = await _stored_starter_tracks(session, spotify_id)
+    return StarterPlaylistResponse(
+        available=True,
+        spotify_id=spotify_id,
+        name=source.name,
+        description=source.description,
+        image_url=source.image_url,
+        track_count=len(stored) or None,
+        tracks=stored[:STARTER_PREVIEW_TRACKS],
+    )
+
+
+async def _copy_starter_playlist(session: AsyncSession, user: User, spotify_id: str) -> int:
+    """Add the starter playlist to an account that has no Spotify library to follow it in."""
+    source = await _starter_source(session, spotify_id)
+    if source is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Starter playlist is not available")
+    playlist = await session.scalar(
+        select(Playlist).where(Playlist.user_id == user.id, Playlist.spotify_id == spotify_id)
+    )
+    if playlist is None:
+        playlist = Playlist(user_id=user.id, spotify_id=spotify_id, name=source.name)
+        session.add(playlist)
+    playlist.name = source.name
+    playlist.description = source.description
+    playlist.image_url = source.image_url
+    playlist.spotify_uri = source.spotify_uri
+    playlist.owner_spotify_id = source.owner_spotify_id
+    playlist.synced_at = datetime.now(UTC)
+    await session.flush()
+    copied = await _borrow_playlist_tracks(session, playlist, {"id": spotify_id})
+    await session.commit()
+    return copied or 0
+
+
 @router.get("/starter", response_model=StarterPlaylistResponse)
 async def get_starter_playlist(
     current_user: Annotated[User, Depends(get_current_user)],
@@ -146,6 +200,8 @@ async def get_starter_playlist(
     spotify_id = starter_playlist_id(current_user.preferred_language)
     if spotify_id is None:
         return StarterPlaylistResponse(available=False)
+    if current_user.spotify_id is None:
+        return await _stored_starter_playlist(session, spotify_id)
     try:
         access_token = await get_valid_spotify_access_token(session, current_user.id)
         playlist = await fetch_starter_playlist(access_token, spotify_id)
@@ -182,6 +238,10 @@ async def save_starter_playlist(
     spotify_id = starter_playlist_id(current_user.preferred_language)
     if spotify_id is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No starter playlist for this language")
+    if current_user.spotify_id is None:
+        copied = await _copy_starter_playlist(session, current_user, spotify_id)
+        background_tasks.add_task(sync_user_lyrics_task, current_user.id)
+        return StarterPlaylistSaveResponse(saved=True, tracks_synced=copied)
     try:
         access_token = await get_valid_spotify_access_token(session, current_user.id)
         await follow_playlist(access_token, spotify_id)

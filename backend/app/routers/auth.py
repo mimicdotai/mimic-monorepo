@@ -48,7 +48,9 @@ class ExchangeRequest(BaseModel):
 
 class UserResponse(BaseModel):
     id: uuid.UUID
-    spotify_id: str
+    spotify_id: str | None = None
+    # "spotify" or "apple_music": which service the account signs in with.
+    music_service: str = "spotify"
     display_name: str | None = None
     email: str | None = None
     spotify_uri: str | None = None
@@ -207,6 +209,7 @@ async def read_current_user(current_user: Annotated[User, Depends(get_current_us
     return UserResponse(
         id=current_user.id,
         spotify_id=current_user.spotify_id,
+        music_service=current_user.music_service,
         display_name=current_user.display_name,
         email=current_user.email,
         spotify_uri=current_user.spotify_uri,

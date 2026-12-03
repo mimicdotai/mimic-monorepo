@@ -21,6 +21,7 @@ import { fetchLanguages, type SupportedLanguage } from "../../lib/api/languages"
 import { syncLyrics } from "../../lib/api/lyrics";
 import { syncPlaylists } from "../../lib/api/playlists";
 import { fetchCurrentUser, type User } from "../../lib/api/user";
+import { musicServiceBadge, useMusicService } from "../../lib/music/service";
 import { clearAccessToken } from "../../lib/auth/token";
 
 const STORE_URL = "market://details?id=com.mimic.learn";
@@ -61,6 +62,7 @@ function MenuRow({
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
+  const musicService = useMusicService();
   const studyLanguage = useStudyLanguage();
   const [user, setUser] = useState<User | null>(null);
   const [languages, setLanguages] = useState<SupportedLanguage[]>([]);
@@ -137,7 +139,7 @@ export default function SettingsScreen() {
           <Text className="flex-1 text-[15px] font-bold text-[#1DB954]" numberOfLines={1}>
             {user?.display_name ?? "Username"}
           </Text>
-          <FontAwesome5 name="spotify" size={18} color="#1DB954" />
+          <FontAwesome5 name={musicServiceBadge(musicService).icon} size={18} color="#1DB954" />
         </View>
         <Pressable
           className="mr-2 flex-row items-center border border-white px-3 py-2 active:opacity-70"

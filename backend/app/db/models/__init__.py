@@ -1,3 +1,4 @@
+from app.db.models.apple_music_credential import AppleMusicCredential
 from app.db.models.feedback import Feedback
 from app.db.models.flashcard import Flashcard
 from app.db.models.flashcard_review import FlashcardReview
@@ -12,6 +13,7 @@ from app.db.models.user_active_day import UserActiveDay
 __all__ = [
     "User",
     "SpotifyCredential",
+    "AppleMusicCredential",
     "Playlist",
     "PlaylistTrack",
     "TrackLyrics",

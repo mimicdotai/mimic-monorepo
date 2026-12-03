@@ -10,6 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 if TYPE_CHECKING:
+    from app.db.models.apple_music_credential import AppleMusicCredential
     from app.db.models.flashcard import Flashcard
     from app.db.models.playlist import Playlist
     from app.db.models.spotify_credential import SpotifyCredential
@@ -18,7 +19,9 @@ if TYPE_CHECKING:
 class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "users"
 
-    spotify_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    # Exactly one of these identifies the account: Spotify login or Sign in with Apple.
+    spotify_id: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
+    apple_id: Mapped[str | None] = mapped_column(String(128), unique=True, index=True)
     display_name: Mapped[str | None] = mapped_column(String(256))
     email: Mapped[str | None] = mapped_column(String(320))
     spotify_uri: Mapped[str | None] = mapped_column(String(128))
@@ -33,6 +36,11 @@ class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         uselist=False,
         cascade="all, delete-orphan",
     )
+    apple_music_credentials: Mapped[AppleMusicCredential | None] = relationship(
+        back_populates="user",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
     playlists: Mapped[list[Playlist]] = relationship(
         back_populates="user",
         cascade="all, delete-orphan",
@@ -41,3 +49,8 @@ class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         back_populates="user",
         cascade="all, delete-orphan",
     )
+
+    @property
+    def music_service(self) -> str:
+        """Which music service the account signs in with: "spotify" or "apple_music"."""
+        return "spotify" if self.spotify_id else "apple_music"
