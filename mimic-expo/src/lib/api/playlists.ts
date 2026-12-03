@@ -26,9 +26,19 @@ export type PlaylistTrack = {
   lyrics_language: string | null;
 };
 
+/** A song of a playlist that cannot be shown for the study language, and why. */
+export type TrackWithoutLyrics = {
+  name: string;
+  artists: string[];
+  reason: "pending" | "not_found" | "instrumental" | "other_language";
+};
+
 export type PlaylistDetail = Playlist & {
   preferred_language: string | null;
   tracks: PlaylistTrack[];
+  tracks_without_lyrics?: TrackWithoutLyrics[];
+  /** How many songs are still waiting for their lyrics to be looked up. */
+  lyrics_pending?: number;
 };
 
 export type SyncResult = {

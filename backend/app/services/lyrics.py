@@ -3,7 +3,7 @@ import time
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select, true
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -101,7 +101,12 @@ async def _apply_fetched_lyrics(
     return fetched.status
 
 
-async def _tracks_needing_lyrics(session: AsyncSession, user_id: uuid.UUID) -> list[PendingTrack]:
+async def _tracks_needing_lyrics(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    playlist_id: uuid.UUID | None = None,
+) -> list[PendingTrack]:
     settled_ids = select(TrackLyrics.spotify_track_id).where(
         TrackLyrics.status.in_(FINAL_LYRICS_STATUSES),
         TrackLyrics.needs_refetch.is_(False),
@@ -125,6 +130,7 @@ async def _tracks_needing_lyrics(session: AsyncSession, user_id: uuid.UUID) -> l
                 and_(TrackLyrics.status == "not_found", TrackLyrics.track_name != PlaylistTrack.name),
             )
         )
+        .where(Playlist.id == playlist_id if playlist_id is not None else true())
         # Never-fetched tracks first, then cached excerpts to upgrade, then old misses.
         .order_by(
             TrackLyrics.id.is_not(None),
@@ -152,14 +158,15 @@ async def sync_user_lyrics(
     user_id: uuid.UUID,
     *,
     max_seconds: float | None = None,
+    playlist_id: uuid.UUID | None = None,
 ) -> dict:
-    """Fetch lyrics for the user's tracks that have none cached.
+    """Fetch lyrics for the user's tracks that have none cached (all, or one playlist's).
 
     ``max_seconds`` bounds how long one call may run; tracks not reached stay pending and are
     reported in ``tracks_pending``.
     """
     synced_at = datetime.now(UTC)
-    pending_tracks = await _tracks_needing_lyrics(session, user_id)
+    pending_tracks = await _tracks_needing_lyrics(session, user_id, playlist_id=playlist_id)
     if not pending_tracks:
         logger.info("All playlist tracks already have cached lyrics for user %s — skipping", user_id)
         return {
@@ -259,3 +266,66 @@ async def sync_user_lyrics_task(user_id: uuid.UUID) -> None:
             await session.rollback()
             raise
     logger.info("Background lyrics sync finished for user %s", user_id)
+
+
+# Playlists whose lyrics are being fetched right now, so opening one twice starts one fetch.
+_playlists_in_progress: set[uuid.UUID] = set()
+PLAYLIST_LYRICS_BUDGET_SECONDS = 120.0
+
+
+async def sync_playlist_lyrics_task(user_id: uuid.UUID, playlist_id: uuid.UUID) -> None:
+    """Fetch lyrics for one playlist ahead of the rest: the one the person is looking at."""
+    if playlist_id in _playlists_in_progress:
+        return
+    _playlists_in_progress.add(playlist_id)
+    try:
+        async with async_session_factory() as session:
+            await sync_user_lyrics(
+                session,
+                user_id,
+                max_seconds=PLAYLIST_LYRICS_BUDGET_SECONDS,
+                playlist_id=playlist_id,
+            )
+    except Exception:
+        logger.exception("Lyrics fetch for playlist %s failed", playlist_id)
+    finally:
+        _playlists_in_progress.discard(playlist_id)
+
+
+async def playlist_tracks_without_lyrics(
+    session: AsyncSession,
+    playlist_id: uuid.UUID,
+    *,
+    language: str | None,
+    limit: int = 30,
+) -> tuple[list[dict], int]:
+    """A playlist's songs that cannot be shown for a study language, and why.
+
+    Returns the songs (name, artists, reason) and how many of them are still waiting for
+    their lyrics to be looked up. Reasons: "pending", "not_found", "instrumental",
+    "other_language".
+    """
+    rows = await session.execute(
+        select(PlaylistTrack.name, PlaylistTrack.artists, TrackLyrics.status, TrackLyrics.lyrics_language, TrackLyrics.track_name)
+        .outerjoin(TrackLyrics, TrackLyrics.spotify_track_id == PlaylistTrack.spotify_track_id)
+        .where(PlaylistTrack.playlist_id == playlist_id)
+        .order_by(PlaylistTrack.position)
+    )
+    missing: list[dict] = []
+    pending = 0
+    wanted = (language or "").lower()
+    for name, artists, status, lyrics_language, looked_up_as in rows.all():
+        if status == "found":
+            if not wanted or (lyrics_language or "").lower() == wanted:
+                continue
+            reason = "other_language"
+        elif status is None or (status == "not_found" and looked_up_as != name):
+            reason = "pending"
+            pending += 1
+        elif status == "instrumental":
+            reason = "instrumental"
+        else:
+            reason = "not_found"
+        if len(missing) < limit:
+            missing.append({"name": name, "artists": list(artists or []), "reason": reason})
+    return missing, pending

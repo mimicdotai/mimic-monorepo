@@ -11,7 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.deps import get_current_user
 from app.db.models import Playlist, PlaylistTrack, User
 from app.db.session import get_session
-from app.services.lyrics import sync_user_lyrics_task
+from app.services.lyrics import (
+    playlist_tracks_without_lyrics,
+    sync_playlist_lyrics_task,
+    sync_user_lyrics_task,
+)
 from app.services.playlists import (
     _borrow_playlist_tracks,
     sync_user_playlists,
@@ -56,9 +60,20 @@ class PlaylistResponse(BaseModel):
     synced_at: datetime | None = None
 
 
+class TrackWithoutLyrics(BaseModel):
+    name: str
+    artists: list[str] = []
+    # "pending" (still being looked up), "not_found", "instrumental" or "other_language".
+    reason: str
+
+
 class PlaylistDetailResponse(PlaylistResponse):
     preferred_language: str | None = None
     tracks: list[PlaylistTrackResponse]
+    # Songs of the playlist that are not in ``tracks``, with the reason, so an empty or
+    # short list can be explained.
+    tracks_without_lyrics: list[TrackWithoutLyrics] = []
+    lyrics_pending: int = 0
 
 
 class SkippedPlaylist(BaseModel):
@@ -267,6 +282,7 @@ async def save_starter_playlist(
 @router.get("/{playlist_id}", response_model=PlaylistDetailResponse)
 async def get_playlist(
     playlist_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
     current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ):
@@ -301,6 +317,13 @@ async def get_playlist(
             for track in filtered
         ]
 
+    missing, pending = await playlist_tracks_without_lyrics(
+        session, playlist_id, language=current_user.preferred_language
+    )
+    if pending:
+        # Lyrics for the playlist being looked at go first, ahead of the rest of the library.
+        background_tasks.add_task(sync_playlist_lyrics_task, current_user.id, playlist_id)
+
     return PlaylistDetailResponse(
         id=playlist.id,
         spotify_id=playlist.spotify_id,
@@ -314,6 +337,8 @@ async def get_playlist(
         synced_at=playlist.synced_at,
         preferred_language=current_user.preferred_language,
         tracks=tracks,
+        tracks_without_lyrics=[TrackWithoutLyrics(**song) for song in missing],
+        lyrics_pending=pending,
     )
 
 

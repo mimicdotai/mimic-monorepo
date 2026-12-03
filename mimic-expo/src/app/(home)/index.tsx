@@ -42,6 +42,7 @@ import {
   type ReviewStreak,
 } from "../../lib/api/flashcards";
 import { fetchCurrentUser, type User } from "../../lib/api/user";
+import { SongsWithoutLyrics } from "../../components/home/SongsWithoutLyrics";
 import { musicServiceBadge, useMusicService } from "../../lib/music/service";
 import { computeFlashcardStats } from "../../lib/flashcards/browse";
 import {
@@ -470,7 +471,7 @@ export default function HomeScreen() {
       return "This playlist has no songs yet. If you just signed in, they are still being brought in: come back in a minute.";
     }
 
-    return `This playlist has ${imported} ${imported === 1 ? "song" : "songs"}, but none with ${languageName} lyrics yet. Lyrics are looked up after you sign in and can take a few minutes. Otherwise, try another playlist or language.`;
+    return `This playlist has ${imported} ${imported === 1 ? "song" : "songs"}, but none with ${languageName} lyrics yet.`;
   }, [
     playlists,
     selectedPlaylistId,
@@ -616,6 +617,9 @@ export default function HomeScreen() {
                 <Text className="mt-3 text-center text-[14px] text-[#666666]">
                   Filtered by {languageCodeToLabel(appliedLanguageFilter)} lyrics
                 </Text>
+              ) : null}
+              {selectedPlaylistId && !showSaved && tracks.length === 0 && !searchQuery.trim() ? (
+                <SongsWithoutLyrics playlistId={selectedPlaylistId} onSongsFound={setTracks} />
               ) : null}
             </View>
           ) : (
