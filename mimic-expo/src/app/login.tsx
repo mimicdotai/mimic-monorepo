@@ -78,13 +78,27 @@ export default function OnboardingScreen() {
 
   useEffect(() => {
     let cancelled = false;
-    fetchExtraSignIns().then((available) => {
-      if (!cancelled) {
-        setExtraSignIns(available);
-      }
-    });
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    // The server can be briefly unreachable (while it restarts after an update). Ask again a
+    // few times so the other sign-in buttons are not missing for the whole visit.
+    const ask = (attempt: number) => {
+      fetchExtraSignIns().then((available) => {
+        if (cancelled) {
+          return;
+        }
+        if (available) {
+          setExtraSignIns(available);
+        } else if (attempt < 6) {
+          timer = setTimeout(() => ask(attempt + 1), 3000);
+        }
+      });
+    };
+    ask(1);
     return () => {
       cancelled = true;
+      if (timer) {
+        clearTimeout(timer);
+      }
     };
   }, []);
 
