@@ -95,17 +95,17 @@ export type ExtraSignIns = { apple: boolean; google: boolean };
 
 /**
  * Which sign-ins besides Spotify the server has set up. A button is only shown once its
- * service is ready on the server.
+ * service is ready on the server. Null when the server could not be asked.
  */
-export async function fetchExtraSignIns(): Promise<ExtraSignIns> {
+export async function fetchExtraSignIns(): Promise<ExtraSignIns | null> {
   try {
     const response = await fetch(`${API_BASE_URL}/auth/providers`);
     if (!response.ok) {
-      return { apple: false, google: false };
+      return null;
     }
     const data = (await response.json()) as Partial<ExtraSignIns>;
     return { apple: data.apple === true, google: data.google === true };
   } catch {
-    return { apple: false, google: false };
+    return null;
   }
 }
