@@ -122,3 +122,35 @@ def test_artwork_without_a_size_template_is_kept_as_is() -> None:
     ]
     assert artwork_images(None) is None
     assert not is_apple_music_id("2Cn6FDEepWuWmwAnaU3rBN")
+
+
+@pytest.mark.parametrize(
+    "mangle",
+    [
+        lambda pem: pem,  # as downloaded
+        lambda pem: pem.replace("\n", " "),  # line breaks became spaces
+        lambda pem: pem.replace("\n", ""),  # line breaks removed
+        lambda pem: pem.replace("\n", "\\n"),  # literal backslash-n
+        lambda pem: '"' + pem.replace("\n", "\\n") + '"',  # quoted
+        lambda pem: "".join(pem.splitlines()[1:-1]),  # only the body, no BEGIN/END lines
+        lambda pem: pem.replace("\n", "\r\n") + "\r\n\r\n",  # Windows line ends
+    ],
+)
+def test_private_key_is_read_however_it_was_pasted(apple_key, monkeypatch, mangle) -> None:
+    import os
+
+    pem = os.environ["APPLE_PRIVATE_KEY"].replace("\\n", "\n").strip()
+    monkeypatch.setenv("APPLE_PRIVATE_KEY", mangle(pem))
+    get_settings.cache_clear()
+    apple._developer_token = None
+    claims = jwt.decode(apple.developer_token(), apple_key, algorithms=["ES256"])
+    assert claims["iss"] == "TEAM123456"
+
+
+def test_unreadable_private_key_is_reported_without_echoing_it(apple_key, monkeypatch) -> None:
+    monkeypatch.setenv("APPLE_PRIVATE_KEY", "not a key at all")
+    get_settings.cache_clear()
+    apple._developer_token = None
+    with pytest.raises(apple.AppleNotConfiguredError) as error:
+        apple.developer_token()
+    assert "not a key" not in str(error.value)

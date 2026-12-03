@@ -5,6 +5,7 @@ One key from the Apple Developer account signs two kinds of token:
 - the MusicKit developer token, sent with every Apple Music API request.
 """
 
+import re
 import secrets
 import time
 from urllib.parse import urlencode
@@ -43,18 +44,40 @@ def _require(settings: Settings) -> Settings:
     return settings
 
 
+_PEM_BEGIN = "-----BEGIN PRIVATE KEY-----"
+_PEM_END = "-----END PRIVATE KEY-----"
+
+
 def _private_key(settings: Settings) -> str:
-    # Hosting dashboards often store a multi-line secret with literal "\n" in it.
-    return (settings.apple_private_key or "").replace("\\n", "\n").strip() + "\n"
+    """The .p8 key as a well-formed PEM, however the hosting dashboard stored it.
+
+    Pasting a multi-line secret into a settings form often turns its line breaks into
+    spaces or literal "\\n", wraps it in quotes, or loses the BEGIN/END lines. Only the
+    base64 body matters, so it is taken out and framed again.
+    """
+    raw = (settings.apple_private_key or "").replace("\\n", "\n").strip().strip("\"'")
+    body = re.sub(r"-----[A-Z ]+-----", "", raw)
+    body = re.sub(r"[^A-Za-z0-9+/=]", "", body)
+    if not body:
+        raise AppleNotConfiguredError("The Apple private key on the server is empty")
+    lines = [body[start : start + 64] for start in range(0, len(body), 64)]
+    return "\n".join([_PEM_BEGIN, *lines, _PEM_END]) + "\n"
 
 
 def _sign(settings: Settings, claims: dict) -> str:
-    return jwt.encode(
-        claims,
-        _private_key(settings),
-        algorithm="ES256",
-        headers={"kid": settings.apple_key_id},
-    )
+    try:
+        return jwt.encode(
+            claims,
+            _private_key(settings),
+            algorithm="ES256",
+            headers={"kid": settings.apple_key_id},
+        )
+    except (ValueError, TypeError, jwt.PyJWTError) as exc:
+        # Never echo key material; say what to fix instead.
+        raise AppleNotConfiguredError(
+            "The Apple private key on the server could not be read. "
+            "Paste the whole .p8 file into APPLE_PRIVATE_KEY again."
+        ) from exc
 
 
 def developer_token() -> str:
