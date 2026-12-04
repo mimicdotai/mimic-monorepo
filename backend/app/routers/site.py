@@ -2,10 +2,11 @@
 
 from html import escape
 
-from fastapi import APIRouter
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse, HTMLResponse
 
 from app.config import get_settings
+from app.services.starter_playlists import starter_cover_path
 
 router = APIRouter(tags=["site"], include_in_schema=False)
 
@@ -326,3 +327,12 @@ window.mimicPause = function () {
 def apple_music_player_page() -> HTMLResponse:
     """The hidden Apple Music player the app uses to play a line of an Apple Music song."""
     return HTMLResponse(_APPLE_MUSIC_PLAYER_PAGE, headers={"Cache-Control": "public, max-age=300"})
+
+
+@router.get("/starter-covers/{language}.jpg")
+def starter_cover(language: str) -> FileResponse:
+    """The cover picture of a language's starter playlist."""
+    path = starter_cover_path(language)
+    if path is None:
+        raise HTTPException(status_code=404, detail="No cover for this language")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
