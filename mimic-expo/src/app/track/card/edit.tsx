@@ -24,8 +24,8 @@ import {
   updateFlashcard,
 } from "../../../lib/api/flashcards";
 import { speakText, stopActiveAudio } from "../../../lib/flashcards/audio";
-import { useLineEnd } from "../../../lib/lyrics/useLyricTimings";
-import { playLineClip } from "../../../lib/spotify/playMoment";
+import { useCardMoment, useLineEnd } from "../../../lib/lyrics/useLyricTimings";
+import { formatTimestamp, playLineClip } from "../../../lib/spotify/playMoment";
 import {
   clearFlashcardDraft,
   draftToCreateRequest,
@@ -209,13 +209,20 @@ export default function EditCardScreen() {
     );
   }, [draft, isDeleting]);
 
-  const snippetEndMs = useLineEnd(draft?.spotifyTrackId, draft?.lyricSnippetStartMs ?? null);
+  // The moment saved with the card, or for a card saved without one (made before the song's
+  // timings had loaded, or before the song could be played) the line's first moment.
+  const snippetStartMs = useCardMoment({
+    spotifyTrackId: draft?.spotifyTrackId,
+    exampleLyric: draft?.exampleLyric,
+    savedStartMs: draft?.lyricSnippetStartMs,
+  });
+  const snippetEndMs = useLineEnd(draft?.spotifyTrackId, snippetStartMs);
 
   const handlePlaySnippet = useCallback(async () => {
     // With a known moment, play the real song there; otherwise read the line aloud.
-    if (draft && draft.lyricSnippetStartMs != null) {
+    if (draft && snippetStartMs != null) {
       setIsPlayingSnippet(true);
-      await playLineClip(draft.spotifyTrackId, draft.lyricSnippetStartMs, snippetEndMs);
+      await playLineClip(draft.spotifyTrackId, snippetStartMs, snippetEndMs);
       setIsPlayingSnippet(false);
       return;
     }
@@ -233,7 +240,7 @@ export default function EditCardScreen() {
     } finally {
       setIsPlayingSnippet(false);
     }
-  }, [draft]);
+  }, [draft, snippetEndMs, snippetStartMs]);
 
   const handlePlayExample = useCallback(async () => {
     if (!draft?.exampleLyric.trim()) {
@@ -284,7 +291,8 @@ export default function EditCardScreen() {
 
   const readingPreview = draft.reading ? `(${draft.reading})` : "";
   const sourceLabel = `${draft.trackName} — ${draft.artistName}`;
-  const snippetTimeLabel = draft.lyricSnippetLabel ?? "—";
+  const snippetTimeLabel =
+    snippetStartMs != null ? formatTimestamp(snippetStartMs) : (draft.lyricSnippetLabel ?? "—");
 
   return (
     <KeyboardAvoidingView
@@ -463,7 +471,7 @@ export default function EditCardScreen() {
                 )}
               </View>
               <Text className="text-[15px] text-white">
-                {draft.lyricSnippetStartMs != null ? "Play in song" : "Lyric snippet"}
+                {snippetStartMs != null ? "Play in song" : "Lyric snippet"}
               </Text>
             </View>
             <Text className="text-[15px] text-[#888888]">{snippetTimeLabel}</Text>
