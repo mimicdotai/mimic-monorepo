@@ -26,6 +26,7 @@ from app.services.spotify_tokens import get_valid_spotify_access_token
 from app.services.starter_playlists import (
     fetch_starter_playlist,
     follow_playlist,
+    starter_cover_url,
     starter_playlist_id,
     starter_youtube_playlist_id,
 )
@@ -104,7 +105,11 @@ async def list_playlists(
         .where(Playlist.user_id == current_user.id)
         .order_by(Playlist.name.asc())
     )
-    return result.scalars().all()
+    playlists = [PlaylistResponse.model_validate(playlist, from_attributes=True) for playlist in result.scalars().all()]
+    for playlist in playlists:
+        # A YouTube starter playlist shows Mimic's own cover, not its first video's thumbnail.
+        playlist.image_url = starter_cover_url(playlist.spotify_id) or playlist.image_url
+    return playlists
 
 
 class StarterTrack(BaseModel):
@@ -173,7 +178,7 @@ async def _youtube_starter_playlist(session: AsyncSession, user: User) -> Starte
     if playlist is None or not playlist["songs"]:
         return StarterPlaylistResponse(available=False)
     songs = playlist["songs"]
-    cover = (songs[0]["album_images"] or [{}])[0].get("url")
+    cover = starter_cover_url(f"yt.{youtube_id}") or (songs[0]["album_images"] or [{}])[0].get("url")
     return StarterPlaylistResponse(
         available=True,
         spotify_id=f"yt.{youtube_id}",
@@ -396,7 +401,7 @@ async def get_playlist(
         public=playlist.public,
         collaborative=playlist.collaborative,
         track_count=len(tracks),
-        image_url=playlist.image_url,
+        image_url=starter_cover_url(playlist.spotify_id) or playlist.image_url,
         synced_at=playlist.synced_at,
         preferred_language=current_user.preferred_language,
         tracks=tracks,

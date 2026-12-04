@@ -39,3 +39,29 @@ def test_youtube_starter_playlists_are_read_from_links_and_ids() -> None:
     assert parse_youtube_playlist_id("PLU9RA-gK9RwU") == "PLU9RA-gK9RwU"
     assert parse_youtube_playlist_id("  ") is None
     assert parse_youtube_playlist_id("not a playlist!") is None
+
+
+def test_youtube_starter_playlists_have_their_own_covers(monkeypatch) -> None:
+    from app.config import get_settings
+    from app.services.starter_playlists import starter_cover_path, starter_cover_url
+
+    for name, value in {
+        "SPOTIFY_CLIENT_ID": "id",
+        "SPOTIFY_CLIENT_SECRET": "client-secret-value",
+        "JWT_SECRET_KEY": "jwt-secret-value-jwt-secret-value",
+        "TOKEN_ENCRYPTION_KEY": "token-key-value",
+        "PUBLIC_API_URL": "https://api.example.com/",
+    }.items():
+        monkeypatch.setenv(name, value)
+    get_settings.cache_clear()
+    try:
+        for language in ("ja", "de", "ko", "es", "fr", "it"):
+            assert starter_cover_path(language) is not None
+        assert starter_cover_url("yt.PLQALhOSN6_g4") == "https://api.example.com/starter-covers/ja.jpg"
+        assert starter_cover_url("yt.PLe7Mta7S3cvc") == "https://api.example.com/starter-covers/it.jpg"
+        assert starter_cover_url("yt.someOtherPlaylist") is None
+        assert starter_cover_url("2Cn6FDEepWuWmwAnaU3rBN") is None
+        assert starter_cover_path("../x") is None
+        assert starter_cover_path("ru") is None
+    finally:
+        get_settings.cache_clear()

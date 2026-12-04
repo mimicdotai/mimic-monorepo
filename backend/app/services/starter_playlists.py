@@ -6,6 +6,7 @@ it follows the playlist on the user's Spotify account so the normal library sync
 """
 
 import re
+from pathlib import Path
 from dataclasses import dataclass
 
 import httpx
@@ -145,3 +146,31 @@ def starter_youtube_playlist_ids() -> set[str]:
     """Every YouTube starter playlist id, whatever the language."""
     configured = get_settings().starter_youtube_playlists
     return {playlist_id for value in configured.values() if (playlist_id := parse_youtube_playlist_id(value))}
+
+
+STARTER_COVERS_DIR = Path(__file__).resolve().parent.parent / "data" / "starter_covers"
+
+
+def starter_cover_path(language: str) -> Path | None:
+    """The cover picture drawn for a language's starter playlist, if there is one."""
+    code = (language or "").strip().lower()
+    if not re.fullmatch(r"[a-z]{2}", code):
+        return None
+    path = STARTER_COVERS_DIR / f"{code}.jpg"
+    return path if path.is_file() else None
+
+
+def starter_cover_url(playlist_id: str | None) -> str | None:
+    """Mimic's own cover for a YouTube starter playlist, as a public address.
+
+    A YouTube playlist has no cover of its own to read, only the thumbnail of its first
+    video. None for any other playlist, or when the server's public address is not set.
+    """
+    base = (get_settings().public_api_url or "").rstrip("/")
+    if not base or not playlist_id or not playlist_id.startswith("yt."):
+        return None
+    youtube_id = playlist_id[len("yt.") :]
+    for language, value in get_settings().starter_youtube_playlists.items():
+        if parse_youtube_playlist_id(value) == youtube_id and starter_cover_path(language):
+            return f"{base}/starter-covers/{language.lower()}.jpg"
+    return None
