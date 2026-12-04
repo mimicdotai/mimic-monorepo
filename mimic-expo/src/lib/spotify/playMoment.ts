@@ -2,8 +2,8 @@ import { Alert, Linking } from "react-native";
 
 
 import { ApiError } from "../api/client";
-import { pausePlayback, playTrackFrom } from "../api/tracks";
-import { AppleMusicPlaybackError, isAppleMusicTrackId } from "../appleMusic/player";
+import { pausePlayback, playsOnAppleMusic, playTrackFrom } from "../api/tracks";
+import { AppleMusicPlaybackError } from "../appleMusic/player";
 import { isYouTubeTrack, YouTubePlaybackError } from "../youtube/player";
 
 export function formatTimestamp(ms: number): string {
@@ -15,7 +15,7 @@ export function formatTimestamp(ms: number): string {
 
 /** Songs played by a player inside the app, which reports the moment it really starts. */
 function playsInsideMimic(trackId: string): boolean {
-  return isYouTubeTrack(trackId) || isAppleMusicTrackId(trackId);
+  return isYouTubeTrack(trackId) || playsOnAppleMusic(trackId);
 }
 
 /** Play the song in Spotify starting at the given moment, explaining what to do if it can't. */

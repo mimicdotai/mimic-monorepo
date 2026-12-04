@@ -6,7 +6,7 @@ from typing import Annotated
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.deps import get_current_user
@@ -294,6 +294,17 @@ async def save_starter_playlist(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No starter playlist for this language")
         try:
             added = await add_public_playlist(session, current_user.id, youtube_id)
+            # An account made before YouTube starter playlists existed was given a copy of the
+            # Spotify one, whose songs it cannot play. The YouTube one takes its place.
+            old_spotify_starter = starter_playlist_id(current_user.preferred_language)
+            if old_spotify_starter:
+                await session.execute(
+                    delete(Playlist).where(
+                        Playlist.user_id == current_user.id,
+                        Playlist.spotify_id == old_spotify_starter,
+                    )
+                )
+                await session.commit()
         except (ValueError, YouTubeError, httpx.HTTPError) as exc:
             logger.warning("Could not add YouTube starter playlist %s: %s", youtube_id, exc)
             raise HTTPException(

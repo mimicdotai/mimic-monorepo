@@ -1,10 +1,11 @@
 import {
-  appleMusicSongId,
   isAppleMusicPlayerActive,
   isAppleMusicTrackId,
   pauseAppleMusic,
   playAppleMusicFrom,
+  resolveAppleMusicSong,
 } from "../appleMusic/player";
+import { getMusicService } from "../music/service";
 import {
   isYouTubePlayerActive,
   isYouTubeTrack,
@@ -45,6 +46,17 @@ export function fetchTracks(language?: string): Promise<TracksListResponse> {
   return apiFetch<TracksListResponse>(`/tracks${query}`);
 }
 
+/**
+ * Whether a song is played by the app's Apple Music player: an Apple Music song, or for an
+ * Apple Music account a song stored under its Spotify id (a starter playlist).
+ */
+export function playsOnAppleMusic(trackId: string): boolean {
+  if (isAppleMusicTrackId(trackId)) {
+    return true;
+  }
+  return getMusicService() === "apple_music" && !isYouTubeTrack(trackId);
+}
+
 /** Which player was asked to play last, so "pause" reaches the right one. */
 let lastPlayer: "spotify" | "youtube" | "apple" = "spotify";
 
@@ -64,12 +76,12 @@ export async function playTrackFrom(
     await playYouTubeFrom(youTubeVideoId(spotifyTrackId), positionMs);
     return { playing: true };
   }
-  if (isAppleMusicTrackId(spotifyTrackId)) {
+  if (playsOnAppleMusic(spotifyTrackId)) {
     if (isYouTubePlayerActive()) {
       finishYouTubeClip();
     }
     lastPlayer = "apple";
-    await playAppleMusicFrom(appleMusicSongId(spotifyTrackId), positionMs);
+    await playAppleMusicFrom(await resolveAppleMusicSong(spotifyTrackId), positionMs);
     return { playing: true };
   }
   lastPlayer = "spotify";

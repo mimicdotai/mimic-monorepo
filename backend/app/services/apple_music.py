@@ -279,3 +279,61 @@ async def sync_apple_music_playlists(session: AsyncSession, user_id: uuid.UUID) 
         "skipped_playlists": [],
         "synced_at": synced_at.isoformat(),
     }
+
+
+SEARCH_LENGTH_TOLERANCE_MS = 3000
+
+
+def pick_catalog_song(
+    candidates: list[dict], *, name: str, artists: list[str], duration_ms: int | None
+) -> str | None:
+    """The catalogue song that is this recording: same artist and title, and the same length.
+
+    Lyric timings only fit the same recording, so a live or remixed version of another
+    length is not accepted when the length is known.
+    """
+    from app.services.lrclib_api import _fold, clean_track_title
+
+    wanted_title = _fold(clean_track_title(name))
+    wanted_artists = [_fold(artist) for artist in artists if _fold(artist)]
+    # Closest length first; at the same distance a title that matches as written beats one
+    # that only matches once "(Live)" and the like are taken off.
+    best: tuple[int, int, str] | None = None
+    for candidate in candidates:
+        attributes = candidate.get("attributes") or {}
+        song_id = str(candidate.get("id") or "")
+        if not song_id or _fold(clean_track_title(attributes.get("name") or "")) != wanted_title:
+            continue
+        decorated = 0 if _fold(attributes.get("name")) == _fold(name) else 1
+        artist = f" {_fold(attributes.get('artistName'))} "
+        if wanted_artists and not any(f" {wanted} " in artist for wanted in wanted_artists):
+            continue
+        length = attributes.get("durationInMillis")
+        if duration_ms and length:
+            distance = abs(int(length) - duration_ms)
+            if distance > SEARCH_LENGTH_TOLERANCE_MS:
+                continue
+        else:
+            distance = SEARCH_LENGTH_TOLERANCE_MS
+        if best is None or (distance, decorated) < best[:2]:
+            best = (distance, decorated, song_id)
+    return best[2] if best else None
+
+
+async def find_catalog_song(
+    *, name: str, artists: list[str], duration_ms: int | None, storefront: str | None
+) -> str | None:
+    """Search Apple Music's catalogue for a song known by title and artist."""
+    term = " ".join([name, *(artists[:1])]).strip()
+    if not term:
+        return None
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        response = await client.get(
+            f"{APPLE_MUSIC_API}/v1/catalog/{storefront or 'us'}/search",
+            params={"term": term, "types": "songs", "limit": 15},
+            headers={"Authorization": f"Bearer {developer_token()}"},
+        )
+    if response.is_error:
+        raise AppleMusicError(response.status_code, response.text[:200])
+    songs = ((response.json().get("results") or {}).get("songs") or {}).get("data") or []
+    return pick_catalog_song(songs, name=name, artists=artists, duration_ms=duration_ms)

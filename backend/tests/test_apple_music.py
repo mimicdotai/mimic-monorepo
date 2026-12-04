@@ -166,3 +166,23 @@ def test_apples_refusal_says_what_to_check() -> None:
     assert apple._token_error_message(httpx.Response(500, text="oops")) == (
         "Apple could not complete the sign-in (500)."
     )
+
+
+def test_catalogue_song_must_be_the_same_recording() -> None:
+    from app.services.apple_music import pick_catalog_song
+
+    def song(song_id, name, artist, ms):
+        return {"id": song_id, "attributes": {"name": name, "artistName": artist, "durationInMillis": ms}}
+
+    results = [
+        song("1", "Viking (Live)", "Mrs. GREEN APPLE", 240000),
+        song("2", "Viking", "Someone Else", 184000),
+        song("3", "Viking", "Mrs. GREEN APPLE", 250000),  # another version, wrong length
+        song("4", "Viking", "Mrs. GREEN APPLE", 184300),
+        song("5", "Viking", "Mrs. GREEN APPLE", 185900),
+    ]
+    assert pick_catalog_song(results, name="Viking", artists=["Mrs. GREEN APPLE"], duration_ms=184000) == "4"
+    # Without a known length the title and artist decide.
+    assert pick_catalog_song(results, name="Viking", artists=["Mrs. GREEN APPLE"], duration_ms=None) == "3"
+    assert pick_catalog_song(results, name="Other", artists=["Mrs. GREEN APPLE"], duration_ms=184000) is None
+    assert pick_catalog_song([], name="Viking", artists=["Mrs. GREEN APPLE"], duration_ms=184000) is None
