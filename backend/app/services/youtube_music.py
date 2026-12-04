@@ -11,7 +11,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.encryption import decrypt_token, encrypt_token
@@ -415,6 +415,7 @@ async def sync_youtube_music_playlists(session: AsyncSession, user_id: uuid.UUID
             delete(Playlist).where(Playlist.user_id == user_id, Playlist.spotify_id.in_(removed))
         )
     await session.commit()
+    await replace_spotify_starters(session, user_id)
     logger.info(
         "YouTube Music sync complete for user %s: %d playlists, %d tracks, %d removed",
         user_id,
@@ -438,18 +439,55 @@ async def fetch_public_playlist(session: AsyncSession, user_id: uuid.UUID, youtu
     Returns {"name", "description", "songs"} or None when YouTube does not have it.
     """
     access_token = await get_valid_google_access_token(session, user_id)
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        page = await _get(client, access_token, "playlists", {"part": "snippet", "id": youtube_id})
-        items = page.get("items") or []
-        if not items:
-            return None
-        snippet = items[0].get("snippet") or {}
-        songs = await _playlist_songs(client, access_token, youtube_id)
-    return {
-        "name": snippet.get("title") or "Starter playlist",
-        "description": snippet.get("description") or None,
-        "songs": songs,
-    }
+    fetched: dict | None = None
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            page = await _get(client, access_token, "playlists", {"part": "snippet", "id": youtube_id})
+            items = page.get("items") or []
+            if items:
+                snippet = items[0].get("snippet") or {}
+                fetched = {
+                    "name": snippet.get("title") or "Starter playlist",
+                    "description": snippet.get("description") or None,
+                    "songs": await _playlist_songs(client, access_token, youtube_id),
+                }
+    except (YouTubeError, httpx.HTTPError) as exc:
+        logger.warning("YouTube would not list playlist %s: %s", youtube_id, exc)
+    if fetched and fetched["songs"]:
+        return fetched
+    # YouTube only lists a private playlist for its owner. If the owner uses Mimic, their
+    # synced copy holds the same songs.
+    return await _stored_playlist_copy(session, youtube_id) or fetched
+
+
+_SONG_FIELDS = (
+    "spotify_track_id",
+    "name",
+    "artists",
+    "album_name",
+    "album_images",
+    "duration_ms",
+    "spotify_uri",
+)
+
+
+async def _stored_playlist_copy(session: AsyncSession, youtube_id: str) -> dict | None:
+    """The most complete copy of a YouTube playlist that any account has synced."""
+    source = await session.scalar(
+        select(Playlist)
+        .where(Playlist.spotify_id == f"{ID_PREFIX}{youtube_id}", Playlist.track_count > 0)
+        .order_by(Playlist.track_count.desc(), Playlist.synced_at.desc())
+        .limit(1)
+    )
+    if source is None:
+        return None
+    rows = await session.execute(
+        select(PlaylistTrack).where(PlaylistTrack.playlist_id == source.id).order_by(PlaylistTrack.position)
+    )
+    songs = [{field: getattr(track, field) for field in _SONG_FIELDS} for track in rows.scalars().all()]
+    if not songs:
+        return None
+    return {"name": source.name, "description": source.description, "songs": songs}
 
 
 async def add_public_playlist(session: AsyncSession, user_id: uuid.UUID, youtube_id: str) -> int:
@@ -469,3 +507,66 @@ async def add_public_playlist(session: AsyncSession, user_id: uuid.UUID, youtube
     )
     await session.commit()
     return len(playlist["songs"])
+
+
+def _song_key(name: str, artists: list[str] | None) -> tuple[str, str]:
+    from app.services.lrclib_api import _fold, clean_track_title
+
+    return _fold(clean_track_title(name or "")), _fold((artists or [""])[0])
+
+
+async def replace_spotify_starters(session: AsyncSession, user_id: uuid.UUID) -> int:
+    """Swap a YouTube account's copies of Spotify starter playlists for the YouTube ones.
+
+    Accounts made before YouTube starter playlists existed were given a copy of the Spotify
+    playlist, whose songs a YouTube account cannot play. The YouTube playlist takes its place
+    and the person's cards move over to the same songs on YouTube. Returns how many playlists
+    were replaced.
+    """
+    from app.config import get_settings
+    from app.db.models import Flashcard
+    from app.services.starter_playlists import starter_playlist_id, starter_youtube_playlist_id
+
+    replaced = 0
+    for language in get_settings().starter_youtube_playlists:
+        spotify_id = starter_playlist_id(language)
+        youtube_id = starter_youtube_playlist_id(language)
+        if not spotify_id or not youtube_id:
+            continue
+        old = await session.scalar(
+            select(Playlist).where(Playlist.user_id == user_id, Playlist.spotify_id == spotify_id)
+        )
+        if old is None:
+            continue
+        try:
+            await add_public_playlist(session, user_id, youtube_id)
+        except (ValueError, YouTubeError, httpx.HTTPError) as exc:
+            logger.info("Keeping Spotify starter %s for user %s: %s", spotify_id, user_id, exc)
+            continue
+
+        new_tracks = await session.execute(
+            select(PlaylistTrack.spotify_track_id, PlaylistTrack.name, PlaylistTrack.artists)
+            .join(Playlist, Playlist.id == PlaylistTrack.playlist_id)
+            .where(Playlist.user_id == user_id, Playlist.spotify_id == f"{ID_PREFIX}{youtube_id}")
+        )
+        on_youtube = {_song_key(name, artists): track_id for track_id, name, artists in new_tracks.all()}
+        old_tracks = await session.execute(
+            select(PlaylistTrack.spotify_track_id, PlaylistTrack.name, PlaylistTrack.artists).where(
+                PlaylistTrack.playlist_id == old.id
+            )
+        )
+        for old_id, name, artists in old_tracks.all():
+            new_id = on_youtube.get(_song_key(name, artists))
+            if new_id:
+                # Cards made from the unplayable copy now point at the song that can be played.
+                await session.execute(
+                    update(Flashcard)
+                    .where(Flashcard.user_id == user_id, Flashcard.spotify_track_id == old_id)
+                    .values(spotify_track_id=new_id)
+                )
+        await session.delete(old)
+        await session.commit()
+        replaced += 1
+    if replaced:
+        logger.info("Replaced %d Spotify starter playlists with YouTube ones for user %s", replaced, user_id)
+    return replaced
