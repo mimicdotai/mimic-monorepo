@@ -118,3 +118,30 @@ async def follow_playlist(access_token: str, spotify_id: str) -> None:
             headers={"Authorization": f"Bearer {access_token}"},
         )
     _raise_for_error(response)
+
+
+_YOUTUBE_LIST = re.compile(r"[?&]list=([A-Za-z0-9_-]+)")
+_YOUTUBE_ID = re.compile(r"^[A-Za-z0-9_-]{10,64}$")
+
+
+def parse_youtube_playlist_id(value: str | None) -> str | None:
+    """Accept a bare YouTube playlist id or a music.youtube.com/playlist?list=... link."""
+    text = (value or "").strip()
+    if not text:
+        return None
+    match = _YOUTUBE_LIST.search(text)
+    if match:
+        return match.group(1)
+    return text if _YOUTUBE_ID.fullmatch(text) else None
+
+
+def starter_youtube_playlist_id(language: str | None) -> str | None:
+    """The YouTube playlist suggested for a study language, if one is set up."""
+    configured = get_settings().starter_youtube_playlists
+    return parse_youtube_playlist_id(configured.get((language or "").strip().lower()))
+
+
+def starter_youtube_playlist_ids() -> set[str]:
+    """Every YouTube starter playlist id, whatever the language."""
+    configured = get_settings().starter_youtube_playlists
+    return {playlist_id for value in configured.values() if (playlist_id := parse_youtube_playlist_id(value))}

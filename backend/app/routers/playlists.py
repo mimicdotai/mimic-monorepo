@@ -3,9 +3,10 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
+import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.deps import get_current_user
@@ -26,7 +27,9 @@ from app.services.starter_playlists import (
     fetch_starter_playlist,
     follow_playlist,
     starter_playlist_id,
+    starter_youtube_playlist_id,
 )
+from app.services.youtube_music import YouTubeError, add_public_playlist, fetch_public_playlist
 from app.services.spotify_api import SpotifyApiError
 from app.services.tracks import list_playlist_tracks_with_lyrics
 
@@ -156,6 +159,39 @@ async def _stored_starter_tracks(session: AsyncSession, spotify_id: str) -> list
     return tracks
 
 
+async def _youtube_starter_playlist(session: AsyncSession, user: User) -> StarterPlaylistResponse:
+    """The starter playlist for someone on YouTube Music, read from YouTube with their sign-in."""
+    youtube_id = starter_youtube_playlist_id(user.preferred_language)
+    if youtube_id is None:
+        return StarterPlaylistResponse(available=False)
+    try:
+        playlist = await fetch_public_playlist(session, user.id, youtube_id)
+    except (ValueError, YouTubeError, httpx.HTTPError) as exc:
+        # A suggestion that cannot be shown must never block onboarding.
+        logger.warning("YouTube starter playlist %s unavailable: %s", youtube_id, exc)
+        return StarterPlaylistResponse(available=False)
+    if playlist is None or not playlist["songs"]:
+        return StarterPlaylistResponse(available=False)
+    songs = playlist["songs"]
+    cover = (songs[0]["album_images"] or [{}])[0].get("url")
+    return StarterPlaylistResponse(
+        available=True,
+        spotify_id=f"yt.{youtube_id}",
+        name=playlist["name"],
+        description=playlist["description"],
+        image_url=cover,
+        track_count=len(songs),
+        tracks=[
+            StarterTrack(
+                name=song["name"],
+                artists=song["artists"],
+                image_url=(song["album_images"] or [{}])[-1].get("url"),
+            )
+            for song in songs[:STARTER_PREVIEW_TRACKS]
+        ],
+    )
+
+
 async def _starter_source(session: AsyncSession, spotify_id: str) -> Playlist | None:
     """The most complete copy of a starter playlist that any account has synced."""
     return await session.scalar(
@@ -212,6 +248,8 @@ async def get_starter_playlist(
     session: Annotated[AsyncSession, Depends(get_session)],
 ):
     """The playlist suggested during onboarding for the user's study language, if one is set up."""
+    if current_user.music_service == "youtube_music":
+        return await _youtube_starter_playlist(session, current_user)
     spotify_id = starter_playlist_id(current_user.preferred_language)
     if spotify_id is None:
         return StarterPlaylistResponse(available=False)
@@ -250,6 +288,31 @@ async def save_starter_playlist(
     session: Annotated[AsyncSession, Depends(get_session)],
 ):
     """Save the starter playlist to the user's Spotify library and bring its songs into Mimic."""
+    if current_user.music_service == "youtube_music":
+        youtube_id = starter_youtube_playlist_id(current_user.preferred_language)
+        if youtube_id is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No starter playlist for this language")
+        try:
+            added = await add_public_playlist(session, current_user.id, youtube_id)
+            # An account made before YouTube starter playlists existed was given a copy of the
+            # Spotify one, whose songs it cannot play. The YouTube one takes its place.
+            old_spotify_starter = starter_playlist_id(current_user.preferred_language)
+            if old_spotify_starter:
+                await session.execute(
+                    delete(Playlist).where(
+                        Playlist.user_id == current_user.id,
+                        Playlist.spotify_id == old_spotify_starter,
+                    )
+                )
+                await session.commit()
+        except (ValueError, YouTubeError, httpx.HTTPError) as exc:
+            logger.warning("Could not add YouTube starter playlist %s: %s", youtube_id, exc)
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="YouTube could not provide the playlist",
+            ) from exc
+        background_tasks.add_task(sync_user_lyrics_task, current_user.id)
+        return StarterPlaylistSaveResponse(saved=True, tracks_synced=added)
     spotify_id = starter_playlist_id(current_user.preferred_language)
     if spotify_id is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No starter playlist for this language")

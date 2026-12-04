@@ -131,6 +131,33 @@ async function loadTokens(): Promise<Tokens> {
   return tokens;
 }
 
+const catalogSongs = new Map<string, string | null>();
+
+/**
+ * The Apple Music catalogue id for a song Mimic stores under another service's id (a
+ * starter playlist song). Asked from the server once per song.
+ */
+export async function resolveAppleMusicSong(trackId: string): Promise<string> {
+  if (isAppleMusicTrackId(trackId)) {
+    return appleMusicSongId(trackId);
+  }
+  if (!catalogSongs.has(trackId)) {
+    try {
+      const found = await apiFetch<{ song_id: string | null }>(
+        `/tracks/${encodeURIComponent(trackId)}/apple-music-song`,
+      );
+      catalogSongs.set(trackId, found.song_id);
+    } catch {
+      throw new AppleMusicPlaybackError("Apple Music could not be searched for this song. Please try again.");
+    }
+  }
+  const songId = catalogSongs.get(trackId);
+  if (!songId) {
+    throw new AppleMusicPlaybackError("This recording was not found on Apple Music.");
+  }
+  return songId;
+}
+
 /** Forget the signed-in person's tokens (on sign-out). */
 export function resetAppleMusicPlayer(): void {
   tokens = null;

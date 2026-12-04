@@ -399,12 +399,16 @@ async def sync_youtube_music_playlists(session: AsyncSession, user_id: uuid.UUID
                 synced_playlists += 1
                 break
 
-    # Only YouTube playlists are cleaned up here: a starter playlist added in Mimic stays.
+    # Only the person's own YouTube playlists are cleaned up here. A starter playlist added in
+    # Mimic is not in their YouTube library, so it would otherwise look like a removed one.
+    from app.services.starter_playlists import starter_youtube_playlist_ids
+
+    starters = {f"{ID_PREFIX}{youtube_id}" for youtube_id in starter_youtube_playlist_ids()}
     existing = await session.execute(select(Playlist.spotify_id).where(Playlist.user_id == user_id))
     removed = {
         playlist_id
         for playlist_id in existing.scalars().all()
-        if is_youtube_id(playlist_id) and playlist_id not in seen_ids
+        if is_youtube_id(playlist_id) and playlist_id not in seen_ids and playlist_id not in starters
     }
     if removed:
         await session.execute(
@@ -426,3 +430,42 @@ async def sync_youtube_music_playlists(session: AsyncSession, user_id: uuid.UUID
         "skipped_playlists": [],
         "synced_at": synced_at.isoformat(),
     }
+
+
+async def fetch_public_playlist(session: AsyncSession, user_id: uuid.UUID, youtube_id: str) -> dict | None:
+    """A playlist anyone can see (a Mimic starter playlist), read with the person's own sign-in.
+
+    Returns {"name", "description", "songs"} or None when YouTube does not have it.
+    """
+    access_token = await get_valid_google_access_token(session, user_id)
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        page = await _get(client, access_token, "playlists", {"part": "snippet", "id": youtube_id})
+        items = page.get("items") or []
+        if not items:
+            return None
+        snippet = items[0].get("snippet") or {}
+        songs = await _playlist_songs(client, access_token, youtube_id)
+    return {
+        "name": snippet.get("title") or "Starter playlist",
+        "description": snippet.get("description") or None,
+        "songs": songs,
+    }
+
+
+async def add_public_playlist(session: AsyncSession, user_id: uuid.UUID, youtube_id: str) -> int:
+    """Bring a public playlist's songs into the person's Mimic library. Returns how many."""
+    playlist = await fetch_public_playlist(session, user_id, youtube_id)
+    if playlist is None or not playlist["songs"]:
+        raise ValueError("The starter playlist is not available right now")
+    await _store_playlist(
+        session,
+        user_id,
+        playlist_id=f"{ID_PREFIX}{youtube_id}"[:64],
+        name=playlist["name"],
+        description=playlist["description"],
+        link=f"https://music.youtube.com/playlist?list={youtube_id}",
+        songs=playlist["songs"],
+        synced_at=datetime.now(UTC),
+    )
+    await session.commit()
+    return len(playlist["songs"])

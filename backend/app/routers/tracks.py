@@ -385,3 +385,59 @@ async def list_tracks(
         language=normalized_language,
         tracks=tracks,
     )
+
+
+class AppleMusicSongResponse(BaseModel):
+    # Apple Music catalogue id of this song, or None when Apple Music does not have it.
+    song_id: str | None = None
+
+
+@router.get("/{spotify_track_id}/apple-music-song", response_model=AppleMusicSongResponse)
+async def apple_music_song(
+    spotify_track_id: str,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Where a song stored under another service's id lives on Apple Music.
+
+    Used to play a line of a starter-playlist song for someone who listens on Apple Music.
+    The answer is looked up once and then shared by everyone.
+    """
+    from sqlalchemy import select
+
+    from app.auth.apple import AppleNotConfiguredError
+    from app.db.models import AppleMusicCredential, PlaylistTrack, TrackLink
+    from app.services.apple_music import ID_PREFIX, AppleMusicError, find_catalog_song
+
+    if spotify_track_id.startswith(ID_PREFIX):
+        song_id = spotify_track_id[len(ID_PREFIX) :]
+        return AppleMusicSongResponse(song_id=song_id if song_id.isdigit() else None)
+
+    link = await session.get(TrackLink, spotify_track_id)
+    if link is not None:
+        return AppleMusicSongResponse(song_id=link.apple_song_id)
+
+    track = await session.scalar(
+        select(PlaylistTrack).where(PlaylistTrack.spotify_track_id == spotify_track_id).limit(1)
+    )
+    if track is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Track not found")
+    storefront = await session.scalar(
+        select(AppleMusicCredential.storefront).where(AppleMusicCredential.user_id == current_user.id)
+    )
+    try:
+        song_id = await find_catalog_song(
+            name=track.name,
+            artists=list(track.artists or []),
+            duration_ms=track.duration_ms,
+            storefront=storefront,
+        )
+    except (AppleNotConfiguredError, AppleMusicError, httpx.HTTPError) as exc:
+        # Not stored: a failed search says nothing about whether the song exists.
+        logger.warning("Apple Music search failed for %s: %s", spotify_track_id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY, detail="Apple Music could not be searched"
+        ) from exc
+    session.add(TrackLink(spotify_track_id=spotify_track_id, apple_song_id=song_id))
+    await session.commit()
+    return AppleMusicSongResponse(song_id=song_id)

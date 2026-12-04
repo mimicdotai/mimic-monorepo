@@ -53,7 +53,10 @@ export function canPlayInSong(service: MusicService, trackId: string | null | un
     // Only songs from Apple's catalogue (numeric ids) can be played; uploads cannot.
     return /^am\.\d+$/.test(trackId ?? "");
   }
-  return service === "spotify";
+  // A song stored under its Spotify id (a starter playlist): Spotify plays it for a Spotify
+  // account, and for an Apple Music account the same song is found in Apple's catalogue.
+  // YouTube has no affordable way to look a song up, so a YouTube Music account cannot.
+  return service === "spotify" || service === "apple_music";
 }
 
 /** The icon and name to show next to the account, per service. */
