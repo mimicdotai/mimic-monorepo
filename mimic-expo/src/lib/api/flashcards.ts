@@ -119,6 +119,18 @@ export function fetchFlashcards(
   );
 }
 
+export type KeyWordsResponse = {
+  created: { id: string; front_word: string; meaning: string }[];
+};
+
+/** Make cards for the song's key words in one go; answers with what was added. */
+export function addKeyWords(spotifyTrackId: string): Promise<KeyWordsResponse> {
+  return apiFetch<KeyWordsResponse>("/flashcards/key-words", {
+    method: "POST",
+    body: JSON.stringify({ spotify_track_id: spotifyTrackId }),
+  });
+}
+
 export function generateFlashcard(
   request: GenerateFlashcardRequest,
 ): Promise<GenerateFlashcardResponse> {

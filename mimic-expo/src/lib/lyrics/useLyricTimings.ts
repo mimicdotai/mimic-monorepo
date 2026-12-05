@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { fetchLyricsTimings } from "../api/lyrics";
 import { canPlayInSong, useMusicService } from "../music/service";
-import { lyricLineKey, type LyricsSelection } from "./formatLyrics";
+import { lyricLineKey, verseSelectionId, type LyricsSelection } from "./formatLyrics";
 
 /** Line text -> every moment (ms) it is sung, in song order. */
 type Timings = ReadonlyMap<string, number[]>;
@@ -187,5 +187,27 @@ export function useLyricTimings(spotifyTrackId: string | undefined, stanzas: str
     [timings],
   );
 
-  return { startMsFor, endMsFor };
+  /** When every shown line is sung, for following along; a repeated line gets its own repeat. */
+  const lineStarts = useMemo(() => {
+    const starts: { lineId: string; startMs: number }[] = [];
+    if (!playable || !timings) {
+      return starts;
+    }
+    const seen = new Map<string, number>();
+    stanzas.forEach((stanza, stanzaIndex) => {
+      stanza.split("\n").forEach((line, lineIndex) => {
+        const key = lyricLineKey(line);
+        const moments = timings.get(key);
+        const earlier = seen.get(key) ?? 0;
+        seen.set(key, earlier + 1);
+        // A line shown more often than it is timed has no moment of its own.
+        if (moments && earlier < moments.length) {
+          starts.push({ lineId: verseSelectionId(stanzaIndex, lineIndex), startMs: moments[earlier] });
+        }
+      });
+    });
+    return starts;
+  }, [playable, stanzas, timings]);
+
+  return { startMsFor, endMsFor, lineStarts };
 }

@@ -23,6 +23,7 @@ from app.services.playlists import (
     sync_user_playlists_task,
 )
 from app.services.spotify_tokens import get_valid_spotify_access_token
+from app.services.song_knowledge import count_known, learner_card_words, song_words
 from app.services.starter_playlists import (
     fetch_starter_playlist,
     follow_playlist,
@@ -49,6 +50,9 @@ class PlaylistTrackResponse(BaseModel):
     position: int
     added_at: datetime | None = None
     lyrics_language: str | None = None
+    # How many different meaningful words the song has, and how many the learner has a card for.
+    words_total: int = 0
+    words_known: int = 0
 
 
 class PlaylistResponse(BaseModel):
@@ -369,8 +373,13 @@ async def get_playlist(
             current_user.id,
             language=current_user.preferred_language,
         )
+        language = current_user.preferred_language.strip().lower()
+        card_words = await learner_card_words(session, current_user.id, language)
+        vocabulary = {track.id: song_words(track.lyrics_body or "", language) for track in filtered}
         tracks = [
             PlaylistTrackResponse(
+                words_total=len(vocabulary[track.id]),
+                words_known=count_known(vocabulary[track.id], card_words),
                 id=track.id,
                 spotify_track_id=track.spotify_track_id,
                 name=track.name,

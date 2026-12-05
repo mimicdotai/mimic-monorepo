@@ -55,6 +55,31 @@ import {
   setSelectedPlaylistId,
 } from "../../lib/onboarding/preferences";
 
+/**
+ * How much of a song's vocabulary the learner already has cards for: a thin bar and
+ * "12 of 85 words", so a song at the right level is easy to spot.
+ */
+function KnownWords({ known, total }: { known?: number; total?: number }) {
+  if (!total) {
+    return null;
+  }
+  const have = Math.min(known ?? 0, total);
+  const percent = Math.round((have / total) * 100);
+  return (
+    <View
+      className="mt-1.5 flex-row items-center"
+      accessibilityLabel={`You have cards for ${have} of ${total} words, ${percent} percent`}
+    >
+      <View className="h-1 w-16 bg-[#222222]">
+        <View className="h-1 bg-[#1DB954]" style={{ width: `${percent}%` }} />
+      </View>
+      <Text className="ml-2 text-[11px] font-bold text-[#777777]">
+        {have > 0 ? `${percent}% · ${have} of ${total} words` : `${total} words to learn`}
+      </Text>
+    </View>
+  );
+}
+
 function TrackRow({
   track,
   onPress,
@@ -77,6 +102,7 @@ function TrackRow({
         <Text className="mt-0.5 text-[14px] text-[#888888]" numberOfLines={1}>
           {track.artists.join(", ")}
         </Text>
+        <KnownWords known={track.words_known} total={track.words_total} />
       </View>
       <View
         className="h-10 w-10 items-center justify-center rounded-full bg-[#222222]"

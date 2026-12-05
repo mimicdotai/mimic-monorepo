@@ -6,6 +6,7 @@ import {
   resolveAppleMusicSong,
 } from "../appleMusic/player";
 import { getMusicService } from "../music/service";
+import { startClock, stopClock } from "../playback/clock";
 import {
   isYouTubePlayerActive,
   isYouTubeTrack,
@@ -74,6 +75,7 @@ export async function playTrackFrom(
     }
     lastPlayer = "youtube";
     await playYouTubeFrom(youTubeVideoId(spotifyTrackId), positionMs);
+    startClock(spotifyTrackId, positionMs, "youtube");
     return { playing: true };
   }
   if (playsOnAppleMusic(spotifyTrackId)) {
@@ -82,18 +84,22 @@ export async function playTrackFrom(
     }
     lastPlayer = "apple";
     await playAppleMusicFrom(await resolveAppleMusicSong(spotifyTrackId), positionMs);
+    startClock(spotifyTrackId, positionMs, "apple");
     return { playing: true };
   }
   lastPlayer = "spotify";
-  return apiFetch(`/tracks/${spotifyTrackId}/play`, {
+  const started = await apiFetch<{ playing: boolean }>(`/tracks/${spotifyTrackId}/play`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ position_ms: positionMs }),
   });
+  startClock(spotifyTrackId, positionMs, "spotify");
+  return started;
 }
 
 /** Pause whatever was asked to play last: one of the app's own players, or Spotify. */
 export async function pausePlayback(): Promise<{ playing: boolean }> {
+  stopClock();
   if (lastPlayer === "apple") {
     pauseAppleMusic();
     return { playing: false };

@@ -200,6 +200,12 @@ function start(request) {
     }
   }, 100);
 }
+// Where the video is, four times a second, so the app can light up the line being sung.
+setInterval(function () {
+  if (ready && currentId && player.getCurrentTime) {
+    report({ type: "time", seconds: player.getCurrentTime(), playing: player.getPlayerState() === 1 });
+  }
+}, 250);
 window.mimicPlay = function (id, seconds, requestNonce) {
   var request = { id: id, seconds: seconds, nonce: requestNonce };
   if (ready) { start(request); } else { pending = request; }
@@ -281,6 +287,12 @@ document.addEventListener("musickitloaded", function () {
   kitLoaded = true;
   report({ type: "loaded" });
 });
+// Where the song is, four times a second, so the app can light up the line being sung.
+setInterval(function () {
+  if (music && currentId) {
+    report({ type: "time", seconds: music.currentPlaybackTime, playing: music.playbackState === 2 });
+  }
+}, 250);
 window.mimicConfigure = function (developerToken, userToken) {
   tokens = { developer: developerToken, user: userToken };
 };

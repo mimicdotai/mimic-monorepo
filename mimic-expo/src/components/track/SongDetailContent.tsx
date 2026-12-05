@@ -1,5 +1,5 @@
 import { FontAwesome5 } from "@expo/vector-icons";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { ActivityIndicator, Pressable, Switch, Text, View } from "react-native";
 
 import { formatTimestamp } from "../../lib/spotify/playMoment";
@@ -7,6 +7,7 @@ import { LyricLineRow } from "./LyricLineRow";
 import { StatusBadge } from "../flashcards/FlashcardBrowseRow";
 import { updateFlashcardSettings, useFlashcardSettings } from "../../lib/api/account";
 import type { Flashcard } from "../../lib/api/flashcards";
+import type { FollowAlong } from "../../lib/lyrics/useFollowAlong";
 import type { LyricWordToken, TextRange } from "../../lib/api/lyrics";
 import type {
   SelectedWordInfo,
@@ -233,6 +234,8 @@ type TappableLyricsProps = {
   onDragActiveChange?: (active: boolean) => void;
   /** Word classes by word, for lines that are split on spaces (not Japanese). */
   wordKinds?: WordKinds | null;
+  /** Playing the song with the line being sung lit up, where the song can be played. */
+  follow?: FollowAlong;
 };
 
 export function TappableLyrics({
@@ -247,8 +250,23 @@ export function TappableLyrics({
   onRangeSelect,
   onDragActiveChange,
   wordKinds,
+  follow,
 }: TappableLyricsProps) {
   const settings = useFlashcardSettings();
+  // Where each verse and line sits, to keep the line being sung on screen.
+  const rootY = useRef(0);
+  const stanzaY = useRef(new Map<number, number>());
+  const lineY = useRef(new Map<string, number>());
+  const activeLineId = follow?.activeLineId ?? null;
+  const reportActiveLine = follow?.onActiveLineY;
+  useEffect(() => {
+    const match = activeLineId?.match(/^verse:(\d+)-/);
+    const top = match ? stanzaY.current.get(Number(match[1])) : undefined;
+    const offset = activeLineId ? lineY.current.get(activeLineId) : undefined;
+    if (top !== undefined && offset !== undefined) {
+      reportActiveLine?.(rootY.current + top + offset);
+    }
+  }, [activeLineId, reportActiveLine]);
   // Word classes are only known where the server split the line into words (Japanese).
   const tokenizedWithTypes = useMemo(() => {
     for (const tokens of lineTokens?.values() ?? []) {
@@ -263,7 +281,34 @@ export function TappableLyrics({
   const showWordTypes = hasWordTypes && settings.show_word_types;
 
   return (
-    <View>
+    <View
+      onLayout={(event) => {
+        rootY.current = event.nativeEvent.layout.y;
+      }}
+    >
+      {follow?.available ? (
+        <Pressable
+          className={`mb-5 flex-row items-center justify-center border py-3 active:opacity-70 ${
+            follow.playing ? "border-[#1DB954]" : "border-white"
+          }`}
+          onPress={follow.onToggle}
+          accessibilityRole="button"
+          accessibilityLabel={follow.playing ? "Stop the song" : "Play the song and follow the lyrics"}
+        >
+          <FontAwesome5
+            name={follow.playing ? "stop" : "play"}
+            size={13}
+            color={follow.playing ? "#1DB954" : "#ffffff"}
+          />
+          <Text
+            className={`ml-3 text-[15px] font-bold ${
+              follow.playing ? "text-[#1DB954]" : "text-white"
+            }`}
+          >
+            {follow.playing ? "Stop" : "Play and follow along"}
+          </Text>
+        </Pressable>
+      ) : null}
       {hasWordTypes ? (
         <View className="mb-5 border border-[#333333] px-3 py-2">
           {/* The same switch as in Settings, here where its effect shows. */}
@@ -297,7 +342,13 @@ export function TappableLyrics({
         </View>
       ) : null}
       {stanzas.map((stanza, stanzaIndex) => (
-        <View key={`stanza-${stanzaIndex}`} className={stanzaIndex > 0 ? "mt-8" : ""}>
+        <View
+          key={`stanza-${stanzaIndex}`}
+          className={stanzaIndex > 0 ? "mt-8" : ""}
+          onLayout={(event) => {
+            stanzaY.current.set(stanzaIndex, event.nativeEvent.layout.y);
+          }}
+        >
           {stanza.split("\n").map((line, lineIndex) => {
             const verseId = verseSelectionId(stanzaIndex, lineIndex);
             const isVerseSelected = selectedId === verseId;
@@ -328,6 +379,14 @@ export function TappableLyrics({
                 className={`rounded-sm px-0.5 active:opacity-90 ${
                   translations ? "mb-4" : "mb-2"
                 } ${isVerseSelected ? "bg-white/20" : ""}`}
+                style={
+                  activeLineId === verseId && !isVerseSelected
+                    ? { backgroundColor: "rgba(29,185,84,0.28)" }
+                    : undefined
+                }
+                onLayout={(event) => {
+                  lineY.current.set(verseId, event.nativeEvent.layout.y);
+                }}
                 delayLongPress={450}
                 onLongPress={selectVerse}
               >

@@ -38,6 +38,8 @@ import {
 import { splitLyricsStanzas } from "../../lib/lyrics/formatLyrics";
 import { useScrollLock } from "../../lib/lyrics/useScrollLock";
 import { useLyricTimings } from "../../lib/lyrics/useLyricTimings";
+import { AddKeyWordsButton } from "../../components/track/AddKeyWordsButton";
+import { useFollowAlong } from "../../lib/lyrics/useFollowAlong";
 import { useLineLoop } from "../../lib/spotify/useLineLoop";
 import { playLineClip } from "../../lib/spotify/playMoment";
 import { useLyricWordTools } from "../../lib/lyrics/useLyricWordTools";
@@ -157,6 +159,12 @@ export default function TrackDetailScreen() {
   const scrollLock = useScrollLock();
   const timings = useLyricTimings(spotifyTrackId, stanzas);
   const lineLoop = useLineLoop(spotifyTrackId);
+  const { follow, onLyricsLayout } = useFollowAlong({
+    spotifyTrackId,
+    lineStarts: timings.lineStarts,
+    scrollRef: scrollLock.scrollRef,
+    onBeforePlay: lineLoop.stopLoop,
+  });
   const {
     selection,
     isGenerating,
@@ -289,7 +297,7 @@ export default function TrackDetailScreen() {
         >
           {activeTab === "lyrics" ? (
             stanzas.length > 0 ? (
-              <View>
+              <View onLayout={onLyricsLayout}>
                 {showLyricsHelp ? (
                   <Text className="mb-6 text-[16px] leading-7 text-[#888888]">
                     Tap a word to select it. Press and hold, then drag, to select
@@ -299,6 +307,12 @@ export default function TrackDetailScreen() {
                   </Text>
                 ) : null}
 
+                {spotifyTrackId ? (
+                  <AddKeyWordsButton
+                    spotifyTrackId={spotifyTrackId}
+                    onAdded={() => void loadTrackFlashcards()}
+                  />
+                ) : null}
                 <TappableLyrics
                   stanzas={stanzas}
                   selectedId={selection?.id ?? null}
@@ -311,6 +325,7 @@ export default function TrackDetailScreen() {
                   onVersePress={handleVersePress}
                   onRangeSelect={handleRangeSelect}
                   onDragActiveChange={scrollLock.setScrollLocked}
+                  follow={follow}
                 />
                 <LyricsCredit hasTranslation={Boolean(translation.translations)} />
 
