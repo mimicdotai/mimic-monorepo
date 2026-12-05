@@ -65,11 +65,17 @@ export function TranslationNotice({ message }: { message: string | null }) {
 }
 
 /** Shown after the last lyric line while translations are visible. */
+/**
+ * Shown only when a song could not be translated all the way through. That translations are
+ * made by machine is said once, in the credit line under the lyrics.
+ */
 export function TranslationFootnote({ partial }: { partial: boolean }) {
+  if (!partial) {
+    return null;
+  }
   return (
     <Text className="mt-6 text-[12px] leading-5 text-[#888888]">
-      Translations are AI-generated and may miss nuance.
-      {partial ? " Only the first part of this song is translated." : ""}
+      Only the first part of this song is translated.
     </Text>
   );
 }

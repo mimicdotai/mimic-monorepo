@@ -427,7 +427,10 @@ export function FlashcardPreview({
             selection.type === "word" ? "text-[32px]" : "text-[22px] leading-8"
           }`}
         >
-          {selection.text}
+          {/* A word is shown without the comma or full stop that followed it in the line. */}
+          {selection.type === "word" && !selection.id.startsWith("range:")
+            ? selection.text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "") || selection.text
+            : selection.text}
         </Text>
         {info?.reading ? (
           <Text className="mt-1 text-[16px] text-[#888888]">
