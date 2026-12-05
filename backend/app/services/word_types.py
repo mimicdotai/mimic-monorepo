@@ -51,6 +51,8 @@ _CLASS_OF_HEADING = {
     "Particle": "function",
     "Contraction": "function",
 }
+# A word that can be one of these is one nearly every time it is sung ("de", "la", "mis").
+_ALWAYS_LINKING = {"Preposition", "Postposition", "Article", "Determiner", "Contraction"}
 _HEADING = re.compile(r"^={3,5}\s*([A-Za-z ]+?)\s*={3,5}\s*$", re.MULTILINE)
 
 TITLES_PER_REQUEST = 40
@@ -141,8 +143,10 @@ def lookup_titles(key: str, language: str, *, capital_first: bool = False) -> li
 def parse_word_class(wikitext: str, language: str) -> str | None:
     """The word's class from its Wiktionary page, or None if the language has no entry there.
 
-    A word that can be a small linking word is one nearly every time it is sung ("de", "la",
-    "que"), so that wins; then a pronoun; otherwise the first class the page lists.
+    A word that can be a preposition or an article is one nearly every time it is sung
+    ("de", "la"), so that wins. A conjunction only wins when the page lists it first: "que"
+    is a linking word, but "ya" is an adverb that can also join clauses. Then a pronoun;
+    otherwise the first class the page lists.
     """
     for section in LANGUAGE_SECTIONS.get(language, ()):
         found = re.search(
@@ -150,16 +154,14 @@ def parse_word_class(wikitext: str, language: str) -> str | None:
         )
         if not found:
             continue
-        classes = [
-            _CLASS_OF_HEADING[heading]
-            for heading in _HEADING.findall(found.group(1))
-            if heading in _CLASS_OF_HEADING
-        ]
-        if not classes:
+        headings = [heading for heading in _HEADING.findall(found.group(1)) if heading in _CLASS_OF_HEADING]
+        if not headings:
             continue
-        for preferred in ("function", "pronoun"):
-            if preferred in classes:
-                return preferred
+        classes = [_CLASS_OF_HEADING[heading] for heading in headings]
+        if classes[0] == "function" or _ALWAYS_LINKING.intersection(headings):
+            return "function"
+        if "pronoun" in classes:
+            return "pronoun"
         return classes[0]
     return None
 

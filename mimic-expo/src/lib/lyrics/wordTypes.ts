@@ -9,9 +9,10 @@ export const WORD_TYPES = {
   adjective: { label: "Adjective", color: "#ffd166" },
   adverb: { label: "Adverb", color: "#c792ea" },
   pronoun: { label: "Pronoun", color: "#7fdbca" },
-  particle: { label: "Particle", color: "#8a8a8a" },
+  // Small grammar words get a colour of their own: grey read as "not coloured".
+  particle: { label: "Particle", color: "#b8e986" },
   // Prepositions, articles and conjunctions in the languages that have them.
-  function: { label: "Linking word", color: "#8a8a8a" },
+  function: { label: "Linking word", color: "#b8e986" },
 } as const;
 
 export type WordType = keyof typeof WORD_TYPES;

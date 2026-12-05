@@ -50,3 +50,10 @@ def test_german_nouns_are_looked_up_under_their_capital() -> None:
     assert capitalised_inside_lines(lyrics) == {"haus", "musik"}
     assert lookup_titles("haus", "de", capital_first=True) == ["Haus", "haus"]
     assert lookup_titles("haus", "es", capital_first=True) == ["haus"]
+
+
+def test_an_adverb_that_can_also_join_clauses_stays_an_adverb() -> None:
+    assert parse_word_class("==Spanish==\n===Adverb===\n===Conjunction===\n", "es") == "adverb"  # ya
+    assert parse_word_class("==Spanish==\n===Conjunction===\n===Pronoun===\n", "es") == "function"  # que
+    assert parse_word_class("==Spanish==\n===Pronoun===\n===Article===\n", "es") == "function"  # lo
+    assert parse_word_class("==Spanish==\n===Pronoun===\n", "es") == "pronoun"  # se
