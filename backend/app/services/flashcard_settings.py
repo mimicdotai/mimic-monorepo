@@ -14,7 +14,7 @@ class FlashcardSettings(BaseModel):
     # Review by typing the meaning before the card turns over, instead of only recalling it.
     type_answer: bool = False
     # Colour the words of a song's lyrics by word class (noun, verb, adjective, ...).
-    show_word_types: bool = False
+    show_word_types: bool = True
 
 
 def load_settings(raw: object) -> FlashcardSettings:

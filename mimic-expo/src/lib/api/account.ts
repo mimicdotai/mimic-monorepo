@@ -21,7 +21,7 @@ export const DEFAULT_FLASHCARD_SETTINGS: FlashcardSettings = {
   show_reading_on_question: true,
   autoplay_pronunciation: false,
   type_answer: false,
-  show_word_types: false,
+  show_word_types: true,
 };
 
 // Kept for the app session so the review screen does not wait for it on every card.
