@@ -11,6 +11,8 @@ class FlashcardSettings(BaseModel):
     # Display and audio (applied by the app)
     show_reading_on_question: bool = True
     autoplay_pronunciation: bool = False
+    # Review by typing the meaning before the card turns over, instead of only recalling it.
+    type_answer: bool = False
 
 
 def load_settings(raw: object) -> FlashcardSettings:

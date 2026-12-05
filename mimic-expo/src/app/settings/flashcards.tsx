@@ -214,6 +214,14 @@ export default function FlashcardSettingsScreen() {
           onChange={(next) => change({ show_reading_on_question: next })}
         />
 
+        <SectionLabel>Answering</SectionLabel>
+        <ToggleRow
+          title="Type the answer"
+          hint="Write the meaning before the card turns over"
+          value={settings.type_answer}
+          onChange={(next) => change({ type_answer: next })}
+        />
+
         <SectionLabel>Audio</SectionLabel>
         <ToggleRow
           title="Autoplay pronunciation"
