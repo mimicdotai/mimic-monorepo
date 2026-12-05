@@ -18,7 +18,13 @@ import {
   verseSelectionId,
   type LyricsSelection,
 } from "../../lib/lyrics/formatLyrics";
-import { WORD_TYPES } from "../../lib/lyrics/wordTypes";
+import {
+  JAPANESE_WORD_TYPES,
+  SPACED_WORD_TYPES,
+  WORD_TYPES,
+  wordTypeKey,
+  type WordKinds,
+} from "../../lib/lyrics/wordTypes";
 
 type ReadOnlyLyricsProps = {
   stanzas: string[];
@@ -225,6 +231,8 @@ type TappableLyricsProps = {
   ) => void;
   /** True while the user is dragging a selection; the page should not scroll meanwhile. */
   onDragActiveChange?: (active: boolean) => void;
+  /** Word classes by word, for lines that are split on spaces (not Japanese). */
+  wordKinds?: WordKinds | null;
 };
 
 export function TappableLyrics({
@@ -238,20 +246,20 @@ export function TappableLyrics({
   onVersePress,
   onRangeSelect,
   onDragActiveChange,
+  wordKinds,
 }: TappableLyricsProps) {
   const settings = useFlashcardSettings();
   // Word classes are only known where the server split the line into words (Japanese).
-  const hasWordTypes = useMemo(() => {
-    if (!lineTokens) {
-      return false;
-    }
-    for (const tokens of lineTokens.values()) {
+  const tokenizedWithTypes = useMemo(() => {
+    for (const tokens of lineTokens?.values() ?? []) {
       if (tokens.some((token) => token.kind)) {
         return true;
       }
     }
     return false;
   }, [lineTokens]);
+  const hasWordTypes = tokenizedWithTypes || (wordKinds?.size ?? 0) > 0;
+  const legend = tokenizedWithTypes ? JAPANESE_WORD_TYPES : SPACED_WORD_TYPES;
   const showWordTypes = hasWordTypes && settings.show_word_types;
 
   return (
@@ -273,10 +281,15 @@ export function TappableLyrics({
           </View>
           {showWordTypes ? (
             <View className="mt-1 flex-row flex-wrap" accessibilityLabel="Word colours">
-              {Object.values(WORD_TYPES).map((type) => (
-                <View key={type.label} className="mr-4 flex-row items-center py-1">
-                  <View className="mr-2 h-2.5 w-2.5" style={{ backgroundColor: type.color }} />
-                  <Text className="text-[12px] font-bold text-[#cccccc]">{type.label}</Text>
+              {legend.map((kind) => (
+                <View key={kind} className="mr-4 flex-row items-center py-1">
+                  <View
+                    className="mr-2 h-2.5 w-2.5"
+                    style={{ backgroundColor: WORD_TYPES[kind].color }}
+                  />
+                  <Text className="text-[12px] font-bold text-[#cccccc]">
+                    {WORD_TYPES[kind].label}
+                  </Text>
                 </View>
               ))}
             </View>
@@ -290,7 +303,13 @@ export function TappableLyrics({
             const isVerseSelected = selectedId === verseId;
             const selectVerse = () => onVersePress(line, stanzaIndex, lineIndex);
             const lineKey = lyricLineKey(line);
-            const tokens = lineTokens?.get(lineKey) ?? tokenizeLyricLine(line);
+            const tokens =
+              lineTokens?.get(lineKey) ??
+              tokenizeLyricLine(line).map((token) =>
+                wordKinds && token.tappable
+                  ? { ...token, kind: wordKinds.get(wordTypeKey(token.text)) }
+                  : token,
+              );
             const highlightRanges =
               highlight && highlight.lineId === verseId ? highlight.ranges : null;
             const candidate = translations?.get(lineKey);

@@ -47,3 +47,19 @@ def test_adjacent_matches_merge_into_one_phrase() -> None:
 def test_no_match_highlights_nothing() -> None:
     assert highlighted("What you want to say is important", ["warm", "to heat"]) == []
     assert highlighted("It is the one", ["the", "to be"]) == []
+
+
+def test_meaning_made_of_small_words_is_found_as_written() -> None:
+    from app.services.word_match import find_literal_match
+
+    line = "I'd do it wrong again, and I know that all too well"
+    assert find_literal_match(line, ["do it"]) == [{"start": 4, "end": 9}]
+    assert line[4:9] == "do it"
+    # "to do" is said as "do"; alternatives are tried in turn; case does not matter.
+    assert find_literal_match(line, ["to know"]) == [{"start": line.index("know"), "end": line.index("know") + 4}]
+    assert find_literal_match(line, ["badly, wrong"]) == [{"start": line.index("wrong"), "end": line.index("wrong") + 5}]
+    assert find_literal_match("Do It now", ["do it"]) == [{"start": 0, "end": 5}]
+    # Whole words only, and nothing when it is not there.
+    assert find_literal_match("undo it", ["do it"]) == []
+    assert find_literal_match(line, ["cat"]) == []
+    assert find_literal_match("", ["do it"]) == []

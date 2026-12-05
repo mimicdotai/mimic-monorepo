@@ -1,3 +1,7 @@
+import { useEffect, useState } from "react";
+
+import { fetchLyricsWordTypes } from "../api/lyrics";
+
 /** The word classes the lyrics can be coloured by, with the colour and name of each. */
 export const WORD_TYPES = {
   noun: { label: "Noun", color: "#6fb1ff" },
@@ -6,11 +10,84 @@ export const WORD_TYPES = {
   adverb: { label: "Adverb", color: "#c792ea" },
   pronoun: { label: "Pronoun", color: "#7fdbca" },
   particle: { label: "Particle", color: "#8a8a8a" },
+  // Prepositions, articles and conjunctions in the languages that have them.
+  function: { label: "Linking word", color: "#8a8a8a" },
 } as const;
 
 export type WordType = keyof typeof WORD_TYPES;
 
+/** The legend for Japanese, and for the languages whose small words are linking words. */
+export const JAPANESE_WORD_TYPES: WordType[] = ["noun", "verb", "adjective", "adverb", "pronoun", "particle"];
+export const SPACED_WORD_TYPES: WordType[] = ["noun", "verb", "adjective", "adverb", "pronoun", "function"];
+
 /** The colour for a word of this class; undefined for classes that keep the normal colour. */
 export function wordTypeColor(kind: string | null | undefined): string | undefined {
   return kind && kind in WORD_TYPES ? WORD_TYPES[kind as WordType].color : undefined;
+}
+
+/** A lyric word as the server keys it: lower-cased, without the punctuation around it. */
+export function wordTypeKey(token: string): string {
+  return token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "").toLowerCase();
+}
+
+export type WordKinds = ReadonlyMap<string, string>;
+
+const POLL_MS = 5000;
+const MAX_POLLS = 24;
+const kindsCache = new Map<string, WordKinds>();
+
+/**
+ * Word classes for a song in a language that is split on spaces. The server looks new words
+ * up in the background, so this asks again every few seconds until none are pending.
+ * Null until something is known (and always for Japanese, whose words carry their class).
+ */
+export function useLyricWordKinds(spotifyTrackId: string | undefined, enabled: boolean): WordKinds | null {
+  const [kinds, setKinds] = useState<WordKinds | null>(
+    spotifyTrackId ? (kindsCache.get(spotifyTrackId) ?? null) : null,
+  );
+
+  useEffect(() => {
+    if (!spotifyTrackId || !enabled) {
+      return;
+    }
+    const cached = kindsCache.get(spotifyTrackId);
+    setKinds(cached ?? null);
+    if (cached) {
+      return;
+    }
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let polls = 0;
+
+    const ask = async () => {
+      try {
+        const answer = await fetchLyricsWordTypes(spotifyTrackId);
+        if (cancelled) {
+          return;
+        }
+        const map: WordKinds = new Map(Object.entries(answer.kinds));
+        if (map.size > 0) {
+          setKinds(map);
+        }
+        polls += 1;
+        if (answer.pending > 0 && polls < MAX_POLLS) {
+          timer = setTimeout(ask, POLL_MS);
+        } else if (map.size > 0) {
+          kindsCache.set(spotifyTrackId, map);
+        }
+      } catch {
+        // No colours is fine; the lyrics work without them.
+      }
+    };
+    void ask();
+
+    return () => {
+      cancelled = true;
+      if (timer) {
+        clearTimeout(timer);
+      }
+    };
+  }, [enabled, spotifyTrackId]);
+
+  return kinds;
 }

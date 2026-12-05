@@ -103,3 +103,26 @@ def find_translation_matches(translation: str, glosses: list[str]) -> list[dict]
         else:
             ranges.append([match.start(), match.end()])
     return [{"start": start, "end": end} for start, end in ranges]
+
+
+def find_literal_match(translation: str, meanings: list[str]) -> list[dict]:
+    """Where one of the meanings stands in the translation word for word.
+
+    The other matchers skip small words, so a meaning made only of small words ("do it",
+    "to me") is never found by them. This looks for the meaning exactly as written, as whole
+    words, and reports its first place.
+    """
+    if not translation:
+        return []
+    for meaning in meanings:
+        for option in re.split(r"[;,/]", _BRACKETED.sub(" ", meaning or "")):
+            words = [match.group(0) for match in _WORD.finditer(option)]
+            if words and words[0].lower() == "to" and len(words) > 1:
+                words = words[1:]  # "to do" is said as "do" in a sentence
+            if not words:
+                continue
+            pattern = r"(?<!\w)" + r"\W+".join(re.escape(word) for word in words) + r"(?!\w)"
+            found = re.search(pattern, translation, re.IGNORECASE)
+            if found:
+                return [{"start": found.start(), "end": found.end()}]
+    return []

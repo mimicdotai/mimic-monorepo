@@ -39,6 +39,7 @@ import { useLyricWordTools } from "../../../lib/lyrics/useLyricWordTools";
 import { useLyricsTranslation } from "../../../lib/lyrics/useLyricsTranslation";
 import { useFlashcardSettings } from "../../../lib/api/account";
 import { CreateCardButton } from "../../../components/track/CreateCardButton";
+import { useLyricWordKinds } from "../../../lib/lyrics/wordTypes";
 
 export default function TrackLyricsScreen() {
   const insets = useSafeAreaInsets();
@@ -158,6 +159,13 @@ export default function TrackLyricsScreen() {
     selection,
     translations: translation.translations,
   });
+  // Japanese words carry their class already; other languages ask for theirs.
+  const wordKinds = useLyricWordKinds(
+    spotifyTrackId,
+    stanzas.length > 0 &&
+      Boolean(lyrics?.lyrics_language) &&
+      lyrics?.lyrics_language?.trim().toLowerCase() !== "ja",
+  );
   // What the picked text means: a word's looked-up meaning, or a line's translation.
   const selectedMeaning = !selection
     ? null
@@ -245,6 +253,7 @@ export default function TrackLyricsScreen() {
                 flashcardWords={flashcardWords}
                 translations={translation.translations}
                 lineTokens={wordTools.lineTokens}
+                wordKinds={wordKinds}
                 highlight={wordTools.highlight}
                 onWordPress={handleWordPress}
                 onVersePress={handleVersePress}
