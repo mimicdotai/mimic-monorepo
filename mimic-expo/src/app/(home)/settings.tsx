@@ -178,7 +178,6 @@ export default function SettingsScreen() {
           label="Flash cards"
           onPress={() => router.push("/settings/flashcards")}
         />
-        <MenuRow icon="gamepad" label="Mini games" onPress={() => router.push("/games")} />
         {/* The same suggestion the app makes after picking a language, findable any time. */}
         <MenuRow
           icon="music"
