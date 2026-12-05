@@ -1,5 +1,6 @@
 import logging
 import time
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -7,7 +8,9 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from app.config import get_settings
+from app.db.session import async_session_factory
 from app.logging_config import setup_logging
+from app.services.lyrics_removal import clear_removed_lyrics
 from app.routers import apple, auth, flashcards, google, lyrics, playlists, public, site, tracks
 
 setup_logging()
@@ -33,7 +36,18 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         return response
 
 
-app = FastAPI(title="Mimic API")
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # Lyrics on the take-down list are cleared from what is already stored, every start.
+    try:
+        async with async_session_factory() as session:
+            await clear_removed_lyrics(session)
+    except Exception:  # noqa: BLE001 - never keep the server from starting
+        logger.exception("Clearing removed lyrics failed")
+    yield
+
+
+app = FastAPI(title="Mimic API", lifespan=lifespan)
 app.add_middleware(RequestLoggingMiddleware)
 
 app.include_router(auth.router)

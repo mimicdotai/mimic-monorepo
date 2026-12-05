@@ -23,6 +23,7 @@ import { syncPlaylists } from "../../lib/api/playlists";
 import { fetchCurrentUser, type User } from "../../lib/api/user";
 import { musicServiceBadge, useMusicService } from "../../lib/music/service";
 import { clearAccessToken } from "../../lib/auth/token";
+import { API_BASE_URL } from "../../lib/config";
 
 const STORE_URL = "market://details?id=com.mimic.learn";
 const STORE_WEB_URL = "https://play.google.com/store/apps/details?id=com.mimic.learn";
@@ -191,6 +192,13 @@ export default function SettingsScreen() {
           onPress={() => router.push("/settings/feedback")}
         />
         <MenuRow icon="star" label="Rate the app" onPress={handleRate} showChevron={false} />
+        {/* Where lyrics and meanings come from, and how a rights holder can reach us. */}
+        <MenuRow
+          icon="copyright"
+          label="Credits and copyright"
+          onPress={() => Linking.openURL(`${API_BASE_URL}/copyright`).catch(() => {})}
+          showChevron={false}
+        />
 
         <Pressable
           className="mt-5 items-center border border-[#b0555d] py-4 active:opacity-70"

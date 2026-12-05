@@ -120,6 +120,10 @@ Apple in your Apple Account settings under "Sign in with Apple", or from Google 
 <h2>Children</h2>
 <p>Mimic is not directed at children under 13.</p>
 
+<h2>Lyrics and copyright</h2>
+<p>Where the lyrics, translations and word meanings come from, and how a rights holder can
+ask for lyrics to be removed, is on the <a href="/copyright">credits and copyright page</a>.</p>
+
 <h2>Changes</h2>
 <p>We will update this page if the policy changes.</p>
 </main>
@@ -336,3 +340,92 @@ def starter_cover(language: str) -> FileResponse:
     if path is None:
         raise HTTPException(status_code=404, detail="No cover for this language")
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
+_COPYRIGHT_PAGE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mimic: credits and copyright</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#000;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+font-size:17px;line-height:1.6}
+main{max-width:680px;margin:0 auto;padding:40px 20px 64px}
+.brand{font-weight:800;font-size:22px;letter-spacing:-.3px;border:1px solid #fff;display:inline-block;padding:6px 12px}
+h1{font-size:34px;line-height:1.15;letter-spacing:-.5px;margin:32px 0 6px}
+h2{font-size:21px;margin:40px 0 10px;padding-top:20px;border-top:1px solid #333}
+p,ul,ol{margin:0 0 14px;color:#d5d5d5}
+ul,ol{padding-left:22px}
+li{margin-bottom:6px}
+strong{color:#fff}
+a{color:#1db954}
+.muted{color:#888;font-size:15px}
+.box{border:1px solid #fff;padding:16px 18px;margin:16px 0}
+.box p:last-child,.box ol:last-child{margin-bottom:0}
+</style>
+</head>
+<body>
+<main>
+<span class="brand">Mimic</span>
+<h1>Credits and copyright</h1>
+<p class="muted">Last updated: __UPDATED__</p>
+
+<p>Mimic is a study tool: it shows the lyrics of songs you already listen to, with
+translations and word meanings, so you can learn the language they are sung in. Song lyrics
+belong to their writers and publishers. Mimic does not claim any rights in them.</p>
+
+<h2>Where things come from</h2>
+<ul>
+<li><strong>Lyrics</strong>: <a href="https://lrclib.net">LRCLIB</a>, a community lyrics
+database.</li>
+<li><strong>Translations</strong>: made by machine, with DeepL or MyMemory. They are a study
+aid and may be wrong.</li>
+<li><strong>Word meanings and word types</strong>: <a href="https://jisho.org">Jisho</a>
+for Japanese, and <a href="https://en.wiktionary.org">Wiktionary</a> for other languages.
+Wiktionary text is used under the
+<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a> licence.</li>
+<li><strong>Music</strong>: played by YouTube, Apple Music or Spotify with your own account.
+Mimic stores no music.</li>
+</ul>
+
+<h2 id="takedown">For rights holders</h2>
+<p>If you own or represent the rights in a song and want its lyrics removed from Mimic,
+tell us and we will remove them.</p>
+<div class="box">
+<p>__CONTACT__</p>
+<p>Please include:</p>
+<ol>
+<li>Your name, and who you represent.</li>
+<li>The song or songs: title and artist. To cover a whole catalogue, name the artist.</li>
+<li>A statement that you are the rights holder or are authorised to act for them.</li>
+</ol>
+</div>
+<p>We act on valid requests promptly, normally within a few days. Removed lyrics are
+cleared from Mimic's server and are not fetched again, for any user.</p>
+
+<h2>Not affiliated</h2>
+<p>Mimic is an independent app. It is not affiliated with or endorsed by YouTube, Apple,
+Spotify, LRCLIB, DeepL, Jisho or Wiktionary.</p>
+
+<p class="muted"><a href="/privacy">Privacy policy</a></p>
+</main>
+</body>
+</html>
+"""
+
+
+def render_copyright_page(support_email: str | None) -> str:
+    email = (support_email or "").strip()
+    if email:
+        link = f'<a href="mailto:{escape(email, quote=True)}">{escape(email)}</a>'
+        contact = f"Write to {link}."
+    else:
+        contact = "Write to the developer contact address shown on Mimic's Google Play listing."
+    return _COPYRIGHT_PAGE.replace("__UPDATED__", "5 December 2026").replace("__CONTACT__", contact)
+
+
+@router.get("/copyright", response_class=HTMLResponse)
+def copyright_page() -> HTMLResponse:
+    return HTMLResponse(render_copyright_page(get_settings().support_email))

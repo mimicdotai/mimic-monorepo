@@ -45,6 +45,7 @@ import { useLyricsTranslation } from "../../lib/lyrics/useLyricsTranslation";
 import { useFlashcardSettings } from "../../lib/api/account";
 import { CreateCardButton } from "../../components/track/CreateCardButton";
 import { useLyricWordKinds } from "../../lib/lyrics/wordTypes";
+import { LyricsCredit } from "../../components/track/LyricsCredit";
 
 export default function TrackDetailScreen() {
   const insets = useSafeAreaInsets();
@@ -311,6 +312,7 @@ export default function TrackDetailScreen() {
                   onRangeSelect={handleRangeSelect}
                   onDragActiveChange={scrollLock.setScrollLocked}
                 />
+                <LyricsCredit hasTranslation={Boolean(translation.translations)} />
 
                 {translation.translations ? (
                   <TranslationFootnote partial={translation.partial} />
