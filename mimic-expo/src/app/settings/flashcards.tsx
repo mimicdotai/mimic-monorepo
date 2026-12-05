@@ -213,6 +213,12 @@ export default function FlashcardSettingsScreen() {
           value={settings.show_reading_on_question}
           onChange={(next) => change({ show_reading_on_question: next })}
         />
+        <ToggleRow
+          title="Colour words by type"
+          hint="Nouns, verbs, adjectives and more in song lyrics (Japanese)"
+          value={settings.show_word_types}
+          onChange={(next) => change({ show_word_types: next })}
+        />
 
         <SectionLabel>Answering</SectionLabel>
         <ToggleRow

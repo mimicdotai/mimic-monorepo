@@ -16,6 +16,20 @@ _ATTACHED_ENDING = {"助動詞"}
 _ATTACHED_PARTICLE_KIND = "接続助詞"
 _NOT_WORDS = {"補助記号", "空白", "記号"}
 _CONTENT = {"名詞", "動詞", "形容詞", "副詞", "形状詞", "代名詞", "感動詞", "連体詞"}
+# The word classes shown to learners, from the tokenizer's Japanese part-of-speech names.
+_WORD_TYPES = {
+    "名詞": "noun",
+    "代名詞": "pronoun",
+    "動詞": "verb",
+    "形容詞": "adjective",
+    "形状詞": "adjective",
+    "連体詞": "adjective",
+    "副詞": "adverb",
+    "助詞": "particle",
+    "助動詞": "particle",
+    "接続詞": "conjunction",
+    "感動詞": "interjection",
+}
 _KATAKANA_TO_HIRAGANA = {code: code - 0x60 for code in range(0x30A1, 0x30F7)}
 
 
@@ -26,6 +40,7 @@ class LyricToken:
     reading: str | None
     tappable: bool
     content: bool  # carries meaning of its own (not a particle or ending), so worth matching
+    kind: str | None = None  # word class for learners: "noun", "verb", ... None if not a word
 
 
 @lru_cache(maxsize=1)
@@ -78,6 +93,8 @@ def tokenize_japanese_line(line: str) -> list[LyricToken]:
                     reading=(head.reading or "") + reading or None,
                     tappable=True,
                     content=True,
+                    # 手渡 + し is a verb; 僕 + ら keeps the class of 僕.
+                    kind=head.kind if suffix or progressive else "verb",
                 )
                 previous_inflected = not suffix
                 previous_kind = kind if suffix else "動詞"
@@ -90,6 +107,7 @@ def tokenize_japanese_line(line: str) -> list[LyricToken]:
                 reading=(head.reading or "") + reading or None,
                 tappable=True,
                 content=head.content,
+                kind=head.kind,
             )
             continue
 
@@ -100,6 +118,7 @@ def tokenize_japanese_line(line: str) -> list[LyricToken]:
                 reading=reading or None,
                 tappable=is_word,
                 content=is_word and kind in _CONTENT,
+                kind=_WORD_TYPES.get(kind, "other") if is_word else None,
             )
         )
         previous_inflected = kind in _INFLECTED
@@ -129,6 +148,7 @@ def tokenize_lyrics(lyrics_body: str, language: str | None) -> list[dict]:
                         "reading": token.reading,
                         "tappable": token.tappable,
                         "content": token.content,
+                        "kind": token.kind,
                     }
                     for token in tokenize_japanese_line(key)
                 ],

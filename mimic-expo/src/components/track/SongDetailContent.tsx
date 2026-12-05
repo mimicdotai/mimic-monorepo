@@ -1,9 +1,11 @@
 import { FontAwesome5 } from "@expo/vector-icons";
+import { useMemo } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 
 import { formatTimestamp } from "../../lib/spotify/playMoment";
 import { LyricLineRow } from "./LyricLineRow";
 import { StatusBadge } from "../flashcards/FlashcardBrowseRow";
+import { useFlashcardSettings } from "../../lib/api/account";
 import type { Flashcard } from "../../lib/api/flashcards";
 import type { LyricWordToken, TextRange } from "../../lib/api/lyrics";
 import type {
@@ -16,6 +18,7 @@ import {
   verseSelectionId,
   type LyricsSelection,
 } from "../../lib/lyrics/formatLyrics";
+import { WORD_TYPES } from "../../lib/lyrics/wordTypes";
 
 type ReadOnlyLyricsProps = {
   stanzas: string[];
@@ -236,8 +239,35 @@ export function TappableLyrics({
   onRangeSelect,
   onDragActiveChange,
 }: TappableLyricsProps) {
+  const wantsWordTypes = useFlashcardSettings().show_word_types;
+  // Word classes are only known where the server split the line into words (Japanese).
+  const showWordTypes = useMemo(() => {
+    if (!wantsWordTypes || !lineTokens) {
+      return false;
+    }
+    for (const tokens of lineTokens.values()) {
+      if (tokens.some((token) => token.kind)) {
+        return true;
+      }
+    }
+    return false;
+  }, [lineTokens, wantsWordTypes]);
+
   return (
     <View>
+      {showWordTypes ? (
+        <View
+          className="mb-5 flex-row flex-wrap border border-[#333333] px-3 py-2"
+          accessibilityLabel="Word colours"
+        >
+          {Object.values(WORD_TYPES).map((type) => (
+            <View key={type.label} className="mr-4 flex-row items-center py-1">
+              <View className="mr-2 h-2.5 w-2.5" style={{ backgroundColor: type.color }} />
+              <Text className="text-[12px] font-bold text-[#cccccc]">{type.label}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
       {stanzas.map((stanza, stanzaIndex) => (
         <View key={`stanza-${stanzaIndex}`} className={stanzaIndex > 0 ? "mt-8" : ""}>
           {stanza.split("\n").map((line, lineIndex) => {
@@ -283,6 +313,7 @@ export function TappableLyrics({
                       : selectVerse()
                   }
                   onDragActiveChange={onDragActiveChange}
+                  showWordTypes={showWordTypes}
                 />
                 {translation ? (
                   <Text

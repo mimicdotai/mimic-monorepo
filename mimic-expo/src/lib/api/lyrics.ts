@@ -62,6 +62,8 @@ export type LyricWordToken = {
   tappable: boolean;
   /** False for particles and endings, which have no word of their own in a translation. */
   content: boolean;
+  /** Word class ("noun", "verb", ...), when the server knows it. Japanese only for now. */
+  kind?: string | null;
 };
 
 export type LyricsTokens = {

@@ -8,8 +8,9 @@ import {
 } from "react-native";
 
 import { wordSelectionId } from "../../lib/lyrics/formatLyrics";
+import { wordTypeColor } from "../../lib/lyrics/wordTypes";
 
-type Token = { text: string; tappable: boolean };
+type Token = { text: string; tappable: boolean; kind?: string | null };
 type Rect = { x: number; y: number; width: number; height: number };
 
 /** How long a finger rests on a word before dragging starts to select. */
@@ -42,6 +43,8 @@ type LyricLineRowProps = {
   onRangeSelect: (text: string, startToken: number, endToken: number) => void;
   /** True while a drag is in progress, so the page can stop scrolling under the finger. */
   onDragActiveChange?: (active: boolean) => void;
+  /** Colour each word by its class (noun, verb, ...) where the class is known. */
+  showWordTypes?: boolean;
 };
 
 function selectedRange(
@@ -74,6 +77,7 @@ export function LyricLineRow({
   onLineHold,
   onRangeSelect,
   onDragActiveChange,
+  showWordTypes = false,
 }: LyricLineRowProps) {
   const rects = useRef(new Map<number, Rect>());
   const drag = useRef<Drag | null>(null);
@@ -224,6 +228,7 @@ export function LyricLineRow({
         }
 
         const isSelected = inRange || selectedId === tokenId;
+        const typeColor = showWordTypes ? wordTypeColor(token.kind) : undefined;
         const hasFlashcard = flashcardWords?.has(token.text) === true && !isSelected;
         const corners = !inRange
           ? "rounded-sm"
@@ -253,8 +258,10 @@ export function LyricLineRow({
           >
             <Text
               className={`text-[18px] leading-8 ${
-                hasFlashcard ? "text-[#1DB954]" : "text-white"
+                hasFlashcard && !typeColor ? "text-[#1DB954]" : "text-white"
               }`}
+              // A saved word keeps its green underline; the colour then shows its class.
+              style={typeColor ? { color: typeColor } : undefined}
             >
               {token.text}
             </Text>
