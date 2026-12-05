@@ -1,3 +1,5 @@
+import { useEffect, useSyncExternalStore } from "react";
+
 import { apiFetch } from "./client";
 
 export type FlashcardSettings = {
@@ -8,6 +10,8 @@ export type FlashcardSettings = {
   autoplay_pronunciation: boolean;
   /** Type the meaning before the card turns over. */
   type_answer: boolean;
+  /** Colour the words of a song's lyrics by word class. */
+  show_word_types: boolean;
 };
 
 export const DEFAULT_FLASHCARD_SETTINGS: FlashcardSettings = {
@@ -17,10 +21,42 @@ export const DEFAULT_FLASHCARD_SETTINGS: FlashcardSettings = {
   show_reading_on_question: true,
   autoplay_pronunciation: false,
   type_answer: false,
+  show_word_types: false,
 };
 
 // Kept for the app session so the review screen does not wait for it on every card.
 let cached: FlashcardSettings | null = null;
+const settingsListeners = new Set<() => void>();
+let settingsRequested = false;
+
+function remember(settings: FlashcardSettings): void {
+  cached = settings;
+  settingsListeners.forEach((listener) => listener());
+}
+
+/**
+ * The study settings for screens that only read them (the lyrics). Loads them once if nobody
+ * has yet, and updates when they are changed in Settings.
+ */
+export function useFlashcardSettings(): FlashcardSettings {
+  const settings = useSyncExternalStore(
+    (listener) => {
+      settingsListeners.add(listener);
+      return () => settingsListeners.delete(listener);
+    },
+    getCachedFlashcardSettings,
+    getCachedFlashcardSettings,
+  );
+  useEffect(() => {
+    if (!cached && !settingsRequested) {
+      settingsRequested = true;
+      fetchFlashcardSettings().catch(() => {
+        settingsRequested = false;
+      });
+    }
+  }, []);
+  return settings;
+}
 
 export function getCachedFlashcardSettings(): FlashcardSettings {
   return cached ?? DEFAULT_FLASHCARD_SETTINGS;
@@ -28,14 +64,15 @@ export function getCachedFlashcardSettings(): FlashcardSettings {
 
 export async function fetchFlashcardSettings(): Promise<FlashcardSettings> {
   const settings = await apiFetch<FlashcardSettings>("/auth/me/flashcard-settings");
-  cached = { ...DEFAULT_FLASHCARD_SETTINGS, ...settings };
-  return cached;
+  const merged = { ...DEFAULT_FLASHCARD_SETTINGS, ...settings };
+  remember(merged);
+  return merged;
 }
 
 export async function updateFlashcardSettings(
   settings: FlashcardSettings,
 ): Promise<FlashcardSettings> {
-  cached = settings;
+  remember(settings);
   return apiFetch<FlashcardSettings>("/auth/me/flashcard-settings", {
     method: "PUT",
     body: JSON.stringify(settings),

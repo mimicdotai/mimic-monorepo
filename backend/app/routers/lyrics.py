@@ -84,6 +84,8 @@ class LyricTokenResponse(BaseModel):
     reading: str | None = None
     tappable: bool
     content: bool = True
+    # Word class for learners ("noun", "verb", "adjective", ...); None when it is not a word.
+    kind: str | None = None
 
 
 class LyricLineTokens(BaseModel):
