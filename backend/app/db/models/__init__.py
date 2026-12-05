@@ -10,6 +10,7 @@ from app.db.models.track_lyric_translation import TrackLyricTranslation
 from app.db.models.track_lyrics import TrackLyrics
 from app.db.models.track_meaning import TrackMeaning
 from app.db.models.user import User
+from app.db.models.word_type import WordType
 from app.db.models.user_active_day import UserActiveDay
 
 __all__ = [
@@ -27,4 +28,5 @@ __all__ = [
     "FlashcardReview",
     "Feedback",
     "UserActiveDay",
+    "WordType",
 ]

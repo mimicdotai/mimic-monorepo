@@ -30,7 +30,15 @@ from app.services.word_alignment import (
     project_spans,
     refine_word_spans,
 )
-from app.services.word_match import find_translation_matches, has_content_word
+from app.services.word_types import (
+    LANGUAGE_SECTIONS,
+    capitalised_inside_lines,
+    fill_word_classes_task,
+    is_looking_up,
+    known_word_classes,
+    lyric_word_keys,
+)
+from app.services.word_match import find_literal_match, find_translation_matches, has_content_word
 
 from app.services.lyric_timing import parse_synced_lyrics  # noqa: E402
 
@@ -187,6 +195,10 @@ async def match_word_in_translation(
                 highlights = find_translation_matches(translation, [in_context])
             meaning = meaning or in_context
 
+    if not highlights and translation and meaning:
+        # A meaning made only of small words ("do it") is invisible to the matchers above.
+        highlights = find_literal_match(translation, [meaning])
+
     reading = entry.reading if entry else None
     if reading is None and language == "ja":
         reading = japanese_reading(lookup_form)
@@ -218,6 +230,47 @@ async def get_track_lyrics_tokens(
         spotify_track_id=lyrics.spotify_track_id,
         language=lyrics.lyrics_language,
         lines=[LyricLineTokens(**line) for line in tokenize_lyrics(lyrics.lyrics_body, lyrics.lyrics_language)],
+    )
+
+
+class LyricsWordTypesResponse(BaseModel):
+    spotify_track_id: str
+    language: str | None = None
+    # Word class by word, keyed lower-cased without surrounding punctuation.
+    kinds: dict[str, str] = {}
+    # How many words are still being looked up; ask again in a few seconds while above zero.
+    pending: int = 0
+
+
+@router.get("/{spotify_track_id}/word-types", response_model=LyricsWordTypesResponse)
+async def get_track_word_types(
+    spotify_track_id: str,
+    background_tasks: BackgroundTasks,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    """Word classes for a song's lyrics, for languages whose lines the app splits on spaces.
+
+    Japanese is not answered here: its words carry their class in the tokens answer.
+    """
+    track_id = spotify_track_id.strip()
+    result = await session.execute(select(TrackLyrics).where(TrackLyrics.spotify_track_id == track_id))
+    lyrics = result.scalar_one_or_none()
+    if lyrics is None or not lyrics.lyrics_body:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lyrics not found")
+    language = (lyrics.lyrics_language or "").strip().lower()
+    if language not in LANGUAGE_SECTIONS:
+        return LyricsWordTypesResponse(spotify_track_id=track_id, language=lyrics.lyrics_language)
+    keys = lyric_word_keys(lyrics.lyrics_body)
+    known, missing = await known_word_classes(session, language, keys)
+    if missing and not is_looking_up(track_id):
+        capitalised = frozenset(capitalised_inside_lines(lyrics.lyrics_body)) if language == "de" else frozenset()
+        background_tasks.add_task(fill_word_classes_task, track_id, language, missing, capitalised)
+    return LyricsWordTypesResponse(
+        spotify_track_id=track_id,
+        language=lyrics.lyrics_language,
+        kinds=known,
+        pending=len(missing),
     )
 
 

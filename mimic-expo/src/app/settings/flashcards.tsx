@@ -215,7 +215,7 @@ export default function FlashcardSettingsScreen() {
         />
         <ToggleRow
           title="Colour words by type"
-          hint="Nouns, verbs, adjectives and more in song lyrics (Japanese)"
+          hint="Nouns, verbs, adjectives and more in song lyrics"
           value={settings.show_word_types}
           onChange={(next) => change({ show_word_types: next })}
         />

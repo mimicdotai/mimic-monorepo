@@ -38,6 +38,8 @@ import { playLineClip } from "../../../lib/spotify/playMoment";
 import { useLyricWordTools } from "../../../lib/lyrics/useLyricWordTools";
 import { useLyricsTranslation } from "../../../lib/lyrics/useLyricsTranslation";
 import { useFlashcardSettings } from "../../../lib/api/account";
+import { CreateCardButton } from "../../../components/track/CreateCardButton";
+import { useLyricWordKinds } from "../../../lib/lyrics/wordTypes";
 
 export default function TrackLyricsScreen() {
   const insets = useSafeAreaInsets();
@@ -157,6 +159,19 @@ export default function TrackLyricsScreen() {
     selection,
     translations: translation.translations,
   });
+  // Japanese words carry their class already; other languages ask for theirs.
+  const wordKinds = useLyricWordKinds(
+    spotifyTrackId,
+    stanzas.length > 0 &&
+      Boolean(lyrics?.lyrics_language) &&
+      lyrics?.lyrics_language?.trim().toLowerCase() !== "ja",
+  );
+  // What the picked text means: a word's looked-up meaning, or a line's translation.
+  const selectedMeaning = !selection
+    ? null
+    : wordTools.wordInfo?.selectionId === selection.id && wordTools.wordInfo.meaning
+      ? wordTools.wordInfo.meaning
+      : selection.translation;
 
 
   return (
@@ -238,6 +253,7 @@ export default function TrackLyricsScreen() {
                 flashcardWords={flashcardWords}
                 translations={translation.translations}
                 lineTokens={wordTools.lineTokens}
+                wordKinds={wordKinds}
                 highlight={wordTools.highlight}
                 onWordPress={handleWordPress}
                 onVersePress={handleVersePress}
@@ -301,19 +317,12 @@ export default function TrackLyricsScreen() {
         className="flex-row items-center gap-3 border-t border-[#222222] px-4 pt-4"
         style={{ paddingBottom: Math.max(insets.bottom, 16) }}
       >
-        <Pressable
-          className="flex-1 items-center border border-white py-4 active:opacity-80 disabled:opacity-50"
-          disabled={isGenerating}
+        <CreateCardButton
+          selectedText={selection?.text ?? null}
+          meaning={selectedMeaning}
+          isGenerating={isGenerating}
           onPress={handleCreateCard}
-        >
-          {isGenerating ? (
-            <ActivityIndicator color="#ffffff" />
-          ) : (
-            <Text className="text-[16px] font-bold text-white">
-              Create Flash card
-            </Text>
-          )}
-        </Pressable>
+        />
 
         <TranslateButton
           status={translation.status}

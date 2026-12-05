@@ -120,3 +120,19 @@ export type LyricsTimings = {
 export function fetchLyricsTimings(spotifyTrackId: string): Promise<LyricsTimings> {
   return apiFetch<LyricsTimings>(`/lyrics/${spotifyTrackId}/timings`);
 }
+
+export type LyricsWordTypes = {
+  spotify_track_id: string;
+  language: string | null;
+  /** Word class by word, keyed lower-cased without surrounding punctuation. */
+  kinds: Record<string, string>;
+  /** Words still being looked up; ask again in a few seconds while above zero. */
+  pending: number;
+};
+
+/** Word classes for a song whose lines are split on spaces (every language but Japanese). */
+export function fetchLyricsWordTypes(spotifyTrackId: string): Promise<LyricsWordTypes> {
+  return apiFetch<LyricsWordTypes>(
+    `/lyrics/${encodeURIComponent(spotifyTrackId)}/word-types`,
+  );
+}
