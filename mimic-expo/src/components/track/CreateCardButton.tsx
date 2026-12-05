@@ -4,18 +4,28 @@ import { ActivityIndicator, Pressable, Text, View } from "react-native";
 type CreateCardButtonProps = {
   /** The word, phrase or line picked in the lyrics; null when nothing is picked. */
   selectedText: string | null;
+  /** What the picked text means in English, once known. */
+  meaning?: string | null;
   isGenerating: boolean;
   onPress: () => void;
 };
 
 /**
  * The step after picking something in the lyrics. With nothing picked it is a quiet outline
- * that says what to do first; once something is picked it fills in and names what the card
- * will be made from, so the next step is obvious.
+ * that says what to do first; once something is picked it fills in and shows the translation
+ * the card will carry, so the next step is obvious.
  */
-export function CreateCardButton({ selectedText, isGenerating, onPress }: CreateCardButtonProps) {
+export function CreateCardButton({
+  selectedText,
+  meaning,
+  isGenerating,
+  onPress,
+}: CreateCardButtonProps) {
   const text = selectedText?.trim() ?? "";
   const ready = text.length > 0;
+  // The translation is what the learner is about to save; until it has loaded (or when
+  // translations are off) the picked text stands in for it.
+  const detail = meaning?.trim() || text;
 
   return (
     <Pressable
@@ -25,7 +35,9 @@ export function CreateCardButton({ selectedText, isGenerating, onPress }: Create
       disabled={isGenerating}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={ready ? `Create a flash card from ${text}` : "Tap a word first, then create a flash card"}
+      accessibilityLabel={
+        ready ? `Create a flash card from ${text}: ${detail}` : "Tap a word first, then create a flash card"
+      }
     >
       {isGenerating ? (
         <ActivityIndicator color={ready ? "#000000" : "#ffffff"} />
@@ -35,7 +47,7 @@ export function CreateCardButton({ selectedText, isGenerating, onPress }: Create
           <View className="ml-3 flex-shrink">
             <Text className="text-[16px] font-bold text-black">Create flash card</Text>
             <Text className="text-[13px] text-[#444444]" numberOfLines={1}>
-              {text}
+              {detail}
             </Text>
           </View>
         </>

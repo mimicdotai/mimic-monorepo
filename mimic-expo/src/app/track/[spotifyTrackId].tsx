@@ -203,6 +203,12 @@ export default function TrackDetailScreen() {
     selection,
     translations: translation.translations,
   });
+  // What the picked text means: a word's looked-up meaning, or a line's translation.
+  const selectedMeaning = !selection
+    ? null
+    : wordTools.wordInfo?.selectionId === selection.id && wordTools.wordInfo.meaning
+      ? wordTools.wordInfo.meaning
+      : selection.translation;
 
 
   return (
@@ -371,6 +377,7 @@ export default function TrackDetailScreen() {
         >
           <CreateCardButton
             selectedText={selection?.text ?? null}
+            meaning={selectedMeaning}
             isGenerating={isGenerating}
             onPress={handleCreateCard}
           />
