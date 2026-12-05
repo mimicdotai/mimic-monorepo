@@ -98,7 +98,8 @@ class Settings(BaseSettings):
     mymemory_email: str | None = None
 
     # Contact address shown on the public privacy policy page (/privacy).
-    support_email: str | None = None
+    # A public address, so it lives here; SUPPORT_EMAIL in the environment replaces it.
+    support_email: str | None = "support@mimicapp.net"
 
     # Apple sign-in and Apple Music. All four come from the Apple Developer account:
     # the team id, the id of a key with "Sign in with Apple" and "MusicKit" enabled, that
