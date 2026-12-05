@@ -12,6 +12,8 @@ export type FlashcardSettings = {
   type_answer: boolean;
   /** Colour the words of a song's lyrics by word class. */
   show_word_types: boolean;
+  /** Show the short how-to text above a song's lyrics. */
+  show_lyrics_help: boolean;
 };
 
 export const DEFAULT_FLASHCARD_SETTINGS: FlashcardSettings = {
@@ -21,7 +23,8 @@ export const DEFAULT_FLASHCARD_SETTINGS: FlashcardSettings = {
   show_reading_on_question: true,
   autoplay_pronunciation: false,
   type_answer: false,
-  show_word_types: false,
+  show_word_types: true,
+  show_lyrics_help: true,
 };
 
 // Kept for the app session so the review screen does not wait for it on every card.

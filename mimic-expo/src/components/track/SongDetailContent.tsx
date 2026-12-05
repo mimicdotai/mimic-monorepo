@@ -1,11 +1,11 @@
 import { FontAwesome5 } from "@expo/vector-icons";
 import { useMemo } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Switch, Text, View } from "react-native";
 
 import { formatTimestamp } from "../../lib/spotify/playMoment";
 import { LyricLineRow } from "./LyricLineRow";
 import { StatusBadge } from "../flashcards/FlashcardBrowseRow";
-import { useFlashcardSettings } from "../../lib/api/account";
+import { updateFlashcardSettings, useFlashcardSettings } from "../../lib/api/account";
 import type { Flashcard } from "../../lib/api/flashcards";
 import type { LyricWordToken, TextRange } from "../../lib/api/lyrics";
 import type {
@@ -239,10 +239,10 @@ export function TappableLyrics({
   onRangeSelect,
   onDragActiveChange,
 }: TappableLyricsProps) {
-  const wantsWordTypes = useFlashcardSettings().show_word_types;
+  const settings = useFlashcardSettings();
   // Word classes are only known where the server split the line into words (Japanese).
-  const showWordTypes = useMemo(() => {
-    if (!wantsWordTypes || !lineTokens) {
+  const hasWordTypes = useMemo(() => {
+    if (!lineTokens) {
       return false;
     }
     for (const tokens of lineTokens.values()) {
@@ -251,21 +251,36 @@ export function TappableLyrics({
       }
     }
     return false;
-  }, [lineTokens, wantsWordTypes]);
+  }, [lineTokens]);
+  const showWordTypes = hasWordTypes && settings.show_word_types;
 
   return (
     <View>
-      {showWordTypes ? (
-        <View
-          className="mb-5 flex-row flex-wrap border border-[#333333] px-3 py-2"
-          accessibilityLabel="Word colours"
-        >
-          {Object.values(WORD_TYPES).map((type) => (
-            <View key={type.label} className="mr-4 flex-row items-center py-1">
-              <View className="mr-2 h-2.5 w-2.5" style={{ backgroundColor: type.color }} />
-              <Text className="text-[12px] font-bold text-[#cccccc]">{type.label}</Text>
+      {hasWordTypes ? (
+        <View className="mb-5 border border-[#333333] px-3 py-2">
+          {/* The same switch as in Settings, here where its effect shows. */}
+          <View className="flex-row items-center justify-between">
+            <Text className="text-[13px] font-bold text-white">Colour words by type</Text>
+            <Switch
+              value={settings.show_word_types}
+              onValueChange={(next) => {
+                updateFlashcardSettings({ ...settings, show_word_types: next }).catch(() => {});
+              }}
+              trackColor={{ false: "#333333", true: "#1DB954" }}
+              thumbColor="#ffffff"
+              accessibilityLabel="Colour words by type"
+            />
+          </View>
+          {showWordTypes ? (
+            <View className="mt-1 flex-row flex-wrap" accessibilityLabel="Word colours">
+              {Object.values(WORD_TYPES).map((type) => (
+                <View key={type.label} className="mr-4 flex-row items-center py-1">
+                  <View className="mr-2 h-2.5 w-2.5" style={{ backgroundColor: type.color }} />
+                  <Text className="text-[12px] font-bold text-[#cccccc]">{type.label}</Text>
+                </View>
+              ))}
             </View>
-          ))}
+          ) : null}
         </View>
       ) : null}
       {stanzas.map((stanza, stanzaIndex) => (

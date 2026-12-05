@@ -219,6 +219,12 @@ export default function FlashcardSettingsScreen() {
           value={settings.show_word_types}
           onChange={(next) => change({ show_word_types: next })}
         />
+        <ToggleRow
+          title="Show lyrics tips"
+          hint="The how-to text above a song's lyrics"
+          value={settings.show_lyrics_help}
+          onChange={(next) => change({ show_lyrics_help: next })}
+        />
 
         <SectionLabel>Answering</SectionLabel>
         <ToggleRow

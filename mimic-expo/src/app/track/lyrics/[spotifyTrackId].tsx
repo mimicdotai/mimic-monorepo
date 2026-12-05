@@ -37,9 +37,11 @@ import { useLineLoop } from "../../../lib/spotify/useLineLoop";
 import { playLineClip } from "../../../lib/spotify/playMoment";
 import { useLyricWordTools } from "../../../lib/lyrics/useLyricWordTools";
 import { useLyricsTranslation } from "../../../lib/lyrics/useLyricsTranslation";
+import { useFlashcardSettings } from "../../../lib/api/account";
 
 export default function TrackLyricsScreen() {
   const insets = useSafeAreaInsets();
+  const showLyricsHelp = useFlashcardSettings().show_lyrics_help;
   const params = useLocalSearchParams<{
     spotifyTrackId: string;
     trackName?: string;
@@ -220,11 +222,13 @@ export default function TrackLyricsScreen() {
           ref={scrollLock.scrollRef}
           scrollEnabled={scrollLock.scrollEnabled}
         >
-          <Text className="mb-6 text-[16px] leading-7 text-[#888888]">
-            Tap a word to select it. Press and hold, then drag, to select
-            several words, or hold without moving to select the whole line. Green words already have a saved card. Use the
-            translate button below to show English under every line.
-          </Text>
+          {showLyricsHelp ? (
+            <Text className="mb-6 text-[16px] leading-7 text-[#888888]">
+              Tap a word to select it. Press and hold, then drag, to select
+              several words, or hold without moving to select the whole line. Green words already have a saved card. Use the
+              translate button below to show English under every line.
+            </Text>
+          ) : null}
 
           {stanzas.length > 0 ? (
             <View>
