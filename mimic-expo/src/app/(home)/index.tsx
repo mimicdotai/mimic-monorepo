@@ -563,14 +563,6 @@ export default function HomeScreen() {
             </Text>
           </Pressable>
           <Pressable
-            className="rounded-md border border-[#333333] p-3 active:opacity-80"
-            onPress={() => router.push("/games")}
-            accessibilityRole="button"
-            accessibilityLabel="Mini games"
-          >
-            <FontAwesome5 name="gamepad" size={16} color="#ffffff" />
-          </Pressable>
-          <Pressable
             className={`rounded-md border p-3 active:opacity-80 ${
               showSaved ? "border-[#1DB954]" : "border-[#333333]"
             }`}
