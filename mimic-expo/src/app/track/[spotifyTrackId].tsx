@@ -43,6 +43,7 @@ import { playLineClip } from "../../lib/spotify/playMoment";
 import { useLyricWordTools } from "../../lib/lyrics/useLyricWordTools";
 import { useLyricsTranslation } from "../../lib/lyrics/useLyricsTranslation";
 import { useFlashcardSettings } from "../../lib/api/account";
+import { CreateCardButton } from "../../components/track/CreateCardButton";
 
 export default function TrackDetailScreen() {
   const insets = useSafeAreaInsets();
@@ -368,19 +369,11 @@ export default function TrackDetailScreen() {
           className="flex-row items-center gap-3 border-t border-[#222222] px-4 pt-4"
           style={{ paddingBottom: Math.max(insets.bottom, 16) }}
         >
-          <Pressable
-            className="flex-1 items-center border border-white py-4 active:opacity-80 disabled:opacity-50"
-            disabled={isGenerating}
+          <CreateCardButton
+            selectedText={selection?.text ?? null}
+            isGenerating={isGenerating}
             onPress={handleCreateCard}
-          >
-            {isGenerating ? (
-              <ActivityIndicator color="#ffffff" />
-            ) : (
-              <Text className="text-[16px] font-bold text-white">
-                Create Flash card
-              </Text>
-            )}
-          </Pressable>
+          />
 
           <TranslateButton
             status={translation.status}
