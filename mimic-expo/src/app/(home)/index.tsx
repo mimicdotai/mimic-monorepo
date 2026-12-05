@@ -604,8 +604,10 @@ export default function HomeScreen() {
         </View>
       ) : (
         <ScrollView
-          className="mt-4 flex-1 px-4"
-          contentContainerClassName="pb-4"
+          // The space above the first song is inside the list, so songs scroll right up to
+          // the playlist row instead of disappearing behind an empty strip below it.
+          className="flex-1 px-4"
+          contentContainerClassName="pb-4 pt-4"
           showsVerticalScrollIndicator={false}
         >
           {filteredTracks.length === 0 ? (
