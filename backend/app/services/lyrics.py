@@ -20,9 +20,11 @@ from app.services.lrclib_api import (
 logger = logging.getLogger(__name__)
 
 # Once stored with one of these statuses, a track is not looked up again unless needs_refetch is set.
-FINAL_LYRICS_STATUSES = frozenset({"found", "not_found", "instrumental", "error"})
+# "removed" is a song whose lyrics were taken down at a rights holder's request: it is never
+# looked up again and nothing replaces it.
+FINAL_LYRICS_STATUSES = frozenset({"found", "not_found", "instrumental", "error", "removed"})
 # A new answer only replaces a stored one that is not more informative.
-STATUS_RANK = {"error": 0, "not_found": 1, "instrumental": 2, "found": 3}
+STATUS_RANK = {"error": 0, "not_found": 1, "instrumental": 2, "found": 3, "removed": 4}
 # Stop a sync after this many provider failures in a row: the provider is down, not the tracks.
 MAX_CONSECUTIVE_TRANSIENT_FAILURES = 3
 
@@ -61,6 +63,11 @@ async def _apply_fetched_lyrics(
     synced_at: datetime,
 ) -> str:
     """Merge one provider answer into track_lyrics. Returns the row's status afterwards."""
+    from app.services.lyrics_removal import REMOVED_STATUS, is_removed
+
+    if is_removed(track_name, artist_name):
+        # Taken down at a rights holder's request: keep a marker, never the words.
+        fetched = FetchedLyrics(status=REMOVED_STATUS)
     result = await session.execute(
         select(TrackLyrics)
         .where(TrackLyrics.spotify_track_id == spotify_track_id)
