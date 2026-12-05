@@ -27,7 +27,7 @@ const RATING_OPTIONS: {
     rating: "good",
     intervalLabel: "<10min",
     label: "Good",
-    color: "#000000",
+    color: "#ffffff",
     backgroundColor: "#1DB954",
   },
   {
