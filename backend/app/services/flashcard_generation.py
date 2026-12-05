@@ -11,6 +11,7 @@ from app.config import get_settings
 from app.data.supported_languages import validate_language_code
 from app.db.models import Playlist, PlaylistTrack, TrackLyrics
 from app.services.dictionary import lookup_word
+from app.services.lyric_tokens import tokenize_japanese_line
 from app.services.openai_client import OpenAIError, generate_flashcard_content
 from app.services.readings import japanese_reading
 from app.services.translation import translate_text, translate_word
@@ -54,6 +55,14 @@ _draft_cache: dict[str, tuple[datetime, FlashcardDraft]] = {}
 _rate_limit_buckets: dict[uuid.UUID, list[datetime]] = {}
 
 
+def sung_word_base(word: str, line: str) -> str | None:
+    """The dictionary form of a Japanese word as it is sung in this line, when it differs."""
+    for token in tokenize_japanese_line(line):
+        if token.text == word:
+            return token.base if token.base and token.base != word else None
+    return None
+
+
 def ensure_flashcard_services_configured() -> None:
     """Nothing is required: without an AI key, cards are filled from dictionaries and translation."""
 
@@ -70,8 +79,17 @@ async def _dictionary_flashcard_content(
     notes: str | None = None
 
     if selection_type == "word":
-        entry = await lookup_word(selected_text, language)
-        if entry is not None:
+        # A sung form ("置いて") is looked up by its dictionary form ("置く"), the same way
+        # the lyrics screen does. Looked up as sung it can land on another word that
+        # happens to sound the same.
+        base = sung_word_base(selected_text, context_line) if language == "ja" else None
+        base_entry = await lookup_word(base, language) if base else None
+        entry = base_entry or await lookup_word(selected_text, language)
+        if base_entry is not None:
+            meaning = base_entry.first_sense
+            # The reading stays that of the form on the card, not of the dictionary form.
+            notes = f"Dictionary form: {base_entry.dictionary_form or base}"
+        elif entry is not None:
             meaning = entry.first_sense
             reading = entry.reading or reading
             if entry.dictionary_form and entry.dictionary_form != selected_text:

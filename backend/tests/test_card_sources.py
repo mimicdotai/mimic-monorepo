@@ -131,7 +131,8 @@ def test_word_card_uses_dictionary_then_translation(monkeypatch: pytest.MonkeyPa
         )
     )
     assert content["meaning"] == "to talk together"
-    assert content["reading"] == "かたりあう"
+    # The reading is that of the form on the card, not of the dictionary form.
+    assert content["reading"] == "かたりあった"
     assert content["notes"] == "Dictionary form: 語り合う"
     assert content["example_translation"] == "We talked about our dreams"
 

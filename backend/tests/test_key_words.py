@@ -58,3 +58,11 @@ def test_japanese_picks_content_words_as_sung():
 def test_japanese_card_for_the_dictionary_form_counts():
     picked = words(pick_key_words("夢を見ていた", "ja", {"夢"}))
     assert "夢" not in picked
+
+
+def test_a_sung_form_is_looked_up_by_its_dictionary_form():
+    from app.services.flashcard_generation import sung_word_base
+
+    line = "ねぇ どっかに置いてきたような"
+    assert sung_word_base("置いて", line) == "置く"
+    assert sung_word_base("どっか", line) is None
