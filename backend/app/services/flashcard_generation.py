@@ -113,6 +113,11 @@ def _selection_cache_key(
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
+def check_generate_rate_limit(user_id: uuid.UUID) -> None:
+    """Count one request against the learner's limit; raises when it is used up."""
+    _check_rate_limit(user_id)
+
+
 def _check_rate_limit(user_id: uuid.UUID) -> None:
     settings = get_settings()
     now = datetime.now(UTC)
@@ -185,7 +190,11 @@ async def generate_flashcard_draft(
     selected_text: str,
     context_line: str,
     language: str,
+    track: TrackContext | None = None,
+    rate_limited: bool = True,
 ) -> FlashcardDraft:
+    """A filled-in card for the selection. With ``track`` given the database is not read,
+    so several drafts of one song can be made at the same time."""
     ensure_flashcard_services_configured()
 
     if selection_type not in SELECTION_TYPES:
@@ -197,7 +206,8 @@ async def generate_flashcard_draft(
         raise ValueError("selected_text and context_line are required")
 
     language = validate_language_code(language)
-    _check_rate_limit(user_id)
+    if rate_limited:
+        _check_rate_limit(user_id)
 
     cache_key = _selection_cache_key(
         user_id,
@@ -212,7 +222,8 @@ async def generate_flashcard_draft(
         logger.info("Returning cached flashcard draft for user %s", user_id)
         return cached
 
-    track = await load_track_context(session, user_id, spotify_track_id)
+    if track is None:
+        track = await load_track_context(session, user_id, spotify_track_id)
     if track is None:
         raise LookupError("Track or lyrics not found")
 

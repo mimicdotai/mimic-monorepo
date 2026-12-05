@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import uuid
 from datetime import UTC, date, datetime
@@ -11,15 +12,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.deps import get_current_user
 from app.data.supported_languages import validate_language_code
-from app.db.models import Flashcard, User, UserActiveDay
+from app.db.models import Flashcard, TrackLyrics, User, UserActiveDay
 from app.db.session import get_session
 from app.services.flashcard_generation import (
     FlashcardConfigError,
     FlashcardDraft,
     FlashcardRateLimitError,
+    check_generate_rate_limit,
     generate_flashcard_draft,
     load_track_context,
 )
+from app.services.key_words import pick_key_words
+from app.services.lyric_timing import parse_synced_lyrics
+from app.services.song_knowledge import learner_card_words
+from app.services.word_types import known_word_classes, lyric_word_keys
 from app.services.openai_client import OpenAIError
 from app.services.flashcard_srs import (
     get_review_streak,
@@ -579,6 +585,120 @@ async def save_flashcard(
         reps_completed=flashcard.reps_completed,
         reps_total=flashcard.reps_total,
         created_at=flashcard.created_at,
+    )
+
+
+class KeyWordsRequest(BaseModel):
+    spotify_track_id: str = Field(min_length=1, max_length=64)
+
+
+class KeyWordCard(BaseModel):
+    id: uuid.UUID
+    front_word: str
+    meaning: str
+
+
+class KeyWordsResponse(BaseModel):
+    created: list[KeyWordCard]
+
+
+def _timestamp_label(ms: int) -> str:
+    seconds = max(0, ms // 1000)
+    return f"{seconds // 60}:{seconds % 60:02d}"
+
+
+@router.post("/key-words", response_model=KeyWordsResponse, status_code=status.HTTP_201_CREATED)
+async def add_key_words(
+    body: KeyWordsRequest,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> KeyWordsResponse:
+    """Make cards for the song's key words in one go: the most sung words that carry
+    meaning and are not on one of the learner's cards yet."""
+    track_id = body.spotify_track_id.strip()
+    track = await load_track_context(session, user.id, track_id)
+    if track is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Track or lyrics not found")
+    try:
+        language = validate_language_code((track.lyrics_language or "").strip().lower())
+    except ValueError:
+        language = _resolve_language(user, None)
+    try:
+        check_generate_rate_limit(user.id)
+    except FlashcardRateLimitError as exc:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
+
+    card_words = await learner_card_words(session, user.id, language)
+    kinds: dict[str, str] = {}
+    if language != "ja":
+        kinds, _ = await known_word_classes(session, language, lyric_word_keys(track.lyrics_body))
+    key_words = pick_key_words(track.lyrics_body, language, card_words, kinds)
+
+    synced = await session.execute(
+        select(TrackLyrics.synced_lyrics).where(TrackLyrics.spotify_track_id == track_id)
+    )
+    moments: dict[str, int] = {}
+    for start_ms, text in parse_synced_lyrics(synced.scalars().first()):
+        moments.setdefault(text.strip(), start_ms)
+
+    gate = asyncio.Semaphore(4)
+
+    async def draft_for(key_word) -> FlashcardDraft | None:
+        async with gate:
+            try:
+                return await generate_flashcard_draft(
+                    session,
+                    user.id,
+                    spotify_track_id=track_id,
+                    selection_type="word",
+                    selected_text=key_word.word,
+                    context_line=key_word.line,
+                    language=language,
+                    track=track,
+                    rate_limited=False,
+                )
+            except Exception:  # one word that cannot be filled in must not lose the others
+                logger.warning("Key word %r could not be filled in", key_word.word, exc_info=True)
+                return None
+
+    drafts = await asyncio.gather(*(draft_for(key_word) for key_word in key_words))
+    now = datetime.now(UTC)
+    cards: list[Flashcard] = []
+    for key_word, draft in zip(key_words, drafts):
+        # A card without a meaning teaches nothing; the word can still be added by hand.
+        if draft is None or not draft.meaning:
+            continue
+        start_ms = moments.get(key_word.line)
+        card = Flashcard(
+            user_id=user.id,
+            spotify_track_id=track_id,
+            selection_type="word",
+            front_word=key_word.word,
+            reading=draft.reading,
+            meaning=draft.meaning,
+            example_lyric=draft.example_lyric,
+            example_translation=draft.example_translation,
+            notes=draft.notes,
+            language=language,
+            is_suspended=False,
+            reps_completed=0,
+            reps_total=2,
+            track_name=track.track_name,
+            artist_name=track.artist_name,
+            lyric_snippet_start_ms=start_ms,
+            lyric_snippet_label=_timestamp_label(start_ms) if start_ms is not None else None,
+            srs_state="new",
+            due_at=now,
+            interval_days=0.0,
+            ease_factor=2.5,
+            review_count=0,
+            lapse_count=0,
+        )
+        session.add(card)
+        cards.append(card)
+    await session.commit()
+    return KeyWordsResponse(
+        created=[KeyWordCard(id=card.id, front_word=card.front_word, meaning=card.meaning) for card in cards]
     )
 
 

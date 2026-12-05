@@ -33,6 +33,7 @@ import {
 import { splitLyricsStanzas } from "../../../lib/lyrics/formatLyrics";
 import { useScrollLock } from "../../../lib/lyrics/useScrollLock";
 import { useLyricTimings } from "../../../lib/lyrics/useLyricTimings";
+import { AddKeyWordsButton } from "../../../components/track/AddKeyWordsButton";
 import { useFollowAlong } from "../../../lib/lyrics/useFollowAlong";
 import { useLineLoop } from "../../../lib/spotify/useLineLoop";
 import { playLineClip } from "../../../lib/spotify/playMoment";
@@ -255,6 +256,12 @@ export default function TrackLyricsScreen() {
 
           {stanzas.length > 0 ? (
             <View onLayout={onLyricsLayout}>
+              {spotifyTrackId ? (
+                <AddKeyWordsButton
+                  spotifyTrackId={spotifyTrackId}
+                  onAdded={() => void loadTrackFlashcards()}
+                />
+              ) : null}
               <TappableLyrics
                 stanzas={stanzas}
                 selectedId={selection?.id ?? null}
