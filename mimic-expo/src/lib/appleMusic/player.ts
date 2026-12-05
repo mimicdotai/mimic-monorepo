@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { syncClock } from "../playback/clock";
 
 import { apiFetch } from "../api/client";
 
@@ -99,10 +100,24 @@ const REASONS: Record<string, string> = {
 };
 
 export function handleAppleMusicMessage(raw: string): void {
-  let message: { type?: string; reason?: string; detail?: string; nonce?: number };
+  let message: {
+    type?: string;
+    reason?: string;
+    detail?: string;
+    nonce?: number;
+    seconds?: number;
+    playing?: boolean;
+  };
   try {
     message = JSON.parse(raw);
   } catch {
+    return;
+  }
+  if (message.type === "time") {
+    // Where the song is, a few times a second: keeps the lyrics in step with it.
+    if (typeof message.seconds === "number") {
+      syncClock("apple", message.seconds * 1000, message.playing === true);
+    }
     return;
   }
   if (message.type === "loaded") {

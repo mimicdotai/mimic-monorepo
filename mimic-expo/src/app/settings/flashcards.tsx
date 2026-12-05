@@ -13,6 +13,7 @@ import {
 } from "../../lib/api/account";
 import { useStudyLanguage } from "../../lib/api/languagePreference";
 import { deckLabel } from "../../lib/flashcards/deckLabels";
+import { DailyReminderSetting } from "../../components/settings/DailyReminderSetting";
 
 function Stepper({
   value,
@@ -241,6 +242,9 @@ export default function FlashcardSettingsScreen() {
           value={settings.autoplay_pronunciation}
           onChange={(next) => change({ autoplay_pronunciation: next })}
         />
+
+        <SectionLabel>Reminder</SectionLabel>
+        <DailyReminderSetting />
 
         <SectionLabel>Scheduling</SectionLabel>
         <InfoRow title="Learning steps" value="<1min · <10min" />

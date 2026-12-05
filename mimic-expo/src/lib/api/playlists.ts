@@ -24,6 +24,9 @@ export type PlaylistTrack = {
   position: number;
   added_at: string | null;
   lyrics_language: string | null;
+  /** Different meaningful words in the song, and how many the learner has a card for. */
+  words_total?: number;
+  words_known?: number;
 };
 
 /** A song of a playlist that cannot be shown for the study language, and why. */

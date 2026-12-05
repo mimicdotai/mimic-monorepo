@@ -20,6 +20,7 @@
       "expo-status-bar",
       "expo-web-browser",
       "expo-secure-store",
+      "expo-notifications",
       [
         "expo-splash-screen",
         {

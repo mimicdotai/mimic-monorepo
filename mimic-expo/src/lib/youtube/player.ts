@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 
+import { stopClock, syncClock } from "../playback/clock";
+
 /**
  * The one YouTube player of the app. Screens ask it to play a video from a moment; the
  * player itself lives in a small panel mounted once at the root (YouTubePlayerHost), because
@@ -116,10 +118,24 @@ export function attachYouTubeBridge(next: Bridge | null): void {
 
 /** The host forwards every message of the player page here. */
 export function handleYouTubeMessage(raw: string): void {
-  let message: { type?: string; state?: number; code?: number; nonce?: number };
+  let message: {
+    type?: string;
+    state?: number;
+    code?: number;
+    nonce?: number;
+    seconds?: number;
+    playing?: boolean;
+  };
   try {
     message = JSON.parse(raw);
   } catch {
+    return;
+  }
+  if (message.type === "time") {
+    // Where the video is, a few times a second: keeps the lyrics in step with it.
+    if (typeof message.seconds === "number") {
+      syncClock("youtube", message.seconds * 1000, message.playing === true);
+    }
     return;
   }
   if (!pending || message.nonce !== pending.nonce) {
@@ -184,6 +200,7 @@ export function finishYouTubeClip(): void {
 /** Stop the music and take the player off the screen. */
 export function closeYouTubePlayer(): void {
   settle(new YouTubePlaybackError("The player was closed."));
+  stopClock();
   pauseYouTube();
   cancelHide();
   setVisible(false);
