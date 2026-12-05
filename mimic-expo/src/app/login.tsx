@@ -192,45 +192,71 @@ export default function OnboardingScreen() {
       </ScrollView>
 
       <View className="px-6 pb-6 pt-2">
+        {(["google", "apple"] as const)
+          .filter((provider) => extraSignIns[provider])
+          .map((provider, index) => {
+            // The first sign-in on offer is the recommended one: green, with a tag.
+            const recommended = index === 0;
+            return (
+              <View key={provider} className={index > 0 ? "mt-3" : ""}>
+                {recommended ? (
+                  <Text className="mb-2 text-[11px] font-bold uppercase tracking-widest text-[#1DB954]">
+                    Recommended
+                  </Text>
+                ) : null}
+                <Pressable
+                  className={`flex-row items-center justify-center py-4 active:opacity-90 disabled:opacity-60 ${
+                    recommended ? "bg-[#1DB954]" : "bg-white"
+                  }`}
+                  disabled={isLoggingIn}
+                  onPress={() => handleLogin(provider)}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    recommended ? `${SIGN_INS[provider].label}, recommended` : SIGN_INS[provider].label
+                  }
+                >
+                  {loggingInWith === provider ? (
+                    <ActivityIndicator color="#000000" />
+                  ) : (
+                    <>
+                      <Text className="mr-3 text-[18px] font-bold text-black">
+                        {SIGN_INS[provider].label}
+                      </Text>
+                      <FontAwesome5 name={SIGN_INS[provider].icon} size={20} color="#000000" />
+                    </>
+                  )}
+                </Pressable>
+              </View>
+            );
+          })}
+        {/* Spotify only lets a handful of invited testers in for now, so it is shown as coming
+            soon. Holding the button still signs a tester in. */}
         <Pressable
-          className="flex-row items-center justify-center bg-[#1DB954] py-4 active:opacity-90 disabled:opacity-60"
+          className="mt-3 flex-row items-center justify-center border border-[#333333] py-4 active:opacity-80"
           disabled={isLoggingIn}
-          onPress={() => handleLogin("spotify")}
+          onPress={() =>
+            Alert.alert(
+              "Spotify is coming soon",
+              "Spotify sign-in isn't open to everyone yet. Use YouTube Music or Apple Music for now.",
+            )
+          }
+          onLongPress={() => handleLogin("spotify")}
+          delayLongPress={1500}
           accessibilityRole="button"
+          accessibilityLabel="Continue with Spotify, coming soon"
         >
           {loggingInWith === "spotify" ? (
-            <ActivityIndicator color="#000000" />
+            <ActivityIndicator color="#888888" />
           ) : (
             <>
-              <Text className="mr-3 text-[18px] font-bold text-black">
-                Continue with Spotify
+              <FontAwesome5 name="spotify" size={18} color="#666666" />
+              <Text className="ml-3 text-[16px] font-bold text-[#888888]">Spotify</Text>
+              <Text className="ml-3 border border-[#444444] px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[#888888]">
+                Coming soon
               </Text>
-              <FontAwesome5 name="spotify" size={20} color="#000000" />
             </>
           )}
         </Pressable>
-        {(["google", "apple"] as const)
-          .filter((provider) => extraSignIns[provider])
-          .map((provider) => (
-            <Pressable
-              key={provider}
-              className="mt-3 flex-row items-center justify-center bg-white py-4 active:opacity-90 disabled:opacity-60"
-              disabled={isLoggingIn}
-              onPress={() => handleLogin(provider)}
-              accessibilityRole="button"
-            >
-              {loggingInWith === provider ? (
-                <ActivityIndicator color="#000000" />
-              ) : (
-                <>
-                  <Text className="mr-3 text-[18px] font-bold text-black">
-                    {SIGN_INS[provider].label}
-                  </Text>
-                  <FontAwesome5 name={SIGN_INS[provider].icon} size={20} color="#000000" />
-                </>
-              )}
-            </Pressable>
-          ))}
         <Text className="mt-3 text-center text-[12px] leading-4 text-[#777777]">
           Mimic reads your playlists to find songs to learn from. It is not affiliated
           with Spotify, YouTube or Apple.

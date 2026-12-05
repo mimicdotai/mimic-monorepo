@@ -178,6 +178,12 @@ export default function SettingsScreen() {
           label="Flash cards"
           onPress={() => router.push("/settings/flashcards")}
         />
+        {/* The same suggestion the app makes after picking a language, findable any time. */}
+        <MenuRow
+          icon="music"
+          label="Starter playlist"
+          onPress={() => router.push({ pathname: "/starter-playlist", params: { manual: "1" } })}
+        />
         <MenuRow icon="sync-alt" label="Sync library" onPress={handleSync} busy={isSyncing} showChevron={false} />
         <MenuRow
           icon="paper-plane"

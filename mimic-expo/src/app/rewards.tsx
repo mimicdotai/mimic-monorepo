@@ -156,12 +156,14 @@ export default function RewardsScreen() {
       <View className="mt-3 flex-1 bg-white">
         <Image
           source={wallpaper.image}
-          style={{ flex: 1, width: "100%", opacity: unlocked ? 1 : 0.12 }}
+          style={{ flex: 1, width: "100%", opacity: unlocked ? 1 : 0.1 }}
+          // A locked picture is blurred as well as dimmed: a hint of a shape, no detail.
+          blurRadius={unlocked ? 0 : 25}
           resizeMode="contain"
           accessibilityLabel={`Day ${wallpaper.day} wallpaper`}
         />
         {unlocked ? null : (
-          <View className="absolute inset-0 items-center justify-center bg-black/85 px-8">
+          <View className="absolute inset-0 items-center justify-center bg-black/[0.93] px-8">
             <FontAwesome5 name="lock" size={30} color="#ffffff" />
             <Text className="mt-4 text-center text-[20px] font-bold text-white">
               Unlocks on day {wallpaper.day}

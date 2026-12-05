@@ -8,6 +8,7 @@ import {
   Alert,
   Pressable,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -87,6 +88,13 @@ export default function ReviewSessionScreen() {
 
   // Speak each new card once when it appears, if the user asked for that.
   const currentCardId = currentCard?.id ?? null;
+
+  // What the learner typed for the card in front of them ("Type the answer" setting).
+  const [typedAnswer, setTypedAnswer] = useState("");
+  useEffect(() => {
+    setTypedAnswer("");
+  }, [currentCardId]);
+  const typesAnswer = studySettings.type_answer;
   const spokenCardRef = useRef<string | null>(null);
   useEffect(() => {
     if (
@@ -419,6 +427,7 @@ export default function ReviewSessionScreen() {
               side={phase === "front" ? "front" : "back"}
               onPlayAudio={handlePlayAudio}
               showReadingOnQuestion={studySettings.show_reading_on_question}
+              typedAnswer={typesAnswer ? typedAnswer : undefined}
               canPlayAudio
             />
 
@@ -435,12 +444,30 @@ export default function ReviewSessionScreen() {
             style={{ paddingBottom: Math.max(insets.bottom, 16) }}
           >
             {phase === "front" ? (
-              <Pressable
-                className="mx-4 items-center bg-white py-4 active:opacity-90"
-                onPress={() => setPhase("back")}
-              >
-                <Text className="text-[16px] font-bold text-black">Show answer</Text>
-              </Pressable>
+              <>
+                {typesAnswer ? (
+                  <TextInput
+                    className="mx-4 mb-3 border border-white px-4 py-3 text-[17px] text-white"
+                    value={typedAnswer}
+                    onChangeText={setTypedAnswer}
+                    placeholder="Type the meaning"
+                    placeholderTextColor="#666666"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    returnKeyType="done"
+                    onSubmitEditing={() => setPhase("back")}
+                    accessibilityLabel="Your answer"
+                  />
+                ) : null}
+                <Pressable
+                  className="mx-4 items-center bg-white py-4 active:opacity-90"
+                  onPress={() => setPhase("back")}
+                >
+                  <Text className="text-[16px] font-bold text-black">
+                    {typesAnswer && typedAnswer.trim() ? "Check" : "Show answer"}
+                  </Text>
+                </Pressable>
+              </>
             ) : phase === "back" ? (
               <ReviewRatingButtons disabled={isSubmitting} onRate={handleRate} />
             ) : (

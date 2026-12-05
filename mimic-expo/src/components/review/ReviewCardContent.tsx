@@ -1,6 +1,7 @@
 import { FontAwesome5 } from "@expo/vector-icons";
 import { Pressable, Text, View } from "react-native";
 
+import { gradeTypedAnswer } from "../../lib/flashcards/checkAnswer";
 import { useCardMoment, useLineEnd } from "../../lib/lyrics/useLyricTimings";
 import { LineClipControls } from "../track/LineClipControls";
 import type { FlashcardSelectionType, ReviewQueueCard } from "../../lib/api/flashcards";
@@ -13,7 +14,38 @@ type ReviewCardContentProps = {
   canPlayAudio: boolean;
   /** Whether the reading is shown before the answer is revealed. */
   showReadingOnQuestion?: boolean;
+  /** What the learner typed before turning the card, when they review by typing. */
+  typedAnswer?: string;
 };
+
+const TYPED_RESULT = {
+  correct: { label: "Correct", icon: "check", color: "#1DB954" },
+  close: { label: "Almost", icon: "equals", color: "#f5c542" },
+  wrong: { label: "Not quite", icon: "times", color: "#ef4444" },
+} as const;
+
+/** The typed answer with its verdict, shown above the real answer. */
+function TypedAnswerResult({ typed, meaning }: { typed: string; meaning: string }) {
+  if (!typed.trim()) {
+    return null;
+  }
+  const result = TYPED_RESULT[gradeTypedAnswer(typed, meaning)];
+  return (
+    <View
+      className="mb-8 w-full flex-row items-center border px-4 py-3"
+      style={{ borderColor: result.color }}
+      accessibilityLabel={`${result.label}. You typed ${typed}`}
+    >
+      <FontAwesome5 name={result.icon} size={14} color={result.color} />
+      <View className="ml-3 flex-1">
+        <Text className="text-[11px] font-bold uppercase tracking-wide" style={{ color: result.color }}>
+          {result.label}
+        </Text>
+        <Text className="mt-0.5 text-[16px] text-white">{typed.trim()}</Text>
+      </View>
+    </View>
+  );
+}
 
 export function ReviewCardContent({
   card,
@@ -22,6 +54,7 @@ export function ReviewCardContent({
   onPlayAudio,
   canPlayAudio,
   showReadingOnQuestion = true,
+  typedAnswer,
 }: ReviewCardContentProps) {
   const readingLabel = card.reading ? `(${card.reading})` : "";
   const isWord = selectionType === "word";
@@ -89,6 +122,10 @@ export function ReviewCardContent({
       >
         <FontAwesome5 name="volume-up" size={20} color="#ffffff" />
       </Pressable>
+
+      {typedAnswer !== undefined ? (
+        <TypedAnswerResult typed={typedAnswer} meaning={card.meaning} />
+      ) : null}
 
       <Text className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[#888888]">
         Answer

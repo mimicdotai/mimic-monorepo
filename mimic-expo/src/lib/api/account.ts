@@ -6,6 +6,8 @@ export type FlashcardSettings = {
   max_reviews_per_day: number;
   show_reading_on_question: boolean;
   autoplay_pronunciation: boolean;
+  /** Type the meaning before the card turns over. */
+  type_answer: boolean;
 };
 
 export const DEFAULT_FLASHCARD_SETTINGS: FlashcardSettings = {
@@ -14,6 +16,7 @@ export const DEFAULT_FLASHCARD_SETTINGS: FlashcardSettings = {
   max_reviews_per_day: 50,
   show_reading_on_question: true,
   autoplay_pronunciation: false,
+  type_answer: false,
 };
 
 // Kept for the app session so the review screen does not wait for it on every card.

@@ -43,7 +43,11 @@ function describe(playlist: StarterPlaylist): string {
 export default function StarterPlaylistScreen() {
   const insets = useSafeAreaInsets();
   const onSpotify = useMusicService() === "spotify";
-  const isOnboarding = useLocalSearchParams<{ onboarding?: string }>().onboarding === "1";
+  const params = useLocalSearchParams<{ onboarding?: string; manual?: string }>();
+  const isOnboarding = params.onboarding === "1";
+  // Opened by hand from Settings: say so when there is nothing to offer, instead of
+  // silently leaving.
+  const isManual = params.manual === "1";
   const [playlist, setPlaylist] = useState<StarterPlaylist | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -57,6 +61,12 @@ export default function StarterPlaylistScreen() {
         }
         if (data.available) {
           setPlaylist(data);
+        } else if (isManual) {
+          Alert.alert(
+            "No starter playlist yet",
+            "There is no starter playlist for the language you are studying. Switch language in Settings to see another one.",
+          );
+          router.back();
         } else {
           // Nothing to suggest for this language: carry on to the app.
           goHome();
@@ -70,13 +80,18 @@ export default function StarterPlaylistScreen() {
           router.replace("/login");
           return;
         }
+        if (isManual) {
+          Alert.alert("Could not load", "The starter playlist could not be loaded. Please try again.");
+          router.back();
+          return;
+        }
         goHome();
       });
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isManual]);
 
   const handleSave = useCallback(async () => {
     if (isSaving) {
