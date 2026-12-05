@@ -15,6 +15,8 @@ class FlashcardSettings(BaseModel):
     type_answer: bool = False
     # Colour the words of a song's lyrics by word class (noun, verb, adjective, ...).
     show_word_types: bool = True
+    # Show the short how-to text above a song's lyrics.
+    show_lyrics_help: bool = True
 
 
 def load_settings(raw: object) -> FlashcardSettings:
