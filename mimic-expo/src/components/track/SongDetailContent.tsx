@@ -471,56 +471,16 @@ export function FlashcardPreview({
     );
   }
 
-  const typeLabel =
-    selection.type === "word" ? "Word" : selection.id.startsWith("range:") ? "Phrase" : "Line";
-  const info = wordInfo && wordInfo.selectionId === selection.id ? wordInfo : null;
+  // The word and its meaning are on the "Create flash card" button; only the song
+  // controls for the picked line are shown here.
+  if (startMs === null || !onPlayFrom) {
+    return null;
+  }
 
   return (
     <View>
-      <View className="border border-white px-5 py-6">
-        <Text className="text-[13px] font-bold uppercase tracking-wide text-[#888888]">
-          {typeLabel}
-        </Text>
-        <Text
-          className={`font-bold text-white ${
-            selection.type === "word" ? "text-[32px]" : "text-[22px] leading-8"
-          }`}
-        >
-          {/* A word is shown without the comma or full stop that followed it in the line. */}
-          {selection.type === "word" && !selection.id.startsWith("range:")
-            ? selection.text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "") || selection.text
-            : selection.text}
-        </Text>
-        {info?.reading ? (
-          <Text className="mt-1 text-[16px] text-[#888888]">
-            {info.reading}
-            {info.dictionaryForm && info.dictionaryForm !== selection.text
-              ? `  ·  ${info.dictionaryForm}`
-              : ""}
-          </Text>
-        ) : null}
-        {info?.isLoading ? (
-          <Text className="mt-4 text-[16px] text-[#888888]">Looking up…</Text>
-        ) : null}
-        {info?.meaning ? (
-          <Text className="mt-4 text-[22px] font-bold text-white">
-            {info.meaning}
-          </Text>
-        ) : null}
-        {selection.translation ? (
-          <Text className="mt-4 text-[22px] font-bold text-white">
-            {selection.translation}
-          </Text>
-        ) : null}
-        {selection.description ? (
-          <Text className="mt-4 text-[16px] leading-7 text-[#cccccc]">
-            {selection.description}
-          </Text>
-        ) : null}
-      </View>
-
       {startMs !== null && onPlayFrom ? (
-        <View className="mt-4 flex-row">
+        <View className="flex-row">
           <Pressable
             className="flex-1 flex-row items-center justify-center border border-[#1DB954] py-4 active:opacity-80"
             onPress={() => onPlayFrom(startMs)}
@@ -556,14 +516,6 @@ export function FlashcardPreview({
           ) : null}
         </View>
       ) : null}
-
-      <Pressable
-        className="mt-4 items-center border border-white py-4 active:opacity-80 disabled:opacity-50"
-        disabled={disabled}
-        onPress={onCreateCard}
-      >
-        <Text className="text-[16px] font-bold text-white">Create card</Text>
-      </Pressable>
     </View>
   );
 }
