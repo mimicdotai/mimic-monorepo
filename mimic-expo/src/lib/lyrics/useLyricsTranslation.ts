@@ -16,6 +16,8 @@ export type LyricsTranslationStatus = "off" | "loading" | "on";
 type LoadedTranslation = {
   /** Lyric line key -> English translation. */
   lines: ReadonlyMap<string, string>;
+  /** The song's title in English, when there is one. */
+  title: string | null;
   partial: boolean;
   /** Set when there is nothing to show; the reason is shown instead. */
   emptyReason: string | null;
@@ -76,6 +78,7 @@ function loadTranslation(spotifyTrackId: string): Promise<LoadedTranslation> {
       }
       const loaded: LoadedTranslation = {
         lines,
+        title: response.title_translation?.trim() || null,
         partial: response.partial,
         emptyReason,
       };
@@ -229,6 +232,8 @@ export function useLyricsTranslation({ spotifyTrackId, active }: Options) {
     status,
     /** Lyric line key -> translation, only while translations are shown. */
     translations: status === "on" && loaded ? loaded.lines : null,
+    /** The song's title in English, only while translations are shown. */
+    titleTranslation: status === "on" && loaded ? loaded.title : null,
     partial: status === "on" && loaded ? loaded.partial : false,
     notice,
     toggle,

@@ -36,6 +36,8 @@ export type LyricsTranslation = {
   status: "ready" | "same_language";
   partial: boolean;
   lines: LyricLineTranslation[];
+  /** The song's title in English, when it differs from the title. */
+  title_translation?: string | null;
   cached: boolean;
 };
 

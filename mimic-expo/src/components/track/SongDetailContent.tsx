@@ -236,6 +236,9 @@ type TappableLyricsProps = {
   wordKinds?: WordKinds | null;
   /** Playing the song with the line being sung lit up, where the song can be played. */
   follow?: FollowAlong;
+  /** The song's title, shown above the first line, and its translation when shown. */
+  title?: string | null;
+  titleTranslation?: string | null;
 };
 
 export function TappableLyrics({
@@ -251,6 +254,8 @@ export function TappableLyrics({
   onDragActiveChange,
   wordKinds,
   follow,
+  title,
+  titleTranslation,
 }: TappableLyricsProps) {
   const settings = useFlashcardSettings();
   // Where each verse and line sits, to keep the line being sung on screen.
@@ -338,6 +343,14 @@ export function TappableLyrics({
                 </View>
               ))}
             </View>
+          ) : null}
+        </View>
+      ) : null}
+      {title ? (
+        <View className="mb-6" accessibilityRole="header">
+          <Text className="text-[26px] font-bold leading-9 text-white">{title}</Text>
+          {titleTranslation ? (
+            <Text className="mt-1 text-[16px] leading-6 text-[#888888]">{titleTranslation}</Text>
           ) : null}
         </View>
       ) : null}
