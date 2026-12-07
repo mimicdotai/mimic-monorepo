@@ -18,6 +18,7 @@ from app.services.lyric_translation import (
     get_or_generate_lyric_translation,
 )
 from app.services.dictionary import lookup_word
+from app.services.translation import translate_text
 from app.services.lyric_tokens import tokenize_lyrics
 from app.services.lyrics import sync_user_lyrics, sync_user_lyrics_task
 from app.services.openai_client import OpenAIError
@@ -81,6 +82,8 @@ class LyricsTranslationResponse(BaseModel):
     status: str
     partial: bool
     lines: list[LyricLineTranslation]
+    # The song's title in English, when it could be translated and differs from the title.
+    title_translation: str | None = None
     cached: bool
     model_name: str | None = None
     created_at: datetime | None = None
@@ -274,6 +277,32 @@ async def get_track_word_types(
     )
 
 
+_title_translations: dict[tuple[str, str], str | None] = {}
+
+
+async def _translated_title(session: AsyncSession, spotify_track_id: str, language: str | None) -> str | None:
+    """The song's title in English; asked for once per title and then remembered."""
+    row = await session.execute(
+        select(TrackLyrics.track_name).where(TrackLyrics.spotify_track_id == spotify_track_id)
+    )
+    title = (row.scalars().first() or "").strip()
+    if not title or not language:
+        return None
+    key = (language, title)
+    if key not in _title_translations:
+        try:
+            translated = (await translate_text(title, language) or "").strip()
+        except Exception:  # the title is an extra: the lyrics must still come back
+            logger.warning("Title of %s could not be translated", spotify_track_id, exc_info=True)
+            return None
+        if not translated:
+            return None  # not remembered, so it is tried again next time
+        if len(_title_translations) > 5000:
+            _title_translations.clear()
+        _title_translations[key] = translated if translated.lower() != title.lower() else None
+    return _title_translations[key]
+
+
 @router.get("/{spotify_track_id}/translation", response_model=LyricsTranslationResponse)
 async def get_track_lyrics_translation(
     spotify_track_id: str,
@@ -298,7 +327,12 @@ async def get_track_lyrics_translation(
         code = exc.status_code if exc.status_code in {502, 503, 504} else status.HTTP_502_BAD_GATEWAY
         raise HTTPException(status_code=code, detail=exc.message) from exc
 
+    title_translation = None
+    if result.status != "same_language":
+        title_translation = await _translated_title(session, result.spotify_track_id, result.source_language)
+
     return LyricsTranslationResponse(
+        title_translation=title_translation,
         spotify_track_id=result.spotify_track_id,
         source_language=result.source_language,
         target_language=TARGET_LANGUAGE,

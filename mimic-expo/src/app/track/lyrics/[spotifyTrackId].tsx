@@ -275,6 +275,8 @@ export default function TrackLyricsScreen() {
                 onRangeSelect={handleRangeSelect}
                 onDragActiveChange={scrollLock.setScrollLocked}
                 follow={follow}
+                title={trackName === "Song" ? null : trackName}
+                titleTranslation={translation.titleTranslation}
               />
               <LyricsCredit hasTranslation={Boolean(translation.translations)} />
               {translation.translations ? (
