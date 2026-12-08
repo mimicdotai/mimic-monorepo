@@ -22,6 +22,24 @@
       "expo-secure-store",
       "expo-notifications",
       [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "WordOfTheDay",
+              "label": "Word of the day",
+              "description": "One of your saved words each day",
+              "minWidth": "180dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 3,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 10800000
+            }
+          ]
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "image": "./assets/mimic-logo.png",
