@@ -23,6 +23,7 @@ import {
 } from "../lib/auth/spotify";
 import { resetAppleMusicPlayer } from "../lib/appleMusic/player";
 import { clearWordWidget } from "../lib/widget/wordOfTheDay";
+import { clearCardsWidget } from "../lib/widget/cardsLeft";
 import { setAccessToken } from "../lib/auth/token";
 import { type MusicService, setMusicService } from "../lib/music/service";
 
@@ -121,6 +122,7 @@ export default function OnboardingScreen() {
           resetAppleMusicPlayer();
           // Nor should the home-screen widget keep showing the previous account's words.
           void clearWordWidget();
+          void clearCardsWidget();
           // Home sends first-time users on to the language and starter-playlist steps.
           router.replace("/");
           return;

@@ -15,6 +15,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { isMastered, newlyMastered } from "../../lib/songs/mastered";
 import { refreshWordWidget } from "../../lib/widget/wordOfTheDay";
+import { showCardsLeft } from "../../lib/widget/cardsLeft";
 
 import { LanguagePickerModal } from "../../components/home/LanguagePickerModal";
 import { PlaylistPickerModal } from "../../components/home/PlaylistPickerModal";
@@ -177,6 +178,8 @@ export default function HomeScreen() {
       // Today's reviews are counted for the language being studied only.
       fetchDailyFlashcards(selectedLanguageCode ?? undefined)
         .then((data) => {
+          // The home-screen widget shows the same count; coming back from a review lands here.
+          void showCardsLeft(data, selectedLanguageCode);
           if (!cancelled) {
             setReviewsToday(
               data.decks.reduce((sum, deck) => sum + deck.reviewed_today, 0),

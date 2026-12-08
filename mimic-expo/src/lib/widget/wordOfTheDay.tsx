@@ -3,6 +3,8 @@ import { Platform } from "react-native";
 import { requestWidgetUpdate, type WidgetTaskHandlerProps } from "react-native-android-widget";
 
 import { fetchFlashcards } from "../api/flashcards";
+import { CARDS_WIDGET_NAME, cardsLeftForWidget } from "./cardsLeft";
+import { CardsWidget } from "./CardsWidget";
 import { WordWidget, type WidgetWord } from "./WordWidget";
 
 export const WIDGET_NAME = "WordOfTheDay";
@@ -33,10 +35,14 @@ export function wordForToday(words: WidgetWord[], now: Date = new Date()): Widge
 
 /** Android asks for the widget to be drawn: when it is added, resized, or a few times a day. */
 export async function widgetTaskHandler(props: WidgetTaskHandlerProps): Promise<void> {
-  if (props.widgetInfo.widgetName !== WIDGET_NAME || props.widgetAction === "WIDGET_DELETED") {
+  if (props.widgetAction === "WIDGET_DELETED") {
     return;
   }
-  props.renderWidget(<WordWidget word={wordForToday(await loadWords())} />);
+  if (props.widgetInfo.widgetName === WIDGET_NAME) {
+    props.renderWidget(<WordWidget word={wordForToday(await loadWords())} />);
+  } else if (props.widgetInfo.widgetName === CARDS_WIDGET_NAME) {
+    props.renderWidget(<CardsWidget cards={await cardsLeftForWidget()} />);
+  }
 }
 
 /**
