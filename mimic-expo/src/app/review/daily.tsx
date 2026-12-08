@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { showCardsLeft } from "../../lib/widget/cardsLeft";
 
 import { DailyDeckCard } from "../../components/review/DailyDeckCard";
 import { ApiError } from "../../lib/api/client";
@@ -63,6 +64,8 @@ export default function DailyReviewScreen() {
       );
 
       setDecks(response.decks);
+      // Keep the home-screen widget's count in step, also right after a review.
+      void showCardsLeft(response, languagePreference.language ?? null);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         router.replace("/login");
