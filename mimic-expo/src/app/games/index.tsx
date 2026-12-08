@@ -21,6 +21,13 @@ const GAMES = [
     detail: "A line plays from one of your songs. Pick the line you heard.",
     needs: "Uses songs with timed lyrics that can be played",
   },
+  {
+    route: "/games/fill",
+    icon: "puzzle-piece",
+    title: "Missing word",
+    detail: "A line plays with one word left out. Pick the word you heard.",
+    needs: "Uses songs with timed lyrics that can be played",
+  },
 ] as const;
 
 /** The mini games, each a minute or two long and separate from the daily reviews. */

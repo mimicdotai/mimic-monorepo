@@ -1,7 +1,7 @@
 {
   "name": "expo-uniwind-app",
   "version": "1.0.0",
-  "main": "expo-router/entry",
+  "main": "index.ts",
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",
     "expo": "^56.0.4",
@@ -20,6 +20,7 @@
     "expo-web-browser": "~56.0.5",
     "react": "19.2.3",
     "react-native": "0.85.3",
+    "react-native-android-widget": "0.26.0",
     "react-native-webview": "13.16.1",
     "tailwindcss": "~4.1.16",
     "uniwind": "~1.0.0"

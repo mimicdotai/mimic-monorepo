@@ -3,6 +3,7 @@ import { router, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Alert,
   ActivityIndicator,
   Image,
   Pressable,
@@ -12,6 +13,8 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { isMastered, newlyMastered } from "../../lib/songs/mastered";
+import { refreshWordWidget } from "../../lib/widget/wordOfTheDay";
 
 import { LanguagePickerModal } from "../../components/home/LanguagePickerModal";
 import { PlaylistPickerModal } from "../../components/home/PlaylistPickerModal";
@@ -65,6 +68,22 @@ function KnownWords({ known, total }: { known?: number; total?: number }) {
   }
   const have = Math.min(known ?? 0, total);
   const percent = Math.round((have / total) * 100);
+  if (isMastered(known, total)) {
+    return (
+      <View
+        className="mt-1.5 flex-row items-center"
+        accessibilityLabel={`Song mastered. You have cards for ${have} of ${total} words`}
+      >
+        <FontAwesome5 name="star" size={10} color="#1DB954" solid />
+        <Text className="ml-1.5 text-[11px] font-bold uppercase tracking-wide text-[#1DB954]">
+          Mastered
+        </Text>
+        <Text className="ml-2 text-[11px] font-bold text-[#777777]">
+          {have} of {total} words
+        </Text>
+      </View>
+    );
+  }
   return (
     <View
       className="mt-1.5 flex-row items-center"
@@ -232,6 +251,17 @@ export default function HomeScreen() {
   const loadPlaylistTracks = useCallback(async (playlistId: string) => {
     const detail = await fetchPlaylist(playlistId);
     setTracks(detail.tracks);
+    // A song that has just reached "mastered" is celebrated once.
+    void newlyMastered(detail.tracks).then((songs) => {
+      if (songs.length > 0) {
+        Alert.alert(
+          songs.length === 1 ? "Song mastered!" : `${songs.length} songs mastered!`,
+          `You now have cards for nearly every word of ${songs
+            .map((song) => `“${song.name}”`)
+            .join(", ")}. Keep reviewing them and the song is yours.`,
+        );
+      }
+    });
     setAppliedLanguageFilter(detail.preferred_language);
     setFilteredTrackCounts((current) => ({
       ...current,
@@ -291,6 +321,8 @@ export default function HomeScreen() {
       }
 
       setSelectedLanguageCode(activeLanguage);
+      // Keep the home-screen widget's words up to date; it never holds up the page.
+      void refreshWordWidget(activeLanguage);
 
       let playlistList = await fetchPlaylists();
 

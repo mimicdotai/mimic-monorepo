@@ -22,6 +22,7 @@ import {
   loginWithSpotify,
 } from "../lib/auth/spotify";
 import { resetAppleMusicPlayer } from "../lib/appleMusic/player";
+import { clearWordWidget } from "../lib/widget/wordOfTheDay";
 import { setAccessToken } from "../lib/auth/token";
 import { type MusicService, setMusicService } from "../lib/music/service";
 
@@ -118,6 +119,8 @@ export default function OnboardingScreen() {
           setMusicService(SIGN_INS[provider].service);
           // A new account must not play with the previous account's Apple Music.
           resetAppleMusicPlayer();
+          // Nor should the home-screen widget keep showing the previous account's words.
+          void clearWordWidget();
           // Home sends first-time users on to the language and starter-playlist steps.
           router.replace("/");
           return;

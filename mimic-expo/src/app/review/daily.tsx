@@ -30,6 +30,12 @@ const MINI_GAMES = [
     title: "Listen and pick",
     detail: "Hear a line from your songs and pick it.",
   },
+  {
+    route: "/games/fill",
+    icon: "puzzle-piece",
+    title: "Missing word",
+    detail: "Hear a line and pick the word that was left out.",
+  },
 ] as const;
 
 export default function DailyReviewScreen() {
