@@ -81,7 +81,7 @@
         "foregroundImage": "./assets/mimic-icon-foreground.png",
         "backgroundColor": "#000000"
       },
-      "versionCode": 7,
+      "versionCode": 8,
       "blockedPermissions": [
         "android.permission.READ_MEDIA_IMAGES",
         "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
