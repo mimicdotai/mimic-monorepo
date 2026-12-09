@@ -28,3 +28,10 @@ def test_learning_cards_are_never_held_back() -> None:
 def test_reviews_stop_at_the_daily_cap() -> None:
     queue = cards("review", "mastered", "review")
     assert len(limit_queue(queue, new_limit=10, review_limit=4, new_done=0, reviews_done=2)) == 2
+
+
+def test_marking_known_words_is_off_until_chosen():
+    from app.services.flashcard_settings import load_settings
+
+    assert load_settings({}).highlight_known_words is False
+    assert load_settings({"highlight_known_words": True}).highlight_known_words is True

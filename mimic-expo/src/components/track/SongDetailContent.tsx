@@ -209,6 +209,8 @@ type TappableLyricsProps = {
   stanzas: string[];
   selectedId: string | null;
   flashcardWords?: Set<string>;
+  /** Words that have a card from another song, when those are to be marked too. */
+  knownWords?: ReadonlySet<string>;
   /** Lyric line key -> English translation; shown under each line when set. */
   translations?: ReadonlyMap<string, string> | null;
   /** Real word boundaries per lyric line key (Japanese); other lines split on spaces. */
@@ -245,6 +247,7 @@ export function TappableLyrics({
   stanzas,
   selectedId,
   flashcardWords,
+  knownWords,
   translations,
   lineTokens,
   highlight,
@@ -409,6 +412,7 @@ export function TappableLyrics({
                   lineIndex={lineIndex}
                   selectedId={selectedId}
                   flashcardWords={flashcardWords}
+                  knownWords={knownWords}
                   onWordTap={(word, tokenIndex) =>
                     onWordPress(word, stanzaIndex, lineIndex, tokenIndex)
                   }
