@@ -57,3 +57,24 @@ def test_an_adverb_that_can_also_join_clauses_stays_an_adverb() -> None:
     assert parse_word_class("==Spanish==\n===Conjunction===\n===Pronoun===\n", "es") == "function"  # que
     assert parse_word_class("==Spanish==\n===Pronoun===\n===Article===\n", "es") == "function"  # lo
     assert parse_word_class("==Spanish==\n===Pronoun===\n", "es") == "pronoun"  # se
+
+
+def test_a_participle_is_classed_as_a_verb():
+    from app.services.word_types import parse_word_class
+
+    page = "==Russian==\n\n===Pronunciation===\n\n===Participle===\n{{ru-participle}}\n"
+    assert parse_word_class(page, "ru") == "verb"
+
+
+def test_russian_words_without_a_page_are_classed_by_their_ending():
+    from app.services.word_types import guess_by_ending
+
+    assert guess_by_ending("ослепительных", "ru") == "adjective"
+    assert guess_by_ending("звёздная", "ru") == "adjective"
+    assert guess_by_ending("мягкое", "ru") == "adjective"
+    assert guess_by_ending("возвращаться", "ru") == "verb"
+    assert guess_by_ending("говорить", "ru") == "verb"
+    # Short words and other languages are left alone.
+    assert guess_by_ending("его", "ru") is None
+    assert guess_by_ending("снегом", "ru") is None
+    assert guess_by_ending("hablando", "es") is None

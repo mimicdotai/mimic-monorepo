@@ -41,6 +41,8 @@ _CLASS_OF_HEADING = {
     "Proper noun": "noun",
     "Verb": "verb",
     "Adjective": "adjective",
+    # A participle ("нажатый", pressed) is a form of a verb.
+    "Participle": "verb",
     "Adverb": "adverb",
     "Pronoun": "pronoun",
     "Preposition": "function",
@@ -120,6 +122,32 @@ def capitalised_inside_lines(lyrics_body: str) -> set[str]:
                 if key:
                     found.add(key)
     return found
+
+
+# Endings that give a word's class away when Wiktionary has no page for the form sung, which
+# happens for many inflected Russian and Ukrainian words. Only clear, long endings are
+# listed, longest first; a guess is better than a word left without colour.
+_ENDINGS = {
+    "ru": (
+        ("verb", ("ться", "тся", "ешь", "ёшь", "ишь", "ете", "ёте", "ть")),
+        ("adjective", ("ыми", "ими", "ого", "его", "ому", "ему", "ый", "ая", "яя", "ое", "ые", "ых", "ую", "юю")),
+    ),
+    "uk": (
+        ("verb", ("тися", "ться", "ється", "єш", "еш", "иш", "ти")),
+        ("adjective", ("ими", "ого", "ому", "ий", "их")),
+    ),
+}
+MIN_GUESS_LENGTH = 5
+
+
+def guess_by_ending(key: str, language: str) -> str | None:
+    """The likely class of a word no dictionary page was found for, from how it ends."""
+    if len(key) < MIN_GUESS_LENGTH:
+        return None
+    for kind, endings in _ENDINGS.get(language, ()):
+        if key.endswith(endings):
+            return kind
+    return None
 
 
 def lookup_titles(key: str, language: str, *, capital_first: bool = False) -> list[str]:
@@ -231,7 +259,9 @@ async def fetch_word_classes(
             kind = parse_word_class(text, language) if text else None
             if kind:
                 break
-        classes[key] = _COMMON_WORDS.get(language, {}).get(key) or kind
+        classes[key] = (
+            _COMMON_WORDS.get(language, {}).get(key) or kind or guess_by_ending(key, language)
+        )
     return classes
 
 
