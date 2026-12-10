@@ -227,6 +227,13 @@ export default function FlashcardSettingsScreen() {
           onChange={(next) => change({ show_lyrics_help: next })}
         />
 
+        <ToggleRow
+          title="Mark words I already have"
+          hint="Underline words saved from other songs too"
+          value={settings.highlight_known_words === true}
+          onChange={(next) => change({ highlight_known_words: next })}
+        />
+
         <SectionLabel>Answering</SectionLabel>
         <ToggleRow
           title="Type the answer"

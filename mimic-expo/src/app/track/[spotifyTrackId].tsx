@@ -49,9 +49,12 @@ import { CreateCardButton } from "../../components/track/CreateCardButton";
 import { useLyricWordKinds } from "../../lib/lyrics/wordTypes";
 import { LyricsCredit } from "../../components/track/LyricsCredit";
 
+const NO_CARDS: Flashcard[] = [];
+
 export default function TrackDetailScreen() {
   const insets = useSafeAreaInsets();
-  const showLyricsHelp = useFlashcardSettings().show_lyrics_help;
+  const flashcardSettings = useFlashcardSettings();
+  const showLyricsHelp = flashcardSettings.show_lyrics_help;
   const params = useLocalSearchParams<{
     spotifyTrackId: string;
     trackName?: string;
@@ -63,6 +66,8 @@ export default function TrackDetailScreen() {
   const [lyrics, setLyrics] = useState<Lyrics | null>(null);
   const [activeTab, setActiveTab] = useState<SongDetailTab>("lyrics");
   const [trackFlashcards, setTrackFlashcards] = useState<Flashcard[]>([]);
+  // Cards saved from other songs, for marking words the learner already has.
+  const [otherFlashcards, setOtherFlashcards] = useState<Flashcard[]>([]);
   const [isBookmarked, setIsBookmarked] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isFlashcardsLoading, setIsFlashcardsLoading] = useState(false);
@@ -117,6 +122,9 @@ export default function TrackDetailScreen() {
       );
 
       setTrackFlashcards(cardsForTrack);
+      setOtherFlashcards(
+        response.flashcards.filter((card) => card.spotify_track_id !== spotifyTrackId),
+      );
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         router.replace("/login");
@@ -170,6 +178,7 @@ export default function TrackDetailScreen() {
     isGenerating,
     previewCard,
     flashcardWords,
+    knownWords,
     handleWordPress,
     handleVersePress,
     handleRangeSelect,
@@ -181,6 +190,7 @@ export default function TrackDetailScreen() {
     getStartMs: timings.startMsFor,
     lyricsLanguage: lyrics?.lyrics_language,
     existingFlashcards: trackFlashcards,
+    knownFlashcards: flashcardSettings.highlight_known_words ? otherFlashcards : NO_CARDS,
   });
 
   const handleOpenLyricsForFlashcard = useCallback(() => {
@@ -317,6 +327,7 @@ export default function TrackDetailScreen() {
                   stanzas={stanzas}
                   selectedId={selection?.id ?? null}
                   flashcardWords={flashcardWords}
+                  knownWords={knownWords}
                   translations={translation.translations}
                   lineTokens={wordTools.lineTokens}
                   wordKinds={wordKinds}

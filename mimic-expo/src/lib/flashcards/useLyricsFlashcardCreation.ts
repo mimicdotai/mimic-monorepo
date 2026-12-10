@@ -32,9 +32,16 @@ type UseLyricsFlashcardCreationOptions = {
   stanzas: string[];
   lyricsLanguage: string | null | undefined;
   existingFlashcards?: Flashcard[];
+  /** Cards from other songs; their words are marked too and open their card when tapped. */
+  knownFlashcards?: Flashcard[];
   /** When the selected lyric is sung (ms), so the card can link back to that moment. */
   getStartMs?: (selection: LyricsSelection) => number | null;
 };
+
+/** A word as it is compared between songs: lower-cased, without punctuation around it. */
+export function knownWordKey(word: string): string {
+  return word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "").toLowerCase();
+}
 
 export function findFlashcardForWord(
   flashcards: Flashcard[],
@@ -71,6 +78,7 @@ export function useLyricsFlashcardCreation({
   stanzas,
   lyricsLanguage,
   existingFlashcards = [],
+  knownFlashcards = [],
   getStartMs,
 }: UseLyricsFlashcardCreationOptions) {
   const [selection, setSelection] = useState<LyricsSelection | null>(null);
@@ -81,6 +89,19 @@ export function useLyricsFlashcardCreation({
     () => savedFlashcardWords(existingFlashcards),
     [existingFlashcards],
   );
+  // Word cards of the same language saved from other songs, by the word as compared.
+  const knownCards = useMemo(() => {
+    const language = (lyricsLanguage ?? "").trim().toLowerCase();
+    const cards = new Map<string, Flashcard>();
+    for (const card of knownFlashcards) {
+      const key = card.selection_type === "word" ? knownWordKey(card.front_word) : "";
+      if (key && (!language || card.language === language) && !cards.has(key)) {
+        cards.set(key, card);
+      }
+    }
+    return cards;
+  }, [knownFlashcards, lyricsLanguage]);
+  const knownWords = useMemo(() => new Set(knownCards.keys()), [knownCards]);
 
   const handleWordPress = useCallback(
     (
@@ -89,7 +110,8 @@ export function useLyricsFlashcardCreation({
       lineIndex: number,
       tokenIndex: number,
     ) => {
-      const existing = findFlashcardForWord(existingFlashcards, word);
+      const existing =
+        findFlashcardForWord(existingFlashcards, word) ?? knownCards.get(knownWordKey(word));
       if (existing) {
         setPreviewCard(existing);
         setSelection(null);
@@ -99,7 +121,7 @@ export function useLyricsFlashcardCreation({
       setPreviewCard(null);
       setSelection(buildWordSelection(word, stanzaIndex, lineIndex, tokenIndex));
     },
-    [existingFlashcards],
+    [existingFlashcards, knownCards],
   );
 
   const handleVersePress = useCallback(
@@ -201,6 +223,7 @@ export function useLyricsFlashcardCreation({
     isGenerating,
     previewCard,
     flashcardWords,
+    knownWords,
     handleWordPress,
     handleVersePress,
     handleRangeSelect,

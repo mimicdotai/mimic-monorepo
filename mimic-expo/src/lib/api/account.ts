@@ -14,6 +14,8 @@ export type FlashcardSettings = {
   show_word_types: boolean;
   /** Show the short how-to text above a song's lyrics. */
   show_lyrics_help: boolean;
+  /** Also mark, in lyrics, words that have a card from another song. Missing on older servers. */
+  highlight_known_words?: boolean;
 };
 
 export const DEFAULT_FLASHCARD_SETTINGS: FlashcardSettings = {
@@ -25,6 +27,7 @@ export const DEFAULT_FLASHCARD_SETTINGS: FlashcardSettings = {
   type_answer: false,
   show_word_types: true,
   show_lyrics_help: true,
+  highlight_known_words: false,
 };
 
 // Kept for the app session so the review screen does not wait for it on every card.

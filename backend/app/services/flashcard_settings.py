@@ -17,6 +17,8 @@ class FlashcardSettings(BaseModel):
     show_word_types: bool = True
     # Show the short how-to text above a song's lyrics.
     show_lyrics_help: bool = True
+    # In a song's lyrics, also mark the words the learner has a card for from another song.
+    highlight_known_words: bool = False
 
 
 def load_settings(raw: object) -> FlashcardSettings:

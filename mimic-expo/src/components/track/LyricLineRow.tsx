@@ -6,6 +6,7 @@ import {
   View,
   type GestureResponderEvent,
 } from "react-native";
+import { knownWordKey } from "../../lib/flashcards/useLyricsFlashcardCreation";
 
 import { wordSelectionId } from "../../lib/lyrics/formatLyrics";
 import { wordTypeColor } from "../../lib/lyrics/wordTypes";
@@ -35,6 +36,8 @@ type LyricLineRowProps = {
   lineIndex: number;
   selectedId: string | null;
   flashcardWords?: Set<string>;
+  /** Words (as compared between songs) that have a card from another song. */
+  knownWords?: ReadonlySet<string>;
   /** One word: a tap, or a drag that ended back on the word it started on. */
   onWordTap: (word: string, tokenIndex: number) => void;
   /** Press and hold without dragging: the whole line. */
@@ -73,6 +76,7 @@ export function LyricLineRow({
   lineIndex,
   selectedId,
   flashcardWords,
+  knownWords,
   onWordTap,
   onLineHold,
   onRangeSelect,
@@ -230,6 +234,13 @@ export function LyricLineRow({
         const isSelected = inRange || selectedId === tokenId;
         const typeColor = showWordTypes ? wordTypeColor(token.kind) : undefined;
         const hasFlashcard = flashcardWords?.has(token.text) === true && !isSelected;
+        // A card from another song: marked more faintly than one saved from this song.
+        const knownElsewhere =
+          !hasFlashcard &&
+          !isSelected &&
+          knownWords !== undefined &&
+          knownWords.size > 0 &&
+          knownWords.has(knownWordKey(token.text));
         const corners = !inRange
           ? "rounded-sm"
           : `${tokenIndex === activeRange?.[0] ? "rounded-l-sm" : ""} ${
@@ -244,7 +255,9 @@ export function LyricLineRow({
                 ? "bg-white/20"
                 : hasFlashcard
                   ? "border-b border-[#1DB954]"
-                  : ""
+                  : knownElsewhere
+                    ? "border-b border-[#1DB954]/50"
+                    : ""
             }`}
             delayLongPress={HOLD_MS}
             // Short words are small targets; let a near miss above or below still count.
