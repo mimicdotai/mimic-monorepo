@@ -19,6 +19,8 @@ class FlashcardSettings(BaseModel):
     show_lyrics_help: bool = True
     # In a song's lyrics, also mark the words the learner has a card for from another song.
     highlight_known_words: bool = False
+    # Play line and Loop buttons on the lyrics screen; off until the learner asks for them.
+    show_line_buttons: bool = False
 
 
 def load_settings(raw: object) -> FlashcardSettings:

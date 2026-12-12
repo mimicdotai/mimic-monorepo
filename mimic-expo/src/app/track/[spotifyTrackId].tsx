@@ -346,35 +346,6 @@ export default function TrackDetailScreen() {
                 {translation.translations ? (
                   <TranslationFootnote partial={translation.partial} />
                 ) : null}
-
-                {selection ? (
-                  <View className="mt-8">
-                    <FlashcardPreview
-                      selection={selection}
-                      onCreateCard={handleCreateCard}
-                      disabled={isGenerating}
-                      wordInfo={wordTools.wordInfo}
-                      startMs={timings.startMsFor(selection)}
-                      loop={{
-                        active: lineLoop.loopingStartMs === timings.startMsFor(selection),
-                        label:
-                          lineLoop.loopingStartMs === timings.startMsFor(selection)
-                            ? `${lineLoop.round}/${lineLoop.repeats}`
-                            : `Loop ×${lineLoop.repeats}`,
-                        onToggle: (ms) =>
-                          lineLoop.loopingStartMs === ms
-                            ? lineLoop.stopLoop()
-                            : void lineLoop.startLoop(ms, timings.endMsFor(ms)),
-                      }}
-                      onPlayFrom={(ms) => {
-                        if (spotifyTrackId) {
-                          lineLoop.stopLoop();
-                          void playLineClip(spotifyTrackId, ms, timings.endMsFor(ms));
-                        }
-                      }}
-                    />
-                  </View>
-                ) : null}
               </View>
             ) : (
               <Text className="text-[16px] leading-7 text-[#888888]">
@@ -408,6 +379,36 @@ export default function TrackDetailScreen() {
 
       {activeTab === "lyrics" ? (
         <TranslationNotice message={translation.notice} />
+      ) : null}
+
+      {/* The song controls for the picked line stay on screen, above the card button. */}
+      {activeTab === "lyrics" && selection && flashcardSettings.show_line_buttons && timings.startMsFor(selection) !== null ? (
+        <View className="border-t border-[#222222] px-4 pt-3">
+          <FlashcardPreview
+            selection={selection}
+            onCreateCard={handleCreateCard}
+            disabled={isGenerating}
+            wordInfo={wordTools.wordInfo}
+            startMs={timings.startMsFor(selection)}
+            loop={{
+              active: lineLoop.loopingStartMs === timings.startMsFor(selection),
+              label:
+                lineLoop.loopingStartMs === timings.startMsFor(selection)
+                  ? `${lineLoop.round}/${lineLoop.repeats}`
+                  : `Loop ×${lineLoop.repeats}`,
+              onToggle: (ms) =>
+                lineLoop.loopingStartMs === ms
+                  ? lineLoop.stopLoop()
+                  : void lineLoop.startLoop(ms, timings.endMsFor(ms)),
+            }}
+            onPlayFrom={(ms) => {
+              if (spotifyTrackId) {
+                lineLoop.stopLoop();
+                void playLineClip(spotifyTrackId, ms, timings.endMsFor(ms));
+              }
+            }}
+          />
+        </View>
       ) : null}
 
       {activeTab === "lyrics" ? (

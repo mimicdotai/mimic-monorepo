@@ -300,35 +300,6 @@ export default function TrackLyricsScreen() {
               Lyrics are not available for this track yet.
             </Text>
           )}
-
-          {selection ? (
-            <View className="mt-8">
-              <FlashcardPreview
-                selection={selection}
-                onCreateCard={handleCreateCard}
-                disabled={isGenerating}
-                wordInfo={wordTools.wordInfo}
-                startMs={timings.startMsFor(selection)}
-                loop={{
-                  active: lineLoop.loopingStartMs === timings.startMsFor(selection),
-                  label:
-                    lineLoop.loopingStartMs === timings.startMsFor(selection)
-                      ? `${lineLoop.round}/${lineLoop.repeats}`
-                      : `Loop ×${lineLoop.repeats}`,
-                  onToggle: (ms) =>
-                    lineLoop.loopingStartMs === ms
-                      ? lineLoop.stopLoop()
-                      : void lineLoop.startLoop(ms, timings.endMsFor(ms)),
-                }}
-                onPlayFrom={(ms) => {
-                  if (spotifyTrackId) {
-                    lineLoop.stopLoop();
-                          void playLineClip(spotifyTrackId, ms, timings.endMsFor(ms));
-                  }
-                }}
-              />
-            </View>
-          ) : null}
         </ScrollView>
       )}
 
@@ -343,6 +314,36 @@ export default function TrackLyricsScreen() {
       ) : null}
 
       <TranslationNotice message={translation.notice} />
+
+      {/* The song controls for the picked line stay on screen, above the card button. */}
+      {selection && flashcardSettings.show_line_buttons && timings.startMsFor(selection) !== null ? (
+        <View className="border-t border-[#222222] px-4 pt-3">
+          <FlashcardPreview
+            selection={selection}
+            onCreateCard={handleCreateCard}
+            disabled={isGenerating}
+            wordInfo={wordTools.wordInfo}
+            startMs={timings.startMsFor(selection)}
+            loop={{
+              active: lineLoop.loopingStartMs === timings.startMsFor(selection),
+              label:
+                lineLoop.loopingStartMs === timings.startMsFor(selection)
+                  ? `${lineLoop.round}/${lineLoop.repeats}`
+                  : `Loop ×${lineLoop.repeats}`,
+              onToggle: (ms) =>
+                lineLoop.loopingStartMs === ms
+                  ? lineLoop.stopLoop()
+                  : void lineLoop.startLoop(ms, timings.endMsFor(ms)),
+            }}
+            onPlayFrom={(ms) => {
+              if (spotifyTrackId) {
+                lineLoop.stopLoop();
+                      void playLineClip(spotifyTrackId, ms, timings.endMsFor(ms));
+              }
+            }}
+          />
+        </View>
+      ) : null}
 
       <View
         className="flex-row items-center gap-3 border-t border-[#222222] px-4 pt-4"
