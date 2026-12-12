@@ -457,82 +457,43 @@ export function TappableLyrics({
   );
 }
 
-type FlashcardPreviewProps = {
-  selection: LyricsSelection | null;
-  onCreateCard: () => void;
-  disabled?: boolean;
-  /** Dictionary details for the selected word, when it is a word. */
-  wordInfo?: SelectedWordInfo | null;
-  /** When the selected lyric is sung (ms), if the track has timed lyrics. */
+type LineButtonsProps = {
+  /** When the picked lyric is sung (ms), if the track has timed lyrics. */
   startMs?: number | null;
   onPlayFrom?: (startMs: number) => void;
-  /** Repeat the selected line a few times; `loop.active` while it is running. */
-  loop?: { active: boolean; label: string; onToggle: (startMs: number) => void };
+  /** Read the picked text aloud in a plain voice, without the music. */
+  onSay: () => void;
 };
 
-export function FlashcardPreview({
-  selection,
-  onCreateCard,
-  disabled = false,
-  wordInfo = null,
-  startMs = null,
-  onPlayFrom,
-  loop,
-}: FlashcardPreviewProps) {
-  if (!selection) {
-    return (
-      <Text className="text-[16px] leading-7 text-[#888888]">
-        Create and tap flashcards here. Tap a word to select it, press and
-        hold then drag to select several words, or hold a line to select the full verse.
-      </Text>
-    );
-  }
-
-  // The word and its meaning are on the "Create flash card" button; only the song
-  // controls for the picked line are shown here.
-  if (startMs === null || !onPlayFrom) {
-    return null;
-  }
+/** The sound controls for the picked lyric: hear it in the song, or hear it said plainly. */
+export function LineButtons({ startMs = null, onPlayFrom, onSay }: LineButtonsProps) {
+  const canPlay = startMs !== null && Boolean(onPlayFrom);
 
   return (
-    <View>
-      {startMs !== null && onPlayFrom ? (
-        <View className="flex-row">
-          <Pressable
-            className="flex-1 flex-row items-center justify-center border border-[#1DB954] py-4 active:opacity-80"
-            onPress={() => onPlayFrom(startMs)}
-            accessibilityRole="button"
-          >
-            <FontAwesome5 name="play" size={12} color="#1DB954" />
-            <Text className="ml-3 text-[16px] font-bold text-[#1DB954]">
-              Play line {formatTimestamp(startMs)}
-            </Text>
-          </Pressable>
-          {loop ? (
-            <Pressable
-              className={`ml-3 flex-row items-center justify-center border border-[#1DB954] px-4 py-4 active:opacity-80 ${
-                loop.active ? "bg-[#1DB954]" : ""
-              }`}
-              onPress={() => loop.onToggle(startMs)}
-              accessibilityRole="button"
-              accessibilityLabel={loop.active ? "Stop repeating this line" : "Repeat this line"}
-            >
-              <FontAwesome5
-                name={loop.active ? "stop" : "redo"}
-                size={12}
-                color={loop.active ? "#000000" : "#1DB954"}
-              />
-              <Text
-                className={`ml-2 text-[16px] font-bold ${
-                  loop.active ? "text-black" : "text-[#1DB954]"
-                }`}
-              >
-                {loop.label}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
+    <View className="flex-row">
+      {canPlay ? (
+        <Pressable
+          className="mr-3 flex-1 flex-row items-center justify-center border border-[#1DB954] py-4 active:opacity-80"
+          onPress={() => onPlayFrom?.(startMs as number)}
+          accessibilityRole="button"
+        >
+          <FontAwesome5 name="play" size={12} color="#1DB954" />
+          <Text className="ml-3 text-[16px] font-bold text-[#1DB954]">
+            Play line {formatTimestamp(startMs as number)}
+          </Text>
+        </Pressable>
       ) : null}
+      <Pressable
+        className={`flex-row items-center justify-center border border-[#1DB954] px-5 py-4 active:opacity-80 ${
+          canPlay ? "" : "flex-1"
+        }`}
+        onPress={onSay}
+        accessibilityRole="button"
+        accessibilityLabel="Hear it said"
+      >
+        <FontAwesome5 name="volume-up" size={14} color="#1DB954" />
+        <Text className="ml-2 text-[16px] font-bold text-[#1DB954]">Say it</Text>
+      </Pressable>
     </View>
   );
 }

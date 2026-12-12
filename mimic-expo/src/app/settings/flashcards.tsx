@@ -235,8 +235,8 @@ export default function FlashcardSettingsScreen() {
         />
         <ToggleRow
           title="Play line buttons"
-          hint="Show Play line and Loop when you pick a lyric"
-          value={settings.show_line_buttons === true}
+          hint="Show Play line and Say it when you pick a lyric"
+          value={settings.show_line_buttons !== false}
           onChange={(next) => change({ show_line_buttons: next })}
         />
 
