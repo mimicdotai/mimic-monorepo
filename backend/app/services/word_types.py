@@ -35,6 +35,14 @@ LANGUAGE_SECTIONS = {
     "ko": ("Korean",),
     "no": ("Norwegian Bokmål", "Norwegian", "Norwegian Nynorsk"),
     "ne": ("Nepali",),
+    "nl": ("Dutch",),
+    "pl": ("Polish",),
+    "tr": ("Turkish",),
+    "vi": ("Vietnamese",),
+    "sv": ("Swedish",),
+    "da": ("Danish",),
+    "id": ("Indonesian",),
+    "fi": ("Finnish",),
 }
 _CLASS_OF_HEADING = {
     "Noun": "noun",

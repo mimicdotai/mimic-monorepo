@@ -8,7 +8,10 @@ class SupportedLanguage(BaseModel):
 
 
 # ISO 639-1 codes, the same codes lyrics language detection stores in track_lyrics.lyrics_language.
-SUPPORTED_LANGUAGE_CODES = frozenset({"ja", "it", "fr", "ne", "no", "es", "pt", "de", "ru", "uk", "ko"})
+SUPPORTED_LANGUAGE_CODES = frozenset(
+    {"ja", "it", "fr", "ne", "no", "es", "pt", "de", "ru", "uk", "ko",
+     "nl", "pl", "tr", "vi", "sv", "da", "id", "fi"}
+)
 
 SUPPORTED_LANGUAGES: list[SupportedLanguage] = [
     SupportedLanguage(
@@ -65,6 +68,46 @@ SUPPORTED_LANGUAGES: list[SupportedLanguage] = [
         name="Korean",
         code="ko",
         flag_url="https://flagcdn.com/w40/kr.png",
+    ),
+    SupportedLanguage(
+        name="Dutch",
+        code="nl",
+        flag_url="https://flagcdn.com/w40/nl.png",
+    ),
+    SupportedLanguage(
+        name="Polish",
+        code="pl",
+        flag_url="https://flagcdn.com/w40/pl.png",
+    ),
+    SupportedLanguage(
+        name="Turkish",
+        code="tr",
+        flag_url="https://flagcdn.com/w40/tr.png",
+    ),
+    SupportedLanguage(
+        name="Vietnamese",
+        code="vi",
+        flag_url="https://flagcdn.com/w40/vn.png",
+    ),
+    SupportedLanguage(
+        name="Swedish",
+        code="sv",
+        flag_url="https://flagcdn.com/w40/se.png",
+    ),
+    SupportedLanguage(
+        name="Danish",
+        code="da",
+        flag_url="https://flagcdn.com/w40/dk.png",
+    ),
+    SupportedLanguage(
+        name="Indonesian",
+        code="id",
+        flag_url="https://flagcdn.com/w40/id.png",
+    ),
+    SupportedLanguage(
+        name="Finnish",
+        code="fi",
+        flag_url="https://flagcdn.com/w40/fi.png",
     ),
 ]
 

@@ -18,6 +18,14 @@ const NATIVE_NAMES: Record<string, string> = {
   ru: "Русский",
   uk: "Українська",
   ko: "한국어",
+  nl: "Nederlands",
+  pl: "Polski",
+  tr: "Türkçe",
+  vi: "Tiếng Việt",
+  sv: "Svenska",
+  da: "Dansk",
+  id: "Bahasa Indonesia",
+  fi: "Suomi",
 };
 
 /** The language's own name for itself, or nothing when it is not known (never the bare code). */

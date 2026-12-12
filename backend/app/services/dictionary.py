@@ -32,6 +32,14 @@ WIKTIONARY_LANGUAGE_KEYS = {
     "ru": ("ru",),
     "uk": ("uk",),
     "ko": ("ko",),
+    "nl": ("nl",),
+    "pl": ("pl",),
+    "tr": ("tr",),
+    "vi": ("vi",),
+    "sv": ("sv",),
+    "da": ("da",),
+    "id": ("id",),
+    "fi": ("fi",),
 }
 # Korean writes particles onto the end of a word (사랑 + 을). When the word as written has no
 # entry, it is tried again without one of these endings, longest first.
