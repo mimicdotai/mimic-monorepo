@@ -233,6 +233,12 @@ export default function FlashcardSettingsScreen() {
           value={settings.highlight_known_words === true}
           onChange={(next) => change({ highlight_known_words: next })}
         />
+        <ToggleRow
+          title="Play line buttons"
+          hint="Show Play line and Say it when you pick a lyric"
+          value={settings.show_line_buttons !== false}
+          onChange={(next) => change({ show_line_buttons: next })}
+        />
 
         <SectionLabel>Answering</SectionLabel>
         <ToggleRow

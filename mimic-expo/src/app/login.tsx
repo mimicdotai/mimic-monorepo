@@ -168,7 +168,7 @@ export default function OnboardingScreen() {
 
         <Text className="mt-6 text-[28px] font-bold leading-9 text-white">
           Learn a language from the{" "}
-          <Text className="text-[#1DB954]">songs you love</Text>
+          <Text className="text-[#1DB954]">songs you already love</Text>
         </Text>
 
         {/* The explorer setting out: the first of the reward illustrations. */}
@@ -200,25 +200,15 @@ export default function OnboardingScreen() {
         {(["google", "apple"] as const)
           .filter((provider) => extraSignIns[provider])
           .map((provider, index) => {
-            // The first sign-in on offer is the recommended one: green, with a tag.
-            const recommended = index === 0;
+            // Both sign-ins look the same: neither service is put ahead of the other.
             return (
               <View key={provider} className={index > 0 ? "mt-3" : ""}>
-                {recommended ? (
-                  <Text className="mb-2 text-[11px] font-bold uppercase tracking-widest text-[#1DB954]">
-                    Recommended
-                  </Text>
-                ) : null}
                 <Pressable
-                  className={`flex-row items-center justify-center py-4 active:opacity-90 disabled:opacity-60 ${
-                    recommended ? "bg-[#1DB954]" : "bg-white"
-                  }`}
+                  className="flex-row items-center justify-center bg-white py-4 active:opacity-90 disabled:opacity-60"
                   disabled={isLoggingIn}
                   onPress={() => handleLogin(provider)}
                   accessibilityRole="button"
-                  accessibilityLabel={
-                    recommended ? `${SIGN_INS[provider].label}, recommended` : SIGN_INS[provider].label
-                  }
+                  accessibilityLabel={SIGN_INS[provider].label}
                 >
                   {loggingInWith === provider ? (
                     <ActivityIndicator color="#000000" />

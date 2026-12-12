@@ -4,6 +4,7 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   Text,
@@ -18,7 +19,7 @@ import {
 } from "../../../components/track/LyricsTranslationControls";
 import { FlashcardPreviewModal } from "../../../components/flashcards/FlashcardPreviewModal";
 import {
-  FlashcardPreview,
+  LineButtons,
   TappableLyrics,
 } from "../../../components/track/SongDetailContent";
 import { TrackImage } from "../../../components/track/TrackImage";
@@ -37,7 +38,9 @@ import { useLyricTimings } from "../../../lib/lyrics/useLyricTimings";
 import { AddKeyWordsButton } from "../../../components/track/AddKeyWordsButton";
 import { useFollowAlong } from "../../../lib/lyrics/useFollowAlong";
 import { useLineLoop } from "../../../lib/spotify/useLineLoop";
-import { playLineClip } from "../../../lib/spotify/playMoment";
+import { pausePlayback } from "../../../lib/api/tracks";
+import { speakText } from "../../../lib/flashcards/audio";
+import { cancelClipPause, playLineClip } from "../../../lib/spotify/playMoment";
 import { useLyricWordTools } from "../../../lib/lyrics/useLyricWordTools";
 import { useLyricsTranslation } from "../../../lib/lyrics/useLyricsTranslation";
 import { useFlashcardSettings } from "../../../lib/api/account";
@@ -300,35 +303,6 @@ export default function TrackLyricsScreen() {
               Lyrics are not available for this track yet.
             </Text>
           )}
-
-          {selection ? (
-            <View className="mt-8">
-              <FlashcardPreview
-                selection={selection}
-                onCreateCard={handleCreateCard}
-                disabled={isGenerating}
-                wordInfo={wordTools.wordInfo}
-                startMs={timings.startMsFor(selection)}
-                loop={{
-                  active: lineLoop.loopingStartMs === timings.startMsFor(selection),
-                  label:
-                    lineLoop.loopingStartMs === timings.startMsFor(selection)
-                      ? `${lineLoop.round}/${lineLoop.repeats}`
-                      : `Loop ×${lineLoop.repeats}`,
-                  onToggle: (ms) =>
-                    lineLoop.loopingStartMs === ms
-                      ? lineLoop.stopLoop()
-                      : void lineLoop.startLoop(ms, timings.endMsFor(ms)),
-                }}
-                onPlayFrom={(ms) => {
-                  if (spotifyTrackId) {
-                    lineLoop.stopLoop();
-                          void playLineClip(spotifyTrackId, ms, timings.endMsFor(ms));
-                  }
-                }}
-              />
-            </View>
-          ) : null}
         </ScrollView>
       )}
 
@@ -343,6 +317,30 @@ export default function TrackLyricsScreen() {
       ) : null}
 
       <TranslationNotice message={translation.notice} />
+
+      {/* The song controls for the picked line stay on screen, above the card button. */}
+      {selection && flashcardSettings.show_line_buttons !== false ? (
+        <View className="border-t border-[#222222] px-4 pt-3">
+          <LineButtons
+            startMs={timings.startMsFor(selection)}
+            onPlayFrom={(ms) => {
+              if (spotifyTrackId) {
+                lineLoop.stopLoop();
+                void playLineClip(spotifyTrackId, ms, timings.endMsFor(ms));
+              }
+            }}
+            onSay={() => {
+              // The plain voice is heard on its own: the song stops first.
+              lineLoop.stopLoop();
+              cancelClipPause();
+              pausePlayback().catch(() => {});
+              speakText(selection.text, lyrics?.lyrics_language).catch(() => {
+                Alert.alert("Could not say it", "This phone has no voice for this language.");
+              });
+            }}
+          />
+        </View>
+      ) : null}
 
       <View
         className="flex-row items-center gap-3 border-t border-[#222222] px-4 pt-4"

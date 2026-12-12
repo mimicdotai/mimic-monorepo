@@ -16,6 +16,8 @@ export type FlashcardSettings = {
   show_lyrics_help: boolean;
   /** Also mark, in lyrics, words that have a card from another song. Missing on older servers. */
   highlight_known_words?: boolean;
+  /** Play line and Say it buttons above the card button when a lyric is picked. */
+  show_line_buttons?: boolean;
 };
 
 export const DEFAULT_FLASHCARD_SETTINGS: FlashcardSettings = {
@@ -28,6 +30,7 @@ export const DEFAULT_FLASHCARD_SETTINGS: FlashcardSettings = {
   show_word_types: true,
   show_lyrics_help: true,
   highlight_known_words: false,
+  show_line_buttons: true,
 };
 
 // Kept for the app session so the review screen does not wait for it on every card.

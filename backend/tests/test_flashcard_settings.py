@@ -35,3 +35,5 @@ def test_marking_known_words_is_off_until_chosen():
 
     assert load_settings({}).highlight_known_words is False
     assert load_settings({"highlight_known_words": True}).highlight_known_words is True
+    assert load_settings({}).show_line_buttons is True
+    assert load_settings({"show_line_buttons": False}).show_line_buttons is False
