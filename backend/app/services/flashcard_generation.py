@@ -10,11 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.data.supported_languages import validate_language_code
 from app.db.models import Playlist, PlaylistTrack, TrackLyrics
-from app.services.dictionary import lookup_word
+from app.services.dictionary import first_sense, lookup_word
 from app.services.lyric_tokens import tokenize_japanese_line
 from app.services.openai_client import OpenAIError, generate_flashcard_content
 from app.services.readings import japanese_reading
 from app.services.translation import translate_text, translate_word
+from app.services.word_alignment import align_selection, locate_span
+from app.services.word_match import find_translation_matches, has_content_word
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +65,43 @@ def sung_word_base(word: str, line: str) -> str | None:
     return None
 
 
+# Later dictionary senses are rare uses; the same cut-off the lyrics screen works with.
+SENSE_LIMIT = 10
+
+
+async def word_in_line(word: str, line: str, language: str) -> str | None:
+    """How the line's translation says this word ("Laisse la sienne" -> "Leave"), if it can be told."""
+    span = locate_span(line, word)
+    if span is None:
+        return None
+    try:
+        marked = await align_selection(line, span[0], span[1], language)
+    except Exception:  # noqa: BLE001 - the card is still made from the dictionary without it
+        logger.exception("Word alignment failed")
+        return None
+    if marked is None:
+        return None
+    said = " … ".join(marked.text[start:end].strip() for start, end in marked.spans).strip(" .,!?;:\"'")
+    return said if has_content_word(said) else None
+
+
+def sense_for_line(glosses: tuple[str, ...], first: str, said: str | None) -> str:
+    """The meaning for a card: the dictionary sense this line uses, not simply the first one.
+
+    A word can be two words in the dictionary: "laisse" is a leash, and also "leave" from
+    "laisser". The translated line says which one was sung. When no dictionary sense agrees
+    with the line, the line's own wording is the meaning.
+    """
+    if not said:
+        return first
+    if find_translation_matches(said, [first]):
+        return first
+    for gloss in glosses[:SENSE_LIMIT]:
+        if find_translation_matches(said, [gloss]):
+            return first_sense(gloss)
+    return said
+
+
 def ensure_flashcard_services_configured() -> None:
     """Nothing is required: without an AI key, cards are filled from dictionaries and translation."""
 
@@ -85,12 +124,13 @@ async def _dictionary_flashcard_content(
         base = sung_word_base(selected_text, context_line) if language == "ja" else None
         base_entry = await lookup_word(base, language) if base else None
         entry = base_entry or await lookup_word(selected_text, language)
+        said = await word_in_line(selected_text, context_line, language) if entry is not None else None
         if base_entry is not None:
-            meaning = base_entry.first_sense
+            meaning = sense_for_line(base_entry.glosses, base_entry.first_sense, said)
             # The reading stays that of the form on the card, not of the dictionary form.
             notes = f"Dictionary form: {base_entry.dictionary_form or base}"
         elif entry is not None:
-            meaning = entry.first_sense
+            meaning = sense_for_line(entry.glosses, entry.first_sense, said)
             reading = entry.reading or reading
             if entry.dictionary_form and entry.dictionary_form != selected_text:
                 notes = f"Dictionary form: {entry.dictionary_form}"
