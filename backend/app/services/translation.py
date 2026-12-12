@@ -25,9 +25,21 @@ DEEPL_SOURCE_LANGUAGES = {
     "ru": "RU",
     "uk": "UK",
     "ko": "KO",
+    "nl": "NL",
+    "pl": "PL",
+    "tr": "TR",
+    "vi": "VI",
+    "sv": "SV",
+    "da": "DA",
+    "id": "ID",
+    "fi": "FI",
 }
 MYMEMORY_SOURCE_LANGUAGES = {
-    code: code for code in ("ja", "it", "fr", "no", "ne", "es", "pt", "de", "ru", "uk", "ko")
+    code: code
+    for code in (
+        "ja", "it", "fr", "no", "ne", "es", "pt", "de", "ru", "uk", "ko",
+        "nl", "pl", "tr", "vi", "sv", "da", "id", "fi",
+    )
 }
 MYMEMORY_URL = "https://api.mymemory.translated.net/get"
 MYMEMORY_MAX_CHARS = 480  # the service rejects longer queries
@@ -123,7 +135,10 @@ async def translate_texts(
     try:
         async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS) as client:
             if translation_provider_name(source_language) == "deepl":
-                return await _translate_deepl(client, texts, source_language or "", context)
+                translated = await _translate_deepl(client, texts, source_language or "", context)
+                if any(item is not None for item in translated):
+                    return translated
+                # DeepL gave nothing at all (a language it refuses, or it is down): try the other service.
             return await _translate_mymemory(client, texts, source_language)
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("Translation request failed: %r", exc)

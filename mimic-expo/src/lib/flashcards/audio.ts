@@ -13,6 +13,14 @@ const SPEECH_LOCALES: Record<string, string> = {
   ru: "ru-RU",
   uk: "uk-UA",
   ko: "ko-KR",
+  nl: "nl-NL",
+  pl: "pl-PL",
+  tr: "tr-TR",
+  vi: "vi-VN",
+  sv: "sv-SE",
+  da: "da-DK",
+  id: "id-ID",
+  fi: "fi-FI",
 };
 
 /**

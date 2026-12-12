@@ -291,3 +291,35 @@ def test_word_missing_from_the_dictionary_takes_the_translated_lines_wording(mon
         )
     )
     assert content["meaning"] == "Why"
+
+
+def test_round_one_languages_are_supported_everywhere() -> None:
+    from app.data.supported_languages import SUPPORTED_LANGUAGE_CODES, SUPPORTED_LANGUAGES, validate_language_code
+    from app.services.dictionary import WIKTIONARY_LANGUAGE_KEYS
+    from app.services.lyrics_language import detect_lyrics_language
+    from app.services.starter_playlists import starter_playlist_id
+    from app.services.translation import DEEPL_SOURCE_LANGUAGES, MYMEMORY_SOURCE_LANGUAGES
+    from app.services.word_types import LANGUAGE_SECTIONS
+
+    added = {"nl", "pl", "tr", "vi", "sv", "da", "id", "fi"}
+    assert added <= SUPPORTED_LANGUAGE_CODES == {language.code for language in SUPPORTED_LANGUAGES}
+    for code in added:
+        assert validate_language_code(code) == code
+        assert code in DEEPL_SOURCE_LANGUAGES and code in MYMEMORY_SOURCE_LANGUAGES
+        assert code in WIKTIONARY_LANGUAGE_KEYS and code in LANGUAGE_SECTIONS
+        assert starter_playlist_id(code) is None  # none is built in yet
+
+    samples = {
+        "nl": "Ik wil alleen maar bij jou zijn vannacht, we lopen door de stad en kijken naar de lichten",
+        "pl": "Chcę być tylko z tobą tej nocy, idziemy przez miasto i patrzymy na światła",
+        "tr": "Bu gece sadece seninle olmak istiyorum, şehrin içinden yürüyoruz ışıklara bakıyoruz",
+        "vi": "Anh chỉ muốn ở bên em đêm nay, chúng ta đi qua thành phố và ngắm những ánh đèn",
+        "sv": "Jag vill bara vara med dig i natt, vi går genom staden och tittar på ljusen",
+        "da": "Jeg vil bare være sammen med dig i nat, vi går gennem byen og kigger på lysene",
+        "id": "Aku hanya ingin bersamamu malam ini, kita berjalan melewati kota dan melihat lampu-lampu",
+        "fi": "Haluan vain olla kanssasi tänä yönä, kävelemme kaupungin läpi ja katsomme valoja",
+        # Danish joining the study languages must not pull Norwegian songs over to it.
+        "no": "Jeg vil bare være med deg i natt, vi går gjennom byen og ser på lysene, hjertet mitt banker",
+    }
+    for code, text in samples.items():
+        assert detect_lyrics_language(text) == code

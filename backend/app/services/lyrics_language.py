@@ -22,7 +22,8 @@ from app.data.supported_languages import SUPPORTED_LANGUAGE_CODES
 STUDY_LANGUAGES: frozenset[str] = SUPPORTED_LANGUAGE_CODES
 
 # py3langid reports Bokmal as "no" and Nynorsk as "nn"; the app has one Norwegian code.
-_FOLD: dict[str, str] = {"nn": "no", "nb": "no"}
+# Malay and Indonesian are close enough that the model mixes them up; the app studies Indonesian.
+_FOLD: dict[str, str] = {"nn": "no", "nb": "no", "ms": "id"}
 
 MIN_LETTERS = 20  # fewer letters than this is not enough evidence -> None
 MAX_CHARS = 20_000  # cap on the text handed to the classifier

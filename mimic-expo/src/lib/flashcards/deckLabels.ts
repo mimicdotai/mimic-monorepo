@@ -13,6 +13,14 @@ const DECK_LABELS: Record<string, Record<DeckKind, string>> = {
   ru: { vocabulary: "Словарь", phrases: "Фразы" },
   uk: { vocabulary: "Словник", phrases: "Фрази" },
   ko: { vocabulary: "어휘", phrases: "가사" },
+  nl: { vocabulary: "Woordenschat", phrases: "Zinnen" },
+  pl: { vocabulary: "Słownictwo", phrases: "Zwroty" },
+  tr: { vocabulary: "Kelimeler", phrases: "İfadeler" },
+  vi: { vocabulary: "Từ vựng", phrases: "Cụm từ" },
+  sv: { vocabulary: "Ordförråd", phrases: "Fraser" },
+  da: { vocabulary: "Ordforråd", phrases: "Sætninger" },
+  id: { vocabulary: "Kosakata", phrases: "Frasa" },
+  fi: { vocabulary: "Sanasto", phrases: "Fraasit" },
 };
 
 const ENGLISH: Record<DeckKind, string> = { vocabulary: "Vocabulary", phrases: "Phrases" };
