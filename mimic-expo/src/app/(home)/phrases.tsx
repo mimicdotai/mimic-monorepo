@@ -24,6 +24,7 @@ import {
   fetchLanguagePreference,
   useStudyLanguage,
 } from "../../lib/api/languagePreference";
+import { confirmDeleteFlashcard } from "../../lib/flashcards/confirmDelete";
 import { deckLabel } from "../../lib/flashcards/deckLabels";
 import {
   flashcardToDraft,
@@ -92,6 +93,17 @@ export default function PhrasesScreen() {
     () => groupFlashcardsByTrack(visibleCards),
     [visibleCards],
   );
+
+  const handleDeleteCard = useCallback((card: Flashcard) => {
+    confirmDeleteFlashcard(card, (deleted) => {
+      setPreviewCard((current) => (current?.id === deleted.id ? null : current));
+      setPhraseCards((cards) => {
+        const remaining = cards.filter((item) => item.id !== deleted.id);
+        setPhraseFlashcardStats(computeFlashcardStats(remaining));
+        return remaining;
+      });
+    });
+  }, []);
 
   const handleEditCard = useCallback((card: Flashcard) => {
     setFlashcardDraft(flashcardToDraft(card));
@@ -181,6 +193,7 @@ export default function PhrasesScreen() {
               variant="verse"
               onPreview={setPreviewCard}
               onEdit={handleEditCard}
+              onDelete={handleDeleteCard}
             />
           ))}
         </ScrollView>

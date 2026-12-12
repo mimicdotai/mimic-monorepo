@@ -240,3 +240,15 @@ def test_cards_keep_only_the_first_sense() -> None:
     long = "to go, to move (towards), to head (towards); to move through, to walk along (e.g. a road); to proceed"
     assert WordEntry(meaning=long).first_sense == "to go, to move (towards), to head (towards)"
     assert first_sense("warmth") == "warmth"
+
+
+def test_card_meaning_follows_the_translated_line():
+    from app.services.flashcard_generation import sense_for_line
+
+    # "laisse" is a leash in the dictionary, but this line sings the verb "leave".
+    assert sense_for_line(("leash", "lead"), "leash", "Leave") == "Leave"
+    # The line agrees with a later sense: that sense is the meaning.
+    assert sense_for_line(("leash", "to leave, to let"), "leash", "Leave") == "to leave, to let"
+    # The line agrees with the first sense, or says nothing: keep the first sense.
+    assert sense_for_line(("girl", "daughter"), "girl", "girl") == "girl"
+    assert sense_for_line(("girl", "daughter"), "girl", None) == "girl"
