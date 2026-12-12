@@ -168,7 +168,7 @@ export default function OnboardingScreen() {
 
         <Text className="mt-6 text-[28px] font-bold leading-9 text-white">
           Learn a language from the{" "}
-          <Text className="text-[#1DB954]">songs you love</Text>
+          <Text className="text-[#1DB954]">songs you already love</Text>
         </Text>
 
         {/* The explorer setting out: the first of the reward illustrations. */}
