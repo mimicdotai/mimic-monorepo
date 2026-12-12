@@ -102,6 +102,20 @@ def sense_for_line(glosses: tuple[str, ...], first: str, said: str | None) -> st
     return said
 
 
+def sense_in_translation(glosses: tuple[str, ...], first: str, translation: str) -> str:
+    """The dictionary sense the translated line uses, for languages the translator cannot mark.
+
+    Without a mark on the word itself (Nepali), the whole translated line is the evidence:
+    the first sense stays unless the line agrees with a later one and not with it.
+    """
+    if not translation or find_translation_matches(translation, [first]):
+        return first
+    for gloss in glosses[:SENSE_LIMIT]:
+        if find_translation_matches(translation, [gloss]):
+            return first_sense(gloss)
+    return first
+
+
 def ensure_flashcard_services_configured() -> None:
     """Nothing is required: without an AI key, cards are filled from dictionaries and translation."""
 
@@ -125,18 +139,24 @@ async def _dictionary_flashcard_content(
         base_entry = await lookup_word(base, language) if base else None
         entry = base_entry or await lookup_word(selected_text, language)
         said = await word_in_line(selected_text, context_line, language) if entry is not None else None
+        example_translation = await translate_text(context_line, language) or ""
+
+        def sense(found) -> str:
+            if said:
+                return sense_for_line(found.glosses, found.first_sense, said)
+            return sense_in_translation(found.glosses, found.first_sense, example_translation)
+
         if base_entry is not None:
-            meaning = sense_for_line(base_entry.glosses, base_entry.first_sense, said)
+            meaning = sense(base_entry)
             # The reading stays that of the form on the card, not of the dictionary form.
             notes = f"Dictionary form: {base_entry.dictionary_form or base}"
         elif entry is not None:
-            meaning = sense_for_line(entry.glosses, entry.first_sense, said)
+            meaning = sense(entry)
             reading = entry.reading or reading
             if entry.dictionary_form and entry.dictionary_form != selected_text:
                 notes = f"Dictionary form: {entry.dictionary_form}"
         else:
             meaning = await translate_word(selected_text, language, context=context_line) or ""
-        example_translation = await translate_text(context_line, language) or ""
     elif selected_text.strip() != context_line.strip():
         # A few words picked out of a line: translate them in the light of the whole line.
         meaning = (

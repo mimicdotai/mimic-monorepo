@@ -252,3 +252,13 @@ def test_card_meaning_follows_the_translated_line():
     # The line agrees with the first sense, or says nothing: keep the first sense.
     assert sense_for_line(("girl", "daughter"), "girl", "girl") == "girl"
     assert sense_for_line(("girl", "daughter"), "girl", None) == "girl"
+
+
+def test_card_meaning_without_a_marked_word_uses_the_whole_translated_line():
+    from app.services.flashcard_generation import sense_in_translation
+
+    # Nepali has no marked translation: a later sense wins only when the line agrees with it.
+    assert sense_in_translation(("leash", "to leave"), "leash", "Leave his alone") == "to leave"
+    assert sense_in_translation(("girl", "daughter"), "girl", "The girl smiles") == "girl"
+    assert sense_in_translation(("leash", "lead"), "leash", "Take mine") == "leash"
+    assert sense_in_translation(("leash", "to leave"), "leash", "") == "leash"
