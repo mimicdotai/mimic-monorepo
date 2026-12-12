@@ -262,3 +262,32 @@ def test_card_meaning_without_a_marked_word_uses_the_whole_translated_line():
     assert sense_in_translation(("girl", "daughter"), "girl", "The girl smiles") == "girl"
     assert sense_in_translation(("leash", "lead"), "leash", "Take mine") == "leash"
     assert sense_in_translation(("leash", "to leave"), "leash", "") == "leash"
+
+
+def test_word_missing_from_the_dictionary_takes_the_translated_lines_wording(monkeypatch):
+    async def no_entry(word, language):
+        return None
+
+    async def said(word, line, language):
+        return "Why"
+
+    async def out_of_context(word, language, context=None):
+        return "Because"
+
+    async def line(text, language):
+        return "Why Are You Leaving?"
+
+    monkeypatch.setattr(flashcard_generation, "lookup_word", no_entry)
+    monkeypatch.setattr(flashcard_generation, "word_in_line", said)
+    monkeypatch.setattr(flashcard_generation, "translate_word", out_of_context)
+    monkeypatch.setattr(flashcard_generation, "translate_text", line)
+
+    content = asyncio.run(
+        flashcard_generation._dictionary_flashcard_content(
+            selection_type="word",
+            selected_text="Porque",
+            context_line="Porque te vas",
+            language="fr",
+        )
+    )
+    assert content["meaning"] == "Why"

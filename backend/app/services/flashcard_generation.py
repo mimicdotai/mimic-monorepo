@@ -138,7 +138,7 @@ async def _dictionary_flashcard_content(
         base = sung_word_base(selected_text, context_line) if language == "ja" else None
         base_entry = await lookup_word(base, language) if base else None
         entry = base_entry or await lookup_word(selected_text, language)
-        said = await word_in_line(selected_text, context_line, language) if entry is not None else None
+        said = await word_in_line(selected_text, context_line, language)
         example_translation = await translate_text(context_line, language) or ""
 
         def sense(found) -> str:
@@ -156,7 +156,9 @@ async def _dictionary_flashcard_content(
             if entry.dictionary_form and entry.dictionary_form != selected_text:
                 notes = f"Dictionary form: {entry.dictionary_form}"
         else:
-            meaning = await translate_word(selected_text, language, context=context_line) or ""
+            # Not in the dictionary (a Spanish "porque" in a French song): what the translated
+            # line says for it is what the lyrics screen shows, so the card says the same.
+            meaning = said or await translate_word(selected_text, language, context=context_line) or ""
     elif selected_text.strip() != context_line.strip():
         # A few words picked out of a line: translate them in the light of the whole line.
         meaning = (
