@@ -18,6 +18,7 @@ import {
 import { lyricLineKey } from "../../lib/lyrics/formatLyrics";
 import { canPlayInSong, useMusicService } from "../../lib/music/service";
 import { cancelClipPause, playLineClip } from "../../lib/spotify/playMoment";
+import { hasServerWords } from "../../lib/lyrics/serverWords";
 
 const ROUNDS_PER_GAME = 6;
 /** How many songs to look at before giving up on finding one with timed lyrics. */
@@ -75,8 +76,8 @@ export default function MissingWordScreen() {
           return;
         }
         let wordsOf = spacedWords;
-        if (timings?.synced && language === "ja") {
-          // Japanese has no spaces: the server says where the words are.
+        if (timings?.synced && hasServerWords(language)) {
+          // Japanese and Chinese have no spaces: the server says where the words are.
           const tokens = await fetchLyricsTokens(song.spotify_track_id).catch(() => null);
           if (mine !== game.current) {
             return;

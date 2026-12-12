@@ -1,0 +1,66 @@
+import asyncio
+
+from app.services.chinese import chinese_reading, lookup_chinese, tokenize_chinese_line
+
+
+def words(line: str) -> list[str]:
+    return [token.text for token in tokenize_chinese_line(line) if token.tappable]
+
+
+def test_a_line_is_split_into_words_and_joins_back_exactly() -> None:
+    line = "月亮代表我的心，Baby"
+    tokens = tokenize_chinese_line(line)
+    assert "".join(token.text for token in tokens) == line
+    # The splitter's own list has "月亮代表" as one word; the dictionary splits it.
+    assert words(line) == ["月亮", "代表", "我", "的", "心", "Baby"]
+    assert words("我爱你") == ["我", "爱", "你"]
+
+
+def test_traditional_characters_are_split_like_simplified_ones() -> None:
+    assert words("後來我學會了愛") == ["後來", "我", "學會", "了", "愛"]
+
+
+def test_words_carry_pinyin_and_a_class() -> None:
+    tokens = {token.text: token for token in tokenize_chinese_line("我学会了爱 Baby")}
+    assert tokens["我"].kind == "pronoun" and tokens["我"].reading == "wǒ"
+    assert tokens["学会"].kind == "verb" and tokens["学会"].reading == "xué huì"
+    assert tokens["了"].kind == "particle" and not tokens["了"].content
+    assert tokens["爱"].kind == "verb" and tokens["爱"].content
+    assert tokens["Baby"].reading is None and not tokens["Baby"].content
+
+
+def test_reading_follows_the_dictionary_inside_words() -> None:
+    assert chinese_reading("月亮") == "yuè liang"
+    assert chinese_reading("银行") == "yín háng"  # not "xíng", the usual reading of 行 alone
+    assert chinese_reading("的") == "de"
+    assert chinese_reading("Baby") is None
+
+
+def test_meaning_is_the_usual_word_not_a_rare_reading() -> None:
+    assert lookup_chinese("的").first_sense == "of"  # not "bull's-eye" (dì)
+    assert lookup_chinese("爱").first_sense == "to love"
+    assert lookup_chinese("愛").first_sense == "to love"
+    assert lookup_chinese("月亮").meaning == "the moon"
+    assert lookup_chinese("不是词的东西") is None
+
+
+def test_chinese_is_wired_into_the_shared_services() -> None:
+    from app.data.supported_languages import validate_language_code
+    from app.services.dictionary import lookup_word
+    from app.services.key_words import pick_key_words
+    from app.services.lyric_tokens import tokenize_lyrics
+    from app.services.lyrics_language import detect_lyrics_language
+    from app.services.song_knowledge import song_words
+    from app.services.translation import DEEPL_SOURCE_LANGUAGES
+
+    assert validate_language_code("zh") == "zh" and DEEPL_SOURCE_LANGUAGES["zh"] == "ZH"
+    body = "月亮代表我的心\n我爱你有几分\n你去想一想 你去看一看"
+    assert detect_lyrics_language(body) == "zh"
+    first = tokenize_lyrics(body, "zh")[0]["tokens"][0]
+    assert first == {
+        "text": "月亮", "base": "月亮", "reading": "yuè liang", "tappable": True, "content": True, "kind": "noun",
+    }
+    assert frozenset({"月亮"}) in song_words(body, "zh")
+    picked = [key_word.word for key_word in pick_key_words(body, "zh", {"月亮"})]
+    assert "月亮" not in picked and "爱" in picked
+    assert asyncio.run(lookup_word("心", "zh")).first_sense == "heart"

@@ -21,6 +21,7 @@ const SPEECH_LOCALES: Record<string, string> = {
   da: "da-DK",
   id: "id-ID",
   fi: "fi-FI",
+  zh: "zh-CN",
 };
 
 /**

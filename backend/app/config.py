@@ -64,6 +64,7 @@ class Settings(BaseSettings):
     starter_playlist_da: str | None = None
     starter_playlist_id: str | None = None
     starter_playlist_fi: str | None = None
+    starter_playlist_zh: str | None = None
 
     # The same suggestion for people who sign in with YouTube Music: a YouTube playlist link
     # or id per study language. A JSON object in the environment replaces the whole set.

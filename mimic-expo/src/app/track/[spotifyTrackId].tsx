@@ -36,6 +36,7 @@ import {
   type Lyrics,
 } from "../../lib/api/lyrics";
 import { splitLyricsStanzas } from "../../lib/lyrics/formatLyrics";
+import { hasServerWords } from "../../lib/lyrics/serverWords";
 import { useScrollLock } from "../../lib/lyrics/useScrollLock";
 import { useLyricTimings } from "../../lib/lyrics/useLyricTimings";
 import { AddKeyWordsButton } from "../../components/track/AddKeyWordsButton";
@@ -223,12 +224,12 @@ export default function TrackDetailScreen() {
     selection,
     translations: translation.translations,
   });
-  // Japanese words carry their class already; other languages ask for theirs.
+  // Japanese and Chinese words carry their class already; other languages ask for theirs.
   const wordKinds = useLyricWordKinds(
     spotifyTrackId,
     stanzas.length > 0 &&
       Boolean(lyrics?.lyrics_language) &&
-      lyrics?.lyrics_language?.trim().toLowerCase() !== "ja",
+      !hasServerWords(lyrics?.lyrics_language),
   );
   // What the picked text means: a word's looked-up meaning, or a line's translation.
   const selectedMeaning = !selection

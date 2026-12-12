@@ -21,6 +21,7 @@ const DECK_LABELS: Record<string, Record<DeckKind, string>> = {
   da: { vocabulary: "Ordforråd", phrases: "Sætninger" },
   id: { vocabulary: "Kosakata", phrases: "Frasa" },
   fi: { vocabulary: "Sanasto", phrases: "Fraasit" },
+  zh: { vocabulary: "词汇", phrases: "歌词" },
 };
 
 const ENGLISH: Record<DeckKind, string> = { vocabulary: "Vocabulary", phrases: "Phrases" };

@@ -129,6 +129,10 @@ async def _dictionary_flashcard_content(
 ) -> dict:
     """Fill a card without an AI model. Any part that cannot be found is left for the user."""
     reading = japanese_reading(selected_text) if language == "ja" else None
+    if language == "zh":
+        from app.services.chinese import chinese_reading
+
+        reading = chinese_reading(selected_text)
     notes: str | None = None
 
     if selection_type == "word":

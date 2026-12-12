@@ -40,6 +40,7 @@ WIKTIONARY_LANGUAGE_KEYS = {
     "da": ("da",),
     "id": ("id",),
     "fi": ("fi",),
+    "zh": ("zh",),
 }
 # Korean writes particles onto the end of a word (사랑 + 을). When the word as written has no
 # entry, it is tried again without one of these endings, longest first.
@@ -179,7 +180,11 @@ async def lookup_word(word: str, language: str) -> WordEntry | None:
 
     try:
         async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS) as client:
-            if language == "ja":
+            if language == "zh":
+                from app.services.chinese import lookup_chinese  # a local dictionary, no request made
+
+                entry = lookup_chinese(cleaned)
+            elif language == "ja":
                 entry = await _lookup_japanese(client, cleaned)
             else:
                 entry = await _lookup_wiktionary(client, cleaned, language)

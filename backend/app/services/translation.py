@@ -33,6 +33,7 @@ DEEPL_SOURCE_LANGUAGES = {
     "da": "DA",
     "id": "ID",
     "fi": "FI",
+    "zh": "ZH",
 }
 MYMEMORY_SOURCE_LANGUAGES = {
     code: code
@@ -41,6 +42,7 @@ MYMEMORY_SOURCE_LANGUAGES = {
         "nl", "pl", "tr", "vi", "sv", "da", "id", "fi",
     )
 }
+MYMEMORY_SOURCE_LANGUAGES["zh"] = "zh-CN"
 MYMEMORY_URL = "https://api.mymemory.translated.net/get"
 MYMEMORY_MAX_CHARS = 480  # the service rejects longer queries
 DEEPL_BATCH_SIZE = 50

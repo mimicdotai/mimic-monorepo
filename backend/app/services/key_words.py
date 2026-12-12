@@ -7,7 +7,7 @@ most, so they come first.
 
 from dataclasses import dataclass
 
-from app.services.lyric_tokens import tokenize_japanese_line
+from app.services.lyric_tokens import SEGMENTED_LANGUAGES, tokenize_line
 from app.services.word_types import word_key
 
 KEY_WORD_LIMIT = 8
@@ -59,8 +59,8 @@ def pick_key_words(
         line = raw_line.strip()
         if not line:
             continue
-        if language == "ja":
-            for token in tokenize_japanese_line(line):
+        if language in SEGMENTED_LANGUAGES:
+            for token in tokenize_line(line, language):
                 if not token.content or token.kind not in KEY_KINDS:
                     continue
                 if len(token.text) < 2 and not token.text.isalpha():

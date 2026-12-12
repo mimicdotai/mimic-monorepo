@@ -395,8 +395,9 @@ database.</li>
 <li><strong>Translations</strong>: made by machine, with DeepL or MyMemory. They are a study
 aid and may be wrong.</li>
 <li><strong>Word meanings and word types</strong>: <a href="https://jisho.org">Jisho</a>
-for Japanese, and <a href="https://en.wiktionary.org">Wiktionary</a> for other languages.
-Wiktionary text is used under the
+for Japanese, <a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict">CC-CEDICT</a>
+for Chinese, and <a href="https://en.wiktionary.org">Wiktionary</a> for other languages.
+Wiktionary and CC-CEDICT text is used under the
 <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a> licence.</li>
 <li><strong>Music</strong>: played by YouTube, Apple Music or Spotify with your own account.
 Mimic stores no music.</li>

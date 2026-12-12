@@ -203,6 +203,10 @@ async def match_word_in_translation(
         highlights = find_literal_match(translation, [meaning])
 
     reading = entry.reading if entry else None
+    if reading is None and language == "zh":
+        from app.services.chinese import chinese_reading
+
+        reading = chinese_reading(word)
     if reading is None and language == "ja":
         reading = japanese_reading(lookup_form)
 
