@@ -25,7 +25,7 @@ import {
 
 const CARD_LANGUAGES = new Set([
   "ja", "it", "fr", "ne", "no", "es", "pt", "de", "ru", "uk", "ko",
-  "nl", "pl", "tr", "vi", "sv", "da", "id", "fi",
+  "nl", "pl", "tr", "vi", "sv", "da", "id", "fi", "zh",
 ]);
 
 type UseLyricsFlashcardCreationOptions = {

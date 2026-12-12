@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Flashcard
-from app.services.lyric_tokens import tokenize_japanese_line
+from app.services.lyric_tokens import SEGMENTED_LANGUAGES, tokenize_line
 from app.services.word_types import word_key
 
 MIN_WORD_LENGTH = 3
@@ -25,11 +25,11 @@ def song_words(lyrics_body: str, language: str) -> frozenset[frozenset[str]]:
     count for the same word.
     """
     words: set[frozenset[str]] = set()
-    if language == "ja":
+    if language in SEGMENTED_LANGUAGES:
         for line in lyrics_body.split("\n"):
             if not line.strip():
                 continue
-            for token in tokenize_japanese_line(line.strip()):
+            for token in tokenize_line(line.strip(), language):
                 if token.content:
                     words.add(frozenset({token.text, token.base}))
         return frozenset(words)

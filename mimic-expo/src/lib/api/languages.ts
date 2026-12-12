@@ -26,6 +26,7 @@ const NATIVE_NAMES: Record<string, string> = {
   da: "Dansk",
   id: "Bahasa Indonesia",
   fi: "Suomi",
+  zh: "中文",
 };
 
 /** The language's own name for itself, or nothing when it is not known (never the bare code). */

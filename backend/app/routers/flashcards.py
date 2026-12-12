@@ -24,6 +24,7 @@ from app.services.flashcard_generation import (
 )
 from app.services.key_words import pick_key_words
 from app.services.lyric_timing import parse_synced_lyrics
+from app.services.lyric_tokens import SEGMENTED_LANGUAGES
 from app.services.song_knowledge import learner_card_words
 from app.services.word_types import known_word_classes, lyric_word_keys
 from app.services.openai_client import OpenAIError
@@ -630,7 +631,7 @@ async def add_key_words(
 
     card_words = await learner_card_words(session, user.id, language)
     kinds: dict[str, str] = {}
-    if language != "ja":
+    if language not in SEGMENTED_LANGUAGES:
         kinds, _ = await known_word_classes(session, language, lyric_word_keys(track.lyrics_body))
     key_words = pick_key_words(track.lyrics_body, language, card_words, kinds)
 

@@ -1,4 +1,4 @@
-"""Split Japanese lyric lines into words, so the app can offer real words to tap.
+"""Split Japanese and Chinese lyric lines into words, so the app can offer real words to tap.
 
 Other languages are split on spaces by the app itself and need nothing from here.
 """
@@ -127,9 +127,23 @@ def tokenize_japanese_line(line: str) -> list[LyricToken]:
     return tokens
 
 
+# Languages written without spaces between words, which are split into words here.
+SEGMENTED_LANGUAGES = frozenset({"ja", "zh"})
+
+
+def tokenize_line(line: str, language: str) -> list[LyricToken]:
+    """Words of one line of a language written without spaces."""
+    if language == "zh":
+        from app.services.chinese import tokenize_chinese_line  # loads its dictionaries on first use
+
+        return tokenize_chinese_line(line)
+    return tokenize_japanese_line(line)
+
+
 def tokenize_lyrics(lyrics_body: str, language: str | None) -> list[dict]:
-    """Tokens for each distinct line of Japanese lyrics, keyed the way the app keys lines."""
-    if (language or "").strip().lower() != "ja":
+    """Tokens for each distinct line of Japanese or Chinese lyrics, keyed the way the app keys lines."""
+    language = (language or "").strip().lower()
+    if language not in SEGMENTED_LANGUAGES:
         return []
     lines: list[dict] = []
     seen: set[str] = set()
@@ -150,7 +164,7 @@ def tokenize_lyrics(lyrics_body: str, language: str | None) -> list[dict]:
                         "content": token.content,
                         "kind": token.kind,
                     }
-                    for token in tokenize_japanese_line(key)
+                    for token in tokenize_line(key, language)
                 ],
             }
         )

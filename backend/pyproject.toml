@@ -12,14 +12,18 @@ dependencies = [
     "fastapi[standard]>=0.136.3",
     "greenlet>=3.5.1",
     "httpx>=0.28.1",
+    "jieba>=0.42.1",
     "py3langid>=0.4.0,<0.5",
+    "pycccedict>=1.2.0",
     "pydantic>=2.13.4",
     "pydantic-settings>=2.14.1",
     "pyjwt>=2.13.0",
     "pykakasi>=2.3.0",
+    "pypinyin>=0.53.0",
     "sqlalchemy>=2.0.50",
     "sudachidict-small>=20261015",
     "sudachipy>=0.7.0",
+    "zhconv>=1.4.3",
 ]
 
 [dependency-groups]

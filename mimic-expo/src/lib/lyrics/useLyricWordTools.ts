@@ -13,6 +13,7 @@ import {
   verseSelectionId,
   type LyricsSelection,
 } from "./formatLyrics";
+import { hasServerWords } from "./serverWords";
 
 type LineTokens = ReadonlyMap<string, LyricWordToken[]>;
 
@@ -67,7 +68,7 @@ export function useLyricWordTools({
   const hasLyrics = stanzas.length > 0;
 
   useEffect(() => {
-    if (!spotifyTrackId || !hasLyrics || normalizedLanguage !== "ja") {
+    if (!spotifyTrackId || !hasLyrics || !hasServerWords(normalizedLanguage)) {
       setLineTokens(null);
       return;
     }

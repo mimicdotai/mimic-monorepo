@@ -61,6 +61,7 @@ def starter_playlist_id(language: str | None) -> str | None:
         "da": settings.starter_playlist_da,
         "id": settings.starter_playlist_id,
         "fi": settings.starter_playlist_fi,
+        "zh": settings.starter_playlist_zh,
     }
     return parse_playlist_id(configured.get((language or "").strip().lower()))
 
