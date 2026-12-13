@@ -45,6 +45,19 @@ const POINTS: { icon: string; title: string; detail: string }[] = [
   },
 ];
 
+// The playlist covers shown on the welcome screen, one per language that has its own art.
+const COVERS: { language: string; image: number }[] = [
+  { language: "Japanese", image: require("../../assets/covers/ja.jpg") },
+  { language: "Spanish", image: require("../../assets/covers/es.jpg") },
+  { language: "Korean", image: require("../../assets/covers/ko.jpg") },
+  { language: "French", image: require("../../assets/covers/fr.jpg") },
+  { language: "German", image: require("../../assets/covers/de.jpg") },
+  { language: "Italian", image: require("../../assets/covers/it.jpg") },
+  { language: "Norwegian", image: require("../../assets/covers/no.jpg") },
+  { language: "Ukrainian", image: require("../../assets/covers/uk.jpg") },
+  { language: "Russian", image: require("../../assets/covers/ru.jpg") },
+];
+
 type Provider = "spotify" | "google" | "apple";
 
 const SIGN_INS: Record<
@@ -171,15 +184,26 @@ export default function OnboardingScreen() {
           <Text className="text-[#1DB954]">songs you already love</Text>
         </Text>
 
-        {/* The explorer setting out: the first of the reward illustrations. */}
-        <View className="mt-6 h-[190px] overflow-hidden bg-white">
-          <Image
-            source={require("../../assets/wallpapers/day-01.png")}
-            style={{ width: "100%", height: 380, marginTop: -150 }}
-            resizeMode="cover"
-            accessibilityLabel="An explorer with headphones reading a map"
-          />
-        </View>
+        {/* The playlist cover of each language. */}
+        <ScrollView
+          horizontal
+          className="-mx-6 mt-6"
+          contentContainerClassName="px-6"
+          showsHorizontalScrollIndicator={false}
+        >
+          {COVERS.map((cover) => (
+            <View key={cover.language} className="mr-3">
+              <Image
+                source={cover.image}
+                className="h-[150px] w-[150px]"
+                accessibilityLabel={`${cover.language} playlist cover`}
+              />
+              <Text className="mt-2 text-[12px] font-bold uppercase tracking-widest text-[#888888]">
+                {cover.language}
+              </Text>
+            </View>
+          ))}
+        </ScrollView>
 
         <View className="mt-6">
           {POINTS.map((point) => (
