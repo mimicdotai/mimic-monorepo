@@ -184,21 +184,13 @@ export default function OnboardingScreen() {
           <Text className="text-[#1DB954]">songs you already love</Text>
         </Text>
 
-        {/* The explorer setting out, then the playlist cover of each language. */}
+        {/* The playlist cover of each language. */}
         <ScrollView
           horizontal
           className="-mx-6 mt-6"
           contentContainerClassName="px-6"
           showsHorizontalScrollIndicator={false}
         >
-          <View className="mr-3 h-[150px] w-[150px] overflow-hidden bg-white">
-            <Image
-              source={require("../../assets/wallpapers/day-01.png")}
-              style={{ width: 150, height: 300, marginTop: -118 }}
-              resizeMode="cover"
-              accessibilityLabel="An explorer with headphones reading a map"
-            />
-          </View>
           {COVERS.map((cover) => (
             <View key={cover.language} className="mr-3">
               <Image
