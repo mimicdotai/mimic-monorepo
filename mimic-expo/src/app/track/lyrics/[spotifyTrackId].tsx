@@ -320,7 +320,7 @@ export default function TrackLyricsScreen() {
 
       {/* The song controls for the picked line stay on screen, above the card button. */}
       {selection && flashcardSettings.show_line_buttons !== false ? (
-        <View className="border-t border-[#222222] px-4 pt-3">
+        <View className="px-4 pb-2 pt-3">
           <LineButtons
             startMs={timings.startMsFor(selection)}
             onPlayFrom={(ms) => {
@@ -343,7 +343,11 @@ export default function TrackLyricsScreen() {
       ) : null}
 
       <View
-        className="flex-row items-center gap-3 border-t border-[#222222] px-4 pt-4"
+        className={`flex-row items-center gap-3 px-4 pt-4 ${
+            selection && flashcardSettings.show_line_buttons !== false
+              ? ""
+              : "border-t border-[#222222]"
+          }`}
         style={{ paddingBottom: Math.max(insets.bottom, 16) }}
       >
         <CreateCardButton
