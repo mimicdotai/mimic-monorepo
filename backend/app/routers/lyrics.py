@@ -36,7 +36,7 @@ from app.services.word_types import (
     capitalised_inside_lines,
     fill_word_classes_task,
     is_looking_up,
-    known_word_classes,
+    stored_words,
     lyric_word_keys,
 )
 from app.services.word_match import find_literal_match, find_translation_matches, has_content_word
@@ -245,6 +245,8 @@ class LyricsWordTypesResponse(BaseModel):
     language: str | None = None
     # Word class by word, keyed lower-cased without surrounding punctuation.
     kinds: dict[str, str] = {}
+    # How easy each word is to look up: "clear", "several" (classes or meanings) or "unknown".
+    ease: dict[str, str] = {}
     # How many words are still being looked up; ask again in a few seconds while above zero.
     pending: int = 0
 
@@ -269,7 +271,7 @@ async def get_track_word_types(
     if language not in LANGUAGE_SECTIONS:
         return LyricsWordTypesResponse(spotify_track_id=track_id, language=lyrics.lyrics_language)
     keys = lyric_word_keys(lyrics.lyrics_body)
-    known, missing = await known_word_classes(session, language, keys)
+    known, ease, missing = await stored_words(session, language, keys)
     if missing and not is_looking_up(track_id):
         capitalised = frozenset(capitalised_inside_lines(lyrics.lyrics_body)) if language == "de" else frozenset()
         background_tasks.add_task(fill_word_classes_task, track_id, language, missing, capitalised)
@@ -277,6 +279,7 @@ async def get_track_word_types(
         spotify_track_id=track_id,
         language=lyrics.lyrics_language,
         kinds=known,
+        ease=ease,
         pending=len(missing),
     )
 

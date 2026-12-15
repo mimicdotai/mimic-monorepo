@@ -26,25 +26,46 @@ export function wordTypeColor(kind: string | null | undefined): string | undefin
   return kind && kind in WORD_TYPES ? WORD_TYPES[kind as WordType].color : undefined;
 }
 
+/** How easy a word is to look up, with the colour and name of each rating. */
+export const WORD_EASE = {
+  clear: { label: "Clear meaning", color: "#1DB954" },
+  several: { label: "Several meanings", color: "#ffd166" },
+  unknown: { label: "Not in the dictionary", color: "#ff6b6b" },
+} as const;
+
+export type WordEase = keyof typeof WORD_EASE;
+export const WORD_EASE_ORDER: WordEase[] = ["clear", "several", "unknown"];
+
+/** The colour for a word with this rating; undefined while the word is not rated yet. */
+export function wordEaseColor(ease: string | null | undefined): string | undefined {
+  return ease && ease in WORD_EASE ? WORD_EASE[ease as WordEase].color : undefined;
+}
+
 /** A lyric word as the server keys it: lower-cased, without the punctuation around it. */
 export function wordTypeKey(token: string): string {
   return token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "").toLowerCase();
 }
 
 export type WordKinds = ReadonlyMap<string, string>;
+export type WordInfo = { kinds: WordKinds | null; ease: WordKinds | null };
 
 const POLL_MS = 5000;
 const MAX_POLLS = 24;
 const kindsCache = new Map<string, WordKinds>();
+const easeCache = new Map<string, WordKinds>();
 
 /**
  * Word classes for a song in a language that is split on spaces. The server looks new words
  * up in the background, so this asks again every few seconds until none are pending.
  * Null until something is known (and always for Japanese, whose words carry their class).
+ * Comes with each word's ease rating, from the same answer.
  */
-export function useLyricWordKinds(spotifyTrackId: string | undefined, enabled: boolean): WordKinds | null {
+export function useLyricWordInfo(spotifyTrackId: string | undefined, enabled: boolean): WordInfo {
   const [kinds, setKinds] = useState<WordKinds | null>(
     spotifyTrackId ? (kindsCache.get(spotifyTrackId) ?? null) : null,
+  );
+  const [ease, setEase] = useState<WordKinds | null>(
+    spotifyTrackId ? (easeCache.get(spotifyTrackId) ?? null) : null,
   );
 
   useEffect(() => {
@@ -53,6 +74,7 @@ export function useLyricWordKinds(spotifyTrackId: string | undefined, enabled: b
     }
     const cached = kindsCache.get(spotifyTrackId);
     setKinds(cached ?? null);
+    setEase(easeCache.get(spotifyTrackId) ?? null);
     if (cached) {
       return;
     }
@@ -70,11 +92,16 @@ export function useLyricWordKinds(spotifyTrackId: string | undefined, enabled: b
         if (map.size > 0) {
           setKinds(map);
         }
+        const easeMap: WordKinds = new Map(Object.entries(answer.ease ?? {}));
+        if (easeMap.size > 0) {
+          setEase(easeMap);
+        }
         polls += 1;
         if (answer.pending > 0 && polls < MAX_POLLS) {
           timer = setTimeout(ask, POLL_MS);
         } else if (map.size > 0) {
           kindsCache.set(spotifyTrackId, map);
+          easeCache.set(spotifyTrackId, easeMap);
         }
       } catch {
         // No colours is fine; the lyrics work without them.
@@ -90,5 +117,5 @@ export function useLyricWordKinds(spotifyTrackId: string | undefined, enabled: b
     };
   }, [enabled, spotifyTrackId]);
 
-  return kinds;
+  return { kinds, ease };
 }

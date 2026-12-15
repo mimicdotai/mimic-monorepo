@@ -15,6 +15,9 @@ class FlashcardSettings(BaseModel):
     type_answer: bool = False
     # Colour the words of a song's lyrics by word class (noun, verb, adjective, ...).
     show_word_types: bool = True
+    # Colour the words by how easy they are to look up instead (clear, several meanings,
+    # not in the dictionary). Takes the place of the word-class colours while it is on.
+    show_word_ease: bool = False
     # Show the short how-to text above a song's lyrics.
     show_lyrics_help: bool = True
     # In a song's lyrics, also mark the words the learner has a card for from another song.

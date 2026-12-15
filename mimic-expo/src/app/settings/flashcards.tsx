@@ -221,6 +221,12 @@ export default function FlashcardSettingsScreen() {
           onChange={(next) => change({ show_word_types: next })}
         />
         <ToggleRow
+          title="Colour words by how easy they are"
+          hint="Green: clear meaning. Yellow: several meanings. Red: not in the dictionary. Replaces the type colours"
+          value={settings.show_word_ease === true}
+          onChange={(next) => change({ show_word_ease: next })}
+        />
+        <ToggleRow
           title="Show lyrics tips"
           hint="The how-to text above a song's lyrics"
           value={settings.show_lyrics_help}

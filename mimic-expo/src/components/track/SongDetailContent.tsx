@@ -22,6 +22,8 @@ import {
 import {
   JAPANESE_WORD_TYPES,
   SPACED_WORD_TYPES,
+  WORD_EASE,
+  WORD_EASE_ORDER,
   WORD_TYPES,
   wordTypeKey,
   type WordKinds,
@@ -236,6 +238,8 @@ type TappableLyricsProps = {
   onDragActiveChange?: (active: boolean) => void;
   /** Word classes by word, for lines that are split on spaces (not Japanese). */
   wordKinds?: WordKinds | null;
+  /** How easy each word is to look up; only for languages split on spaces. */
+  wordEase?: WordKinds | null;
   /** Playing the song with the line being sung lit up, where the song can be played. */
   follow?: FollowAlong;
   /** The song's title, shown above the first line, and its translation when shown. */
@@ -256,6 +260,7 @@ export function TappableLyrics({
   onRangeSelect,
   onDragActiveChange,
   wordKinds,
+  wordEase,
   follow,
   title,
   titleTranslation,
@@ -286,7 +291,9 @@ export function TappableLyrics({
   }, [lineTokens]);
   const hasWordTypes = tokenizedWithTypes || (wordKinds?.size ?? 0) > 0;
   const legend = tokenizedWithTypes ? JAPANESE_WORD_TYPES : SPACED_WORD_TYPES;
-  const showWordTypes = hasWordTypes && settings.show_word_types;
+  const hasWordEase = (wordEase?.size ?? 0) > 0;
+  const showWordEase = hasWordEase && settings.show_word_ease === true;
+  const showWordTypes = hasWordTypes && settings.show_word_types && !showWordEase;
 
   return (
     <View
@@ -323,9 +330,14 @@ export function TappableLyrics({
           <View className="flex-row items-center justify-between">
             <Text className="text-[13px] font-bold text-white">Colour words by type</Text>
             <Switch
-              value={settings.show_word_types}
+              value={settings.show_word_types && !showWordEase}
               onValueChange={(next) => {
-                updateFlashcardSettings({ ...settings, show_word_types: next }).catch(() => {});
+                // One set of colours at a time.
+                updateFlashcardSettings({
+                  ...settings,
+                  show_word_types: next,
+                  show_word_ease: next ? false : settings.show_word_ease,
+                }).catch(() => {});
               }}
               trackColor={{ false: "#333333", true: "#1DB954" }}
               thumbColor="#ffffff"
@@ -343,6 +355,30 @@ export function TappableLyrics({
                   <Text className="text-[12px] font-bold text-[#cccccc]">
                     {WORD_TYPES[kind].label}
                   </Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+          {hasWordEase ? (
+            <View className="mt-1 flex-row items-center justify-between border-t border-[#222222] pt-2">
+              <Text className="text-[13px] font-bold text-white">Colour words by how easy they are</Text>
+              <Switch
+                value={showWordEase}
+                onValueChange={(next) => {
+                  updateFlashcardSettings({ ...settings, show_word_ease: next }).catch(() => {});
+                }}
+                trackColor={{ false: "#333333", true: "#1DB954" }}
+                thumbColor="#ffffff"
+                accessibilityLabel="Colour words by how easy they are"
+              />
+            </View>
+          ) : null}
+          {showWordEase ? (
+            <View className="mt-1 flex-row flex-wrap" accessibilityLabel="Ease colours">
+              {WORD_EASE_ORDER.map((ease) => (
+                <View key={ease} className="mr-4 flex-row items-center py-1">
+                  <View className="mr-2 h-2.5 w-2.5" style={{ backgroundColor: WORD_EASE[ease].color }} />
+                  <Text className="text-[12px] font-bold text-[#cccccc]">{WORD_EASE[ease].label}</Text>
                 </View>
               ))}
             </View>
@@ -374,7 +410,11 @@ export function TappableLyrics({
               lineTokens?.get(lineKey) ??
               tokenizeLyricLine(line).map((token) =>
                 wordKinds && token.tappable
-                  ? { ...token, kind: wordKinds.get(wordTypeKey(token.text)) }
+                  ? {
+                      ...token,
+                      kind: wordKinds.get(wordTypeKey(token.text)),
+                      ease: wordEase?.get(wordTypeKey(token.text)),
+                    }
                   : token,
               );
             const highlightRanges =
@@ -424,6 +464,7 @@ export function TappableLyrics({
                   }
                   onDragActiveChange={onDragActiveChange}
                   showWordTypes={showWordTypes}
+                  showWordEase={showWordEase}
                 />
                 {translation ? (
                   <Text

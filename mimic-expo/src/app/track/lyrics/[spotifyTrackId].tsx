@@ -45,7 +45,7 @@ import { useLyricWordTools } from "../../../lib/lyrics/useLyricWordTools";
 import { useLyricsTranslation } from "../../../lib/lyrics/useLyricsTranslation";
 import { useFlashcardSettings } from "../../../lib/api/account";
 import { CreateCardButton } from "../../../components/track/CreateCardButton";
-import { useLyricWordKinds } from "../../../lib/lyrics/wordTypes";
+import { useLyricWordInfo } from "../../../lib/lyrics/wordTypes";
 import { LyricsCredit } from "../../../components/track/LyricsCredit";
 
 const NO_CARDS: Flashcard[] = [];
@@ -183,7 +183,7 @@ export default function TrackLyricsScreen() {
     translations: translation.translations,
   });
   // Japanese and Chinese words carry their class already; other languages ask for theirs.
-  const wordKinds = useLyricWordKinds(
+  const { kinds: wordKinds, ease: wordEase } = useLyricWordInfo(
     spotifyTrackId,
     stanzas.length > 0 &&
       Boolean(lyrics?.lyrics_language) &&
@@ -284,6 +284,7 @@ export default function TrackLyricsScreen() {
                 translations={translation.translations}
                 lineTokens={wordTools.lineTokens}
                 wordKinds={wordKinds}
+                wordEase={wordEase}
                 highlight={wordTools.highlight}
                 onWordPress={handleWordPress}
                 onVersePress={handleVersePress}

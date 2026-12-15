@@ -9,9 +9,9 @@ import {
 import { knownWordKey } from "../../lib/flashcards/useLyricsFlashcardCreation";
 
 import { wordSelectionId } from "../../lib/lyrics/formatLyrics";
-import { wordTypeColor } from "../../lib/lyrics/wordTypes";
+import { wordEaseColor, wordTypeColor } from "../../lib/lyrics/wordTypes";
 
-type Token = { text: string; tappable: boolean; kind?: string | null };
+type Token = { text: string; tappable: boolean; kind?: string | null; ease?: string | null };
 type Rect = { x: number; y: number; width: number; height: number };
 
 /** How long a finger rests on a word before dragging starts to select. */
@@ -48,6 +48,8 @@ type LyricLineRowProps = {
   onDragActiveChange?: (active: boolean) => void;
   /** Colour each word by its class (noun, verb, ...) where the class is known. */
   showWordTypes?: boolean;
+  /** Colour by how easy the word is to look up; takes the place of the type colours. */
+  showWordEase?: boolean;
 };
 
 function selectedRange(
@@ -82,6 +84,7 @@ export function LyricLineRow({
   onRangeSelect,
   onDragActiveChange,
   showWordTypes = false,
+  showWordEase = false,
 }: LyricLineRowProps) {
   const rects = useRef(new Map<number, Rect>());
   const drag = useRef<Drag | null>(null);
@@ -232,7 +235,11 @@ export function LyricLineRow({
         }
 
         const isSelected = inRange || selectedId === tokenId;
-        const typeColor = showWordTypes ? wordTypeColor(token.kind) : undefined;
+        const typeColor = showWordEase
+          ? wordEaseColor(token.ease)
+          : showWordTypes
+            ? wordTypeColor(token.kind)
+            : undefined;
         const hasFlashcard = flashcardWords?.has(token.text) === true && !isSelected;
         // A card from another song: marked more faintly than one saved from this song.
         const knownElsewhere =
