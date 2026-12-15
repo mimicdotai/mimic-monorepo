@@ -5,18 +5,17 @@ import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { showCardsLeft } from "../../lib/widget/cardsLeft";
 
 import { DailyDeckCard } from "../../components/review/DailyDeckCard";
+import { DeckFormModal, type DeckForm } from "../../components/review/DeckFormModal";
 import { ApiError } from "../../lib/api/client";
 import {
   createUserDeck,
@@ -24,7 +23,6 @@ import {
   fetchDailyFlashcards,
   renameUserDeck,
   type DailyDeck,
-  type FlashcardSelectionType,
 } from "../../lib/api/flashcards";
 import { fetchLanguagePreference } from "../../lib/api/languagePreference";
 
@@ -37,12 +35,7 @@ export default function DailyReviewScreen() {
   // The user's own decks; null when the server does not have them yet.
   const [ownDecks, setOwnDecks] = useState<DailyDeck[] | null>(null);
   const [language, setLanguage] = useState<string | null>(null);
-  // The name box: for a new deck, or for renaming the deck with this id.
-  const [deckForm, setDeckForm] = useState<{
-    deckId: string | null;
-    name: string;
-    type: FlashcardSelectionType;
-  } | null>(null);
+  const [deckForm, setDeckForm] = useState<DeckForm | null>(null);
   const [isSavingDeck, setIsSavingDeck] = useState(false);
 
   const loadDaily = useCallback(async (refresh = false) => {
@@ -212,13 +205,22 @@ export default function DailyReviewScreen() {
               : "You're caught up for today"}
           </Text>
 
+          {/* Each built-in deck, with the user's own decks of the same kind right under it. */}
           {decks.map((deck) => (
-            <DailyDeckCard
-              key={deck.deck_id ?? deck.deck_type}
-              deck={deck}
-              onPress={() => handleOpenDeck(deck)}
-              onManage={deck.deck_id ? () => handleManageDeck(deck) : undefined}
-            />
+            <View key={deck.deck_type}>
+              <DailyDeckCard deck={deck} onPress={() => handleOpenDeck(deck)} />
+              {(ownDecks ?? [])
+                .filter((own) => own.selection_type === deck.selection_type)
+                .map((own) => (
+                  <View key={own.deck_id} className="ml-4">
+                    <DailyDeckCard
+                      deck={own}
+                      onPress={() => handleOpenDeck(own)}
+                      onManage={() => handleManageDeck(own)}
+                    />
+                  </View>
+                ))}
+            </View>
           ))}
 
           {/* The mini games are switched off for now; their screens are still in the app. */}
@@ -240,20 +242,6 @@ export default function DailyReviewScreen() {
             <FontAwesome5 name="chevron-right" size={12} color="#888888" />
           </Pressable>
 
-          {ownDecks && ownDecks.length > 0 ? (
-            <Text className="mb-2 mt-2 text-[11px] font-bold tracking-wide text-[#888888]">
-              YOUR DECKS
-            </Text>
-          ) : null}
-          {(ownDecks ?? []).map((deck) => (
-            <DailyDeckCard
-              key={deck.deck_id ?? deck.deck_type}
-              deck={deck}
-              onPress={() => handleOpenDeck(deck)}
-              onManage={deck.deck_id ? () => handleManageDeck(deck) : undefined}
-            />
-          ))}
-
           {ownDecks ? (
             <Pressable
               className="mb-3 flex-row items-center justify-center border border-dashed border-[#444444] py-3 active:opacity-80"
@@ -268,85 +256,13 @@ export default function DailyReviewScreen() {
         </ScrollView>
       )}
 
-      <Modal
-        visible={deckForm !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setDeckForm(null)}
-      >
-        <View className="flex-1 justify-center bg-black/80 px-6">
-          <View className="border border-[#333333] bg-black p-4">
-            <Text className="text-[18px] font-bold text-white">
-              {deckForm?.deckId ? "Rename deck" : "New deck"}
-            </Text>
-            <TextInput
-              className="mt-4 border border-[#333333] px-3 py-3 text-[16px] text-white"
-              placeholder="Deck name, e.g. Hard verbs"
-              placeholderTextColor="#666666"
-              value={deckForm?.name ?? ""}
-              onChangeText={(name) => setDeckForm((form) => (form ? { ...form, name } : form))}
-              maxLength={40}
-              autoFocus
-            />
-            {deckForm && !deckForm.deckId ? (
-              <>
-                <Text className="mb-2 mt-4 text-[13px] text-[#888888]">What goes in it</Text>
-                <View className="flex-row border border-white">
-                  {(
-                    [
-                      { type: "word", label: "Words" },
-                      { type: "verse", label: "Phrases" },
-                    ] as const
-                  ).map((option) => {
-                    const active = deckForm.type === option.type;
-                    return (
-                      <Pressable
-                        key={option.type}
-                        className={`flex-1 items-center py-3 active:opacity-80 ${
-                          active ? "bg-white" : "bg-black"
-                        } ${option.type === "verse" ? "border-l border-white" : ""}`}
-                        onPress={() =>
-                          setDeckForm((form) => (form ? { ...form, type: option.type } : form))
-                        }
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: active }}
-                      >
-                        <Text
-                          className={`text-[15px] font-bold ${active ? "text-black" : "text-white"}`}
-                        >
-                          {option.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-                <Text className="mt-3 text-[13px] leading-5 text-[#888888]">
-                  Put cards in it from a card's edit screen, under Deck.
-                </Text>
-              </>
-            ) : null}
-            <View className="mt-5 flex-row">
-              <Pressable
-                className="mr-3 flex-1 items-center border border-[#333333] py-3 active:opacity-80"
-                onPress={() => setDeckForm(null)}
-              >
-                <Text className="text-[15px] font-bold text-white">Cancel</Text>
-              </Pressable>
-              <Pressable
-                className="flex-1 items-center bg-white py-3 active:opacity-90 disabled:opacity-50"
-                disabled={isSavingDeck || !deckForm?.name.trim()}
-                onPress={handleSaveDeck}
-              >
-                {isSavingDeck ? (
-                  <ActivityIndicator color="#000000" />
-                ) : (
-                  <Text className="text-[15px] font-bold text-black">Save</Text>
-                )}
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      <DeckFormModal
+        form={deckForm}
+        onChange={setDeckForm}
+        onCancel={() => setDeckForm(null)}
+        onSave={handleSaveDeck}
+        isSaving={isSavingDeck}
+      />
 
       <StatusBar style="light" />
     </View>
