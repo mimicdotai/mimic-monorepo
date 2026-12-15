@@ -21,6 +21,8 @@ export type FlashcardDraft = {
   audioExampleUrl: string | null;
   audioSnippetUrl: string | null;
   status: FlashcardStatus;
+  /** The user's own deck the card goes in; null or missing for the built-in deck. */
+  deckId?: string | null;
 };
 
 let pendingDraft: FlashcardDraft | null = null;
@@ -83,6 +85,7 @@ export function flashcardToDraft(card: Flashcard): FlashcardDraft {
     audioWordUrl: card.audio.word_url,
     audioExampleUrl: card.audio.example_url,
     audioSnippetUrl: card.audio.snippet_url,
+    deckId: card.deck_id ?? null,
     status: flashcardStatusLabel(card),
   };
 }
@@ -135,5 +138,6 @@ export function draftToCreateRequest(
     audio_word_url: draft.audioWordUrl,
     audio_example_url: draft.audioExampleUrl,
     audio_snippet_url: draft.audioSnippetUrl,
+    ...(draft.deckId ? { deck_id: draft.deckId } : {}),
   };
 }

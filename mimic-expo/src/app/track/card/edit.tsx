@@ -21,7 +21,9 @@ import { ApiError } from "../../../lib/api/client";
 import {
   createFlashcard,
   deleteFlashcard,
+  fetchUserDecks,
   updateFlashcard,
+  type UserDeck,
 } from "../../../lib/api/flashcards";
 import { speakText, stopActiveAudio } from "../../../lib/flashcards/audio";
 import { useCardMoment, useLineEnd } from "../../../lib/lyrics/useLyricTimings";
@@ -74,6 +76,8 @@ export default function EditCardScreen() {
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isPlayingSnippet, setIsPlayingSnippet] = useState(false);
+  // The user's own decks; null when there are none to offer (or the server has none yet).
+  const [userDecks, setUserDecks] = useState<UserDeck[] | null>(null);
 
   useEffect(() => {
     const pending = getFlashcardDraft();
@@ -83,6 +87,9 @@ export default function EditCardScreen() {
     }
 
     setDraft(pending);
+    fetchUserDecks(pending.language ?? undefined)
+      .then((decks) => setUserDecks(decks.length > 0 ? decks : null))
+      .catch(() => {});
 
     return () => {
       stopActiveAudio();
@@ -132,6 +139,8 @@ export default function EditCardScreen() {
             example_translation: request.example_translation,
             is_suspended: request.is_suspended,
             notes: draft.notes,
+            // Only sent when decks were offered, so an older server is not confused.
+            ...(userDecks ? { deck_id: draft.deckId ?? null } : {}),
           });
           updated = true;
         } catch (error) {
@@ -162,7 +171,7 @@ export default function EditCardScreen() {
     } finally {
       setIsSaving(false);
     }
-  }, [draft, isSaving, isSuspended]);
+  }, [draft, isSaving, isSuspended, userDecks]);
 
   const handleDelete = useCallback(() => {
     if (!draft || isDeleting) {
@@ -289,6 +298,9 @@ export default function EditCardScreen() {
     return <View className="flex-1 bg-black" />;
   }
 
+  const decksForCard = (userDecks ?? []).filter(
+    (deck) => deck.selection_type === draft.selectionType,
+  );
   const readingPreview = draft.reading ? `(${draft.reading})` : "";
   const sourceLabel = `${draft.trackName} — ${draft.artistName}`;
   const snippetTimeLabel =
@@ -501,7 +513,14 @@ export default function EditCardScreen() {
                     className={`flex-1 items-center py-3 active:opacity-80 ${
                       active ? "bg-white" : "bg-black"
                     } ${option.type === "verse" ? "border-l border-white" : ""}`}
-                    onPress={() => updateDraft({ selectionType: option.type })}
+                    // A deck holds one kind of card, so changing the kind leaves the deck.
+                    onPress={() =>
+                      updateDraft(
+                        option.type === draft.selectionType
+                          ? {}
+                          : { selectionType: option.type, deckId: null },
+                      )
+                    }
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
                   >
@@ -515,6 +534,36 @@ export default function EditCardScreen() {
               })}
             </View>
           </View>
+          {decksForCard.length > 0 ? (
+            <View className="border-b border-[#333333] px-4 py-4">
+              <Text className="text-[16px] font-bold text-white">Deck</Text>
+              <View className="mt-3 flex-row flex-wrap">
+                {[
+                  { id: null, name: draft.selectionType === "word" ? "Vocabulary" : "Phrases" },
+                  ...decksForCard,
+                ].map((deck) => {
+                  const active = (draft.deckId ?? null) === deck.id;
+                  return (
+                    <Pressable
+                      key={deck.id ?? "built-in"}
+                      className={`mb-2 mr-2 border px-3 py-2 active:opacity-80 ${
+                        active ? "border-white bg-white" : "border-[#333333] bg-black"
+                      }`}
+                      onPress={() => updateDraft({ deckId: deck.id })}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                    >
+                      <Text
+                        className={`text-[14px] font-bold ${active ? "text-black" : "text-white"}`}
+                      >
+                        {deck.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
           <View className="flex-row items-center justify-between px-4 py-4">
             <View className="flex-1 pr-4">
               <Text className="text-[16px] font-bold text-white">Suspend card</Text>

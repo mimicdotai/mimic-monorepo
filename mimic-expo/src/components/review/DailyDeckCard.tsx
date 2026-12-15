@@ -1,3 +1,4 @@
+import { FontAwesome5 } from "@expo/vector-icons";
 import { Pressable, Text, View } from "react-native";
 
 import type { DailyDeck } from "../../lib/api/flashcards";
@@ -8,27 +9,43 @@ import { getDeckEmptyMessage } from "../../lib/flashcards/reviewQueue";
 type DailyDeckCardProps = {
   deck: DailyDeck;
   onPress: () => void;
+  /** For a deck the user made: opens rename and delete. */
+  onManage?: () => void;
 };
 
-export function DailyDeckCard({ deck, onPress }: DailyDeckCardProps) {
+export function DailyDeckCard({ deck, onPress, onManage }: DailyDeckCardProps) {
   // Share of today's work done: reviews finished against those still waiting.
   const todayTotal = deck.reviewed_today + deck.remaining_today;
   const progress = todayTotal > 0 ? deck.reviewed_today / todayTotal : 0;
   const canReview = deck.remaining_today > 0;
   const status = getDeckEmptyMessage(deck);
   const studyLanguage = useStudyLanguage();
+  const isOwnDeck = Boolean(deck.deck_id);
 
   return (
     <View className="mb-3 border border-[#333333] px-4 py-3">
       <View className="flex-row items-start justify-between">
         <View className="flex-1 pr-4">
-          <Text className="text-[22px] font-bold text-white">
-            {deckLabel(studyLanguage, deck.deck_type)}
+          <Text className="text-[22px] font-bold text-white" numberOfLines={1}>
+            {isOwnDeck ? deck.label : deckLabel(studyLanguage, deck.deck_type)}
           </Text>
           <Text className="mt-0.5 text-[13px] text-[#888888]" numberOfLines={1}>
-            {deck.label} · {deck.description}
+            {isOwnDeck
+              ? `Your deck · ${deck.selection_type === "word" ? "Words" : "Phrases"}`
+              : `${deck.label} · ${deck.description}`}
           </Text>
         </View>
+
+        {onManage ? (
+          <Pressable
+            className="mr-3 h-8 w-8 items-center justify-center border border-[#333333] active:opacity-70"
+            onPress={onManage}
+            accessibilityRole="button"
+            accessibilityLabel={`Rename or delete the deck ${deck.label}`}
+          >
+            <FontAwesome5 name="pen" size={11} color="#888888" />
+          </Pressable>
+        ) : null}
 
         <View className="items-end">
           <Text className="text-[16px] font-bold text-white">

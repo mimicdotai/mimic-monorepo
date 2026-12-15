@@ -57,6 +57,8 @@ export type CreateFlashcardRequest = {
   audio_word_url?: string | null;
   audio_example_url?: string | null;
   audio_snippet_url?: string | null;
+  /** One of the user's own decks; left out for the built-in deck of the card's type. */
+  deck_id?: string | null;
 };
 
 export type CreateFlashcardResponse = {
@@ -83,6 +85,8 @@ export type Flashcard = {
   /** Spaced-repetition stage. Optional so the app still works against an older server. */
   srs_state?: "new" | "learning" | "review" | "mastered";
   due_at?: string | null;
+  /** The user's own deck the card is in; null or missing for the built-in deck. */
+  deck_id?: string | null;
   source: FlashcardDraftSource;
   audio: FlashcardDraftAudio;
   created_at: string;
@@ -162,6 +166,7 @@ export function updateFlashcard(
     | "example_translation"
     | "is_suspended"
     | "notes"
+    | "deck_id"
   >,
 ): Promise<Flashcard> {
   return apiFetch<Flashcard>(`/flashcards/${encodeURIComponent(flashcardId)}`, {
@@ -187,6 +192,8 @@ export type FlashcardSrs = {
 };
 
 export type DailyDeck = {
+  /** Set for a deck the user made; null or missing for the built-in deck of this type. */
+  deck_id?: string | null;
   deck_type: "vocabulary" | "phrases";
   selection_type: FlashcardSelectionType;
   label: string;
@@ -204,8 +211,54 @@ export type DailyDeck = {
 export type DailyFlashcardsResponse = {
   date: string;
   language: string | null;
+  /** The two built-in decks: every card that is not in a deck of the user's own. */
   decks: DailyDeck[];
+  /** The decks the user made. Missing on servers that do not have them yet. */
+  custom_decks?: DailyDeck[];
 };
+
+/** Every deck of the day: the built-in ones, then the user's own. */
+export function allDailyDecks(daily: DailyFlashcardsResponse): DailyDeck[] {
+  return [...daily.decks, ...(daily.custom_decks ?? [])];
+}
+
+export type UserDeck = {
+  id: string;
+  name: string;
+  selection_type: FlashcardSelectionType;
+  language: string;
+};
+
+/** The decks the user made for the language being studied. */
+export function fetchUserDecks(language?: string): Promise<UserDeck[]> {
+  const query = language ? `?language=${encodeURIComponent(language)}` : "";
+  return apiFetch<UserDeck[]>(`/flashcards/decks${query}`);
+}
+
+export function createUserDeck(request: {
+  name: string;
+  selection_type: FlashcardSelectionType;
+  language?: string;
+}): Promise<UserDeck> {
+  return apiFetch<UserDeck>("/flashcards/decks", {
+    method: "POST",
+    body: JSON.stringify(request),
+  });
+}
+
+export function renameUserDeck(deckId: string, name: string): Promise<UserDeck> {
+  return apiFetch<UserDeck>(`/flashcards/decks/${encodeURIComponent(deckId)}`, {
+    method: "PUT",
+    body: JSON.stringify({ name }),
+  });
+}
+
+/** Remove a deck. Its cards are kept and go back to the built-in deck. */
+export function deleteUserDeck(deckId: string): Promise<void> {
+  return apiFetch<void>(`/flashcards/decks/${encodeURIComponent(deckId)}`, {
+    method: "DELETE",
+  });
+}
 
 export type ReviewQueueCard = {
   id: string;
@@ -274,9 +327,13 @@ export function fetchDailyFlashcards(
 
 export function fetchReviewSession(
   selectionType: FlashcardSelectionType,
-  options: { language?: string; limit?: number } = {},
+  options: { language?: string; limit?: number; deckId?: string } = {},
 ): Promise<ReviewSessionResponse> {
   const params = new URLSearchParams({ selection_type: selectionType });
+
+  if (options.deckId) {
+    params.set("deck_id", options.deckId);
+  }
 
   if (options.language) {
     params.set("language", options.language);

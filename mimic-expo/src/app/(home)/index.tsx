@@ -44,6 +44,7 @@ import {
   type StarterPlaylist,
 } from "../../lib/api/playlists";
 import {
+  allDailyDecks,
   fetchDailyFlashcards,
   fetchFlashcards,
   fetchReviewStreak,
@@ -210,7 +211,7 @@ export default function HomeScreen() {
           void showCardsLeft(data, selectedLanguageCode);
           if (!cancelled) {
             setReviewsToday(
-              data.decks.reduce((sum, deck) => sum + deck.reviewed_today, 0),
+              allDailyDecks(data).reduce((sum, deck) => sum + deck.reviewed_today, 0),
             );
           }
         })
@@ -300,6 +301,7 @@ export default function HomeScreen() {
     }));
     await setSelectedPlaylistId(playlistId);
     setSelectedPlaylistIdState(playlistId);
+    return detail.track_count;
   }, []);
 
   const loadFilteredPlaylistCounts = useCallback(async (playlistList: Playlist[]) => {
@@ -326,6 +328,67 @@ export default function HomeScreen() {
       setIsLoadingPlaylistCounts(false);
     }
   }, []);
+
+  /**
+   * After the study language changes: show a playlist that has songs in it. The playlist in
+   * view stays if it has some; otherwise the language's starter playlist or the user's
+   * playlist with the most songs is chosen; with none at all, the starter playlist is offered.
+   */
+  const showPlaylistForLanguage = useCallback(
+    async (
+      playlistList: Playlist[],
+      currentPlaylistId: string | null,
+      // On launch the starter screen is not opened by itself; Home says what is missing.
+      { offerStarter = true }: { offerStarter?: boolean } = {},
+    ) => {
+      setFilteredTrackCounts({});
+      if (playlistList.length === 0) {
+        setTracks([]);
+        return;
+      }
+
+      // Each playlist as the server filters it for the new language.
+      const details = await Promise.all(
+        playlistList.map((playlist) => fetchPlaylist(playlist.id)),
+      );
+      setFilteredTrackCounts(
+        Object.fromEntries(details.map((detail) => [detail.id, detail.track_count])),
+      );
+      const withSongs = details.filter((detail) => detail.track_count > 0);
+
+      let chosen = withSongs.find((detail) => detail.id === currentPlaylistId) ?? null;
+      let starter: StarterPlaylist | null = null;
+      if (!chosen) {
+        starter = await fetchStarterPlaylist().catch(() => null);
+        chosen =
+          withSongs.find(
+            (detail) => starter?.available && detail.spotify_id === starter.spotify_id,
+          ) ??
+          [...withSongs].sort((first, second) => second.track_count - first.track_count)[0] ??
+          null;
+      }
+
+      if (chosen) {
+        setTracks(chosen.tracks);
+        setAppliedLanguageFilter(chosen.preferred_language);
+        await setSelectedPlaylistId(chosen.id);
+        setSelectedPlaylistIdState(chosen.id);
+        return;
+      }
+
+      // Nothing to study in this language yet.
+      const current = details.find((detail) => detail.id === currentPlaylistId);
+      setTracks([]);
+      setAppliedLanguageFilter(current?.preferred_language ?? null);
+      const alreadyFollowed = playlistList.some(
+        (playlist) => playlist.spotify_id === starter?.spotify_id,
+      );
+      if (offerStarter && starter?.available && !alreadyFollowed) {
+        router.push("/starter-playlist");
+      }
+    },
+    [],
+  );
 
   const loadHomeData = useCallback(async () => {
     setIsLoading(true);
@@ -369,7 +432,11 @@ export default function HomeScreen() {
       const playlistId = savedPlaylistId ?? playlistList[0]?.id ?? null;
 
       if (playlistId) {
-        await loadPlaylistTracks(playlistId);
+        const songs = await loadPlaylistTracks(playlistId);
+        if (songs === 0 && playlistList.length > 1) {
+          // The playlist last opened has nothing in this language: open one that has.
+          await showPlaylistForLanguage(playlistList, playlistId, { offerStarter: false });
+        }
       } else {
         setTracks([]);
       }
@@ -384,67 +451,11 @@ export default function HomeScreen() {
       setIsLoading(false);
       setIsSyncing(false);
     }
-  }, [loadPlaylistTracks]);
+  }, [loadPlaylistTracks, showPlaylistForLanguage]);
 
   useEffect(() => {
     loadHomeData();
   }, [loadHomeData]);
-
-  /**
-   * After the study language changes: show a playlist that has songs in it. The playlist in
-   * view stays if it has some; otherwise the language's starter playlist or the user's
-   * playlist with the most songs is chosen; with none at all, the starter playlist is offered.
-   */
-  const showPlaylistForLanguage = useCallback(
-    async (playlistList: Playlist[], currentPlaylistId: string | null) => {
-      setFilteredTrackCounts({});
-      if (playlistList.length === 0) {
-        setTracks([]);
-        return;
-      }
-
-      // Each playlist as the server filters it for the new language.
-      const details = await Promise.all(
-        playlistList.map((playlist) => fetchPlaylist(playlist.id)),
-      );
-      setFilteredTrackCounts(
-        Object.fromEntries(details.map((detail) => [detail.id, detail.track_count])),
-      );
-      const withSongs = details.filter((detail) => detail.track_count > 0);
-
-      let chosen = withSongs.find((detail) => detail.id === currentPlaylistId) ?? null;
-      let starter: StarterPlaylist | null = null;
-      if (!chosen) {
-        starter = await fetchStarterPlaylist().catch(() => null);
-        chosen =
-          withSongs.find(
-            (detail) => starter?.available && detail.spotify_id === starter.spotify_id,
-          ) ??
-          [...withSongs].sort((first, second) => second.track_count - first.track_count)[0] ??
-          null;
-      }
-
-      if (chosen) {
-        setTracks(chosen.tracks);
-        setAppliedLanguageFilter(chosen.preferred_language);
-        await setSelectedPlaylistId(chosen.id);
-        setSelectedPlaylistIdState(chosen.id);
-        return;
-      }
-
-      // Nothing to study in this language yet.
-      const current = details.find((detail) => detail.id === currentPlaylistId);
-      setTracks([]);
-      setAppliedLanguageFilter(current?.preferred_language ?? null);
-      const alreadyFollowed = playlistList.some(
-        (playlist) => playlist.spotify_id === starter?.spotify_id,
-      );
-      if (starter?.available && !alreadyFollowed) {
-        router.push("/starter-playlist");
-      }
-    },
-    [],
-  );
 
   const handleLanguageSelect = useCallback(
     async (code: string) => {

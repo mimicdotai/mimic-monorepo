@@ -24,6 +24,10 @@ class Flashcard(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         index=True,
     )
     spotify_track_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    # The user's own deck this card is in; None for the built-in deck of its type.
+    deck_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("flashcard_decks.id", ondelete="SET NULL"), index=True
+    )
     selection_type: Mapped[str] = mapped_column(String(16), nullable=False)
     front_word: Mapped[str] = mapped_column(String(512), nullable=False)
     reading: Mapped[str | None] = mapped_column(String(512))

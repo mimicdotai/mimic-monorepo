@@ -2,7 +2,7 @@ import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { requestWidgetUpdate } from "react-native-android-widget";
 
-import { fetchDailyFlashcards, type DailyFlashcardsResponse } from "../api/flashcards";
+import { allDailyDecks, fetchDailyFlashcards, type DailyFlashcardsResponse } from "../api/flashcards";
 import { CardsWidget, type CardsLeft } from "./CardsWidget";
 
 export const CARDS_WIDGET_NAME = "CardsLeft";
@@ -19,8 +19,8 @@ function today(): string {
 
 function countsOf(daily: DailyFlashcardsResponse): CardsLeft {
   return {
-    remaining: daily.decks.reduce((sum, deck) => sum + deck.remaining_today, 0),
-    reviewed: daily.decks.reduce((sum, deck) => sum + deck.reviewed_today, 0),
+    remaining: allDailyDecks(daily).reduce((sum, deck) => sum + deck.remaining_today, 0),
+    reviewed: allDailyDecks(daily).reduce((sum, deck) => sum + deck.reviewed_today, 0),
   };
 }
 

@@ -6,13 +6,13 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.deps import get_current_user
 from app.data.supported_languages import validate_language_code
-from app.db.models import Flashcard, TrackLyrics, User, UserActiveDay
+from app.db.models import Flashcard, FlashcardDeck, TrackLyrics, User, UserActiveDay
 from app.db.session import get_session
 from app.services.flashcard_generation import (
     FlashcardConfigError,
@@ -33,7 +33,9 @@ from app.services.flashcard_srs import (
     ReviewRating,
     format_scheduled_label,
     get_daily_overview,
+    get_custom_deck_stats,
     get_deck_stats,
+    get_user_decks,
     get_review_queue,
     record_review,
 )
@@ -97,6 +99,8 @@ class SaveFlashcardRequest(BaseModel):
     audio_word_url: str | None = Field(default=None, max_length=2048)
     audio_example_url: str | None = Field(default=None, max_length=2048)
     audio_snippet_url: str | None = Field(default=None, max_length=2048)
+    # One of the user's own decks; left out for the built-in deck of the card's type.
+    deck_id: uuid.UUID | None = None
 
 
 class SaveFlashcardResponse(BaseModel):
@@ -122,6 +126,7 @@ class FlashcardResponse(BaseModel):
     reps_total: int
     srs_state: Literal["new", "learning", "review", "mastered"] = "new"
     due_at: datetime | None = None
+    deck_id: uuid.UUID | None = None
     source: FlashcardSourceResponse
     audio: FlashcardAudioResponse
     created_at: datetime
@@ -151,6 +156,8 @@ class FlashcardReviewResponse(FlashcardResponse):
 
 
 class DeckStatsResponse(BaseModel):
+    # Set for a deck the user made; None for the built-in deck of this type.
+    deck_id: uuid.UUID | None = None
     deck_type: Literal["vocabulary", "phrases"]
     selection_type: Literal["word", "verse"]
     label: str
@@ -168,7 +175,10 @@ class DeckStatsResponse(BaseModel):
 class DailyFlashcardsResponse(BaseModel):
     date: datetime
     language: str | None = None
+    # The two built-in decks, holding every card that is not in a deck of the user's own.
     decks: list[DeckStatsResponse]
+    # The decks the user made, oldest first.
+    custom_decks: list[DeckStatsResponse] = []
 
 
 class ReviewSessionResponse(BaseModel):
@@ -235,6 +245,7 @@ def _flashcard_to_response(card: Flashcard) -> FlashcardResponse:
         reps_total=card.reps_total,
         srs_state=card.srs_state,  # type: ignore[arg-type]
         due_at=card.due_at,
+        deck_id=card.deck_id,
         source=FlashcardSourceResponse(
             spotify_track_id=card.spotify_track_id,
             track_name=card.track_name or "",
@@ -280,6 +291,7 @@ def _flashcard_to_review_response(card: Flashcard) -> FlashcardReviewResponse:
 
 def _deck_stats_to_response(stats) -> DeckStatsResponse:
     return DeckStatsResponse(
+        deck_id=stats.deck_id,
         deck_type=stats.deck_type,  # type: ignore[arg-type]
         selection_type=stats.selection_type,  # type: ignore[arg-type]
         label=stats.label,
@@ -366,7 +378,140 @@ async def get_daily_flashcards(
         date=day_start,
         language=normalized_language,
         decks=[_deck_stats_to_response(deck) for deck in decks],
+        custom_decks=[
+            _deck_stats_to_response(deck)
+            for deck in await get_custom_deck_stats(session, user.id, language=normalized_language)
+        ],
     )
+
+
+MAX_DECKS_PER_LANGUAGE = 20
+
+
+class DeckRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    selection_type: Literal["word", "verse"]
+    language: str | None = None
+
+
+class RenameDeckRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+
+
+class DeckResponse(BaseModel):
+    id: uuid.UUID
+    name: str
+    selection_type: Literal["word", "verse"]
+    language: str
+
+
+def _deck_to_response(deck: FlashcardDeck) -> DeckResponse:
+    return DeckResponse(
+        id=deck.id,
+        name=deck.name,
+        selection_type=deck.selection_type,  # type: ignore[arg-type]
+        language=deck.language,
+    )
+
+
+def _deck_name(raw: str) -> str:
+    name = " ".join(raw.split())
+    if not name:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Give the deck a name")
+    return name
+
+
+async def _own_deck(session: AsyncSession, user: User, deck_id: uuid.UUID) -> FlashcardDeck:
+    deck = await session.scalar(
+        select(FlashcardDeck).where(FlashcardDeck.id == deck_id, FlashcardDeck.user_id == user.id)
+    )
+    if deck is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Deck not found")
+    return deck
+
+
+async def _deck_for_card(
+    session: AsyncSession, user: User, deck_id: uuid.UUID | None, *, selection_type: str, language: str
+) -> uuid.UUID | None:
+    """The deck a card may go into: the user's own, and for the card's kind and language."""
+    if deck_id is None:
+        return None
+    deck = await _own_deck(session, user, deck_id)
+    if deck.selection_type != selection_type or deck.language != language:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="That deck is for a different kind of card or another language",
+        )
+    return deck.id
+
+
+@router.get("/decks", response_model=list[DeckResponse])
+async def list_decks(
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    language: Annotated[str | None, Query()] = None,
+) -> list[DeckResponse]:
+    """The decks the user made, for the language being studied."""
+    try:
+        normalized_language = _resolve_list_language(user, language)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return [_deck_to_response(deck) for deck in await get_user_decks(session, user.id, normalized_language)]
+
+
+@router.post("/decks", response_model=DeckResponse, status_code=status.HTTP_201_CREATED)
+async def create_deck(
+    body: DeckRequest,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> DeckResponse:
+    try:
+        language = _resolve_list_language(user, body.language)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    if language is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Pick a language first")
+    if len(await get_user_decks(session, user.id, language)) >= MAX_DECKS_PER_LANGUAGE:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"You can have up to {MAX_DECKS_PER_LANGUAGE} decks of your own per language",
+        )
+    deck = FlashcardDeck(
+        user_id=user.id, language=language, selection_type=body.selection_type, name=_deck_name(body.name)
+    )
+    session.add(deck)
+    await session.commit()
+    await session.refresh(deck)
+    return _deck_to_response(deck)
+
+
+@router.put("/decks/{deck_id}", response_model=DeckResponse)
+async def rename_deck(
+    deck_id: uuid.UUID,
+    body: RenameDeckRequest,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> DeckResponse:
+    deck = await _own_deck(session, user, deck_id)
+    deck.name = _deck_name(body.name)
+    await session.commit()
+    await session.refresh(deck)
+    return _deck_to_response(deck)
+
+
+@router.delete("/decks/{deck_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_deck(
+    deck_id: uuid.UUID,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> None:
+    """Remove a deck. Its cards are kept: they go back to the built-in deck of their type."""
+    deck = await _own_deck(session, user, deck_id)
+    await session.execute(
+        update(Flashcard).where(Flashcard.deck_id == deck.id, Flashcard.user_id == user.id).values(deck_id=None)
+    )
+    await session.delete(deck)
+    await session.commit()
 
 
 @router.get("/review/session", response_model=ReviewSessionResponse)
@@ -376,17 +521,24 @@ async def get_review_session(
     selection_type: Annotated[Literal["word", "verse"], Query()],
     language: Annotated[str | None, Query()] = None,
     limit: Annotated[int | None, Query(ge=1, le=100)] = None,
+    deck_id: Annotated[uuid.UUID | None, Query()] = None,
 ) -> ReviewSessionResponse:
     try:
         normalized_language = _resolve_list_language(user, language)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
+    # One of the user's own decks, or without deck_id the built-in deck of this type.
+    deck = await _own_deck(session, user, deck_id) if deck_id is not None else None
+    if deck is not None:
+        selection_type = deck.selection_type  # type: ignore[assignment]
+        normalized_language = deck.language
     stats = await get_deck_stats(
         session,
         user.id,
         selection_type=selection_type,
         language=normalized_language,
+        deck=deck,
     )
     queue = await get_review_queue(
         session,
@@ -394,6 +546,7 @@ async def get_review_session(
         selection_type=selection_type,
         language=normalized_language,
         limit=limit,
+        deck_id=deck_id,
     )
 
     deck_type: Literal["vocabulary", "phrases"] = (
@@ -445,6 +598,7 @@ async def submit_flashcard_review(
         user.id,
         selection_type=card.selection_type,
         language=card.language,
+        deck=await session.get(FlashcardDeck, card.deck_id) if card.deck_id else None,
     )
 
     return SubmitReviewResponse(
@@ -548,9 +702,13 @@ async def save_flashcard(
     track_name = body.track_name or track.track_name
     artist_name = body.artist_name or track.artist_name
     now = datetime.now(UTC)
+    deck_id = await _deck_for_card(
+        session, user, body.deck_id, selection_type=body.selection_type, language=language
+    )
 
     flashcard = Flashcard(
         user_id=user.id,
+        deck_id=deck_id,
         spotify_track_id=body.spotify_track_id.strip(),
         selection_type=body.selection_type,
         front_word=body.front_word.strip(),
@@ -712,6 +870,9 @@ class UpdateFlashcardRequest(BaseModel):
     example_translation: str = ""
     is_suspended: bool = False
     notes: str | None = None
+    # The user's own deck to put the card in; None for the built-in deck. An app that does
+    # not know about decks leaves this out, and then the card stays where it is.
+    deck_id: uuid.UUID | None = None
 
 
 @router.put("/{flashcard_id}", response_model=FlashcardResponse)
@@ -728,6 +889,12 @@ async def update_flashcard(
     if card is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Flashcard not found")
 
+    if "deck_id" in body.model_fields_set:
+        card.deck_id = await _deck_for_card(
+            session, user, body.deck_id, selection_type=body.selection_type, language=card.language
+        )
+    elif card.selection_type != body.selection_type:
+        card.deck_id = None  # a word turned into a phrase cannot stay in a deck of words
     card.selection_type = body.selection_type
     card.front_word = body.front_word.strip()
     card.reading = body.reading.strip() if body.reading and body.reading.strip() else None
