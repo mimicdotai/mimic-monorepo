@@ -32,7 +32,7 @@ import {
   type Lyrics,
 } from "../../../lib/api/lyrics";
 import { splitLyricsStanzas } from "../../../lib/lyrics/formatLyrics";
-import { hasServerWords } from "../../../lib/lyrics/serverWords";
+import { asksForWordInfo } from "../../../lib/lyrics/serverWords";
 import { useScrollLock } from "../../../lib/lyrics/useScrollLock";
 import { useLyricTimings } from "../../../lib/lyrics/useLyricTimings";
 import { AddKeyWordsButton } from "../../../components/track/AddKeyWordsButton";
@@ -182,12 +182,10 @@ export default function TrackLyricsScreen() {
     selection,
     translations: translation.translations,
   });
-  // Japanese and Chinese words carry their class already; other languages ask for theirs.
+  // Chinese words carry their class and rating already; other languages ask for theirs.
   const { kinds: wordKinds, ease: wordEase } = useLyricWordInfo(
     spotifyTrackId,
-    stanzas.length > 0 &&
-      Boolean(lyrics?.lyrics_language) &&
-      !hasServerWords(lyrics?.lyrics_language),
+    stanzas.length > 0 && asksForWordInfo(lyrics?.lyrics_language),
   );
   // What the picked text means: a word's looked-up meaning, or a line's translation.
   const selectedMeaning = !selection

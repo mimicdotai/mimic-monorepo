@@ -291,7 +291,16 @@ export function TappableLyrics({
   }, [lineTokens]);
   const hasWordTypes = tokenizedWithTypes || (wordKinds?.size ?? 0) > 0;
   const legend = tokenizedWithTypes ? JAPANESE_WORD_TYPES : SPACED_WORD_TYPES;
-  const hasWordEase = (wordEase?.size ?? 0) > 0;
+  // Chinese words arrive rated; other languages get their ratings in a separate answer.
+  const tokenizedWithEase = useMemo(() => {
+    for (const tokens of lineTokens?.values() ?? []) {
+      if (tokens.some((token) => token.ease)) {
+        return true;
+      }
+    }
+    return false;
+  }, [lineTokens]);
+  const hasWordEase = tokenizedWithEase || (wordEase?.size ?? 0) > 0;
   const showWordEase = hasWordEase && settings.show_word_ease === true;
   const showWordTypes = hasWordTypes && settings.show_word_types && !showWordEase;
 
@@ -406,8 +415,16 @@ export function TappableLyrics({
             const isVerseSelected = selectedId === verseId;
             const selectVerse = () => onVersePress(line, stanzaIndex, lineIndex);
             const lineKey = lyricLineKey(line);
+            const serverTokens = lineTokens?.get(lineKey);
             const tokens =
-              lineTokens?.get(lineKey) ??
+              // Japanese ratings are keyed by each word's dictionary form.
+              (serverTokens && wordEase
+                ? serverTokens.map((token) =>
+                    token.tappable && !token.ease
+                      ? { ...token, ease: wordEase.get(token.base) }
+                      : token,
+                  )
+                : serverTokens) ??
               tokenizeLyricLine(line).map((token) =>
                 wordKinds && token.tappable
                   ? {

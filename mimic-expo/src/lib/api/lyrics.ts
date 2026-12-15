@@ -66,6 +66,8 @@ export type LyricWordToken = {
   content: boolean;
   /** Word class ("noun", "verb", ...), when the server knows it. Japanese only for now. */
   kind?: string | null;
+  /** How easy the word is to look up, when the server rates it itself (Chinese). */
+  ease?: string | null;
 };
 
 export type LyricsTokens = {

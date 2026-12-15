@@ -59,8 +59,22 @@ def test_chinese_is_wired_into_the_shared_services() -> None:
     first = tokenize_lyrics(body, "zh")[0]["tokens"][0]
     assert first == {
         "text": "月亮", "base": "月亮", "reading": "yuè liang", "tappable": True, "content": True, "kind": "noun",
+        "ease": "clear",
     }
     assert frozenset({"月亮"}) in song_words(body, "zh")
     picked = [key_word.word for key_word in pick_key_words(body, "zh", {"月亮"})]
     assert "月亮" not in picked and "爱" in picked
     assert asyncio.run(lookup_word("心", "zh")).first_sense == "heart"
+
+
+def test_chinese_words_are_rated_by_how_plain_their_dictionary_entry_is() -> None:
+    from app.services.chinese import chinese_word_ease
+
+    assert chinese_word_ease("月亮") == "clear"
+    assert chinese_word_ease("我们") == "clear"  # "we", "us", "our" are one meaning
+    assert chinese_word_ease("看") == "several"  # two readings
+    assert chinese_word_ease("做") == "several"  # many meanings
+    assert chinese_word_ease("不是词的东西") == "unknown"
+    assert chinese_word_ease("Baby") is None
+    tokens = {token.text: token for token in tokenize_chinese_line("我看月亮, Baby")}
+    assert tokens["月亮"].ease == "clear" and tokens["Baby"].ease is None and tokens[","].ease is None
