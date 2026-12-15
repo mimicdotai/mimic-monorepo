@@ -68,6 +68,7 @@ export default function SettingsScreen() {
   const [user, setUser] = useState<User | null>(null);
   const [languages, setLanguages] = useState<SupportedLanguage[]>([]);
   const [streakDays, setStreakDays] = useState(0);
+  const [reviewedToday, setReviewedToday] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
 
   useFocusEffect(
@@ -80,7 +81,12 @@ export default function SettingsScreen() {
         .then((data) => !cancelled && setLanguages(data))
         .catch(() => {});
       fetchReviewStreak()
-        .then((data) => !cancelled && setStreakDays(data.current_streak))
+        .then((data) => {
+          if (!cancelled) {
+            setStreakDays(data.current_streak);
+            setReviewedToday(data.reviewed_today);
+          }
+        })
         .catch(() => {});
       return () => {
         cancelled = true;
@@ -135,15 +141,16 @@ export default function SettingsScreen() {
 
   return (
     <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
+      {/* The same top row as Home: grey frames, the flame lit once today's review is done. */}
       <View className="flex-row items-center px-4 pt-4">
-        <View className="mr-2 flex-1 flex-row items-center justify-between border border-white px-3 py-2">
-          <Text className="flex-1 text-[15px] font-bold text-[#1DB954]" numberOfLines={1}>
+        <View className="mr-2 flex-1 flex-row items-center border border-[#333333] px-3 py-2">
+          <Text className="mr-2 flex-1 text-[15px] font-bold text-white" numberOfLines={1}>
             {user?.display_name ?? "Username"}
           </Text>
-          <FontAwesome5 name={musicServiceBadge(musicService).icon} size={18} color="#1DB954" />
+          <FontAwesome5 name={musicServiceBadge(musicService).icon} size={16} color="#1DB954" />
         </View>
         <Pressable
-          className="mr-2 flex-row items-center border border-white px-3 py-2 active:opacity-70"
+          className="mr-2 flex-row items-center border border-[#333333] px-3 py-2 active:opacity-70"
           onPress={() => router.push("/settings/languages")}
           accessibilityRole="button"
           accessibilityLabel="Change language"
@@ -154,17 +161,17 @@ export default function SettingsScreen() {
           <Text className="mr-1 text-[14px] font-bold text-white">
             {(studyLanguage ?? "—").toUpperCase()}
           </Text>
-          <FontAwesome5 name="chevron-down" size={11} color="#ffffff" />
+          <FontAwesome5 name="chevron-down" size={12} color="#ffffff" />
         </Pressable>
         <Pressable
-          className="flex-row items-center border border-white px-3 py-2 active:opacity-70"
+          className="flex-row items-center border border-[#333333] px-3 py-2 active:opacity-70"
           onPress={() => router.push("/rewards")}
           accessibilityRole="button"
           accessibilityLabel={`${streakDays} day streak, rewards`}
         >
-          <Text className="mr-2 text-[14px] font-bold text-white">{streakDays}</Text>
-          <FontAwesome5 name="fire" size={14} color="#ffffff" />
-          <Text className="ml-2 text-[13px] font-bold text-white">Reward</Text>
+          <FontAwesome5 name="fire" size={14} color={reviewedToday ? "#ff8a3d" : "#ffffff"} />
+          <Text className="ml-1 text-[14px] font-bold text-white">{streakDays}</Text>
+          <Text className="ml-2 text-[14px] text-[#888888]">Reward</Text>
         </Pressable>
       </View>
 

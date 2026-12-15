@@ -8,7 +8,7 @@ from typing import Literal
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Flashcard, FlashcardReview, User
+from app.db.models import Flashcard, FlashcardDeck, FlashcardReview, User
 from app.services.flashcard_settings import limit_queue, load_settings
 
 SRSState = Literal["new", "learning", "review", "mastered"]
@@ -42,6 +42,8 @@ class DeckStats:
     reviewed_today: int
     # Cards that can be studied right now: never-seen cards plus those whose time has come.
     available_now: int = 0
+    # Set for a deck the user made; None for the built-in deck of this type.
+    deck_id: uuid.UUID | None = None
 
 
 @dataclass
@@ -77,11 +79,19 @@ def format_scheduled_label(*, due_at: datetime, interval_seconds: int | None, in
     return f"{days}d"
 
 
-def _base_filters(user_id: uuid.UUID, selection_type: str, language: str | None):
+def _in_deck(deck_id: uuid.UUID | None):
+    """Cards of one deck: the user's own deck, or (None) the built-in one holding the rest."""
+    return Flashcard.deck_id.is_(None) if deck_id is None else Flashcard.deck_id == deck_id
+
+
+def _base_filters(
+    user_id: uuid.UUID, selection_type: str, language: str | None, deck_id: uuid.UUID | None = None
+):
     filters = [
         Flashcard.user_id == user_id,
         Flashcard.selection_type == selection_type,
         Flashcard.is_suspended.is_(False),
+        _in_deck(deck_id),
     ]
     if language is not None:
         filters.append(Flashcard.language == language)
@@ -101,6 +111,7 @@ async def _count_reviews_today(
     language: str | None,
     day_start: datetime,
     day_end: datetime,
+    deck_id: uuid.UUID | None = None,
 ) -> int:
     stmt = (
         select(func.count())
@@ -111,6 +122,7 @@ async def _count_reviews_today(
             FlashcardReview.reviewed_at >= day_start,
             FlashcardReview.reviewed_at < day_end,
             Flashcard.selection_type == selection_type,
+            _in_deck(deck_id),
         )
     )
     if language is not None:
@@ -128,7 +140,11 @@ async def _limited(
     language: str | None,
     now: datetime,
 ) -> list[Flashcard]:
-    """The cards from an ordered queue that today's limits still allow."""
+    """The cards from an ordered queue that today's limits still allow.
+
+    The limits are per kind of card and shared by all decks of that kind: new words studied
+    in one deck count against the new words left in the others.
+    """
     settings = load_settings(await session.scalar(select(User.flashcard_settings).where(User.id == user_id)))
     day_start, day_end = utc_day_bounds(now)
     stmt = (
@@ -185,11 +201,16 @@ async def get_deck_stats(
     selection_type: str,
     language: str | None,
     now: datetime | None = None,
+    deck: FlashcardDeck | None = None,
 ) -> DeckStats:
+    """Numbers for one deck: the user's own ``deck``, or the built-in one of this type."""
     now = now or datetime.now(UTC)
     day_start, day_end = utc_day_bounds(now)
     deck_type, label, description = SELECTION_TO_DECK[selection_type]
-    base = _base_filters(user_id, selection_type, language)
+    deck_id = deck.id if deck is not None else None
+    if deck is not None:
+        label, description = deck.name, "Your own deck"
+    base = _base_filters(user_id, selection_type, language, deck_id)
 
     cards_result = await session.execute(select(Flashcard).where(*base))
     cards = cards_result.scalars().all()
@@ -207,9 +228,11 @@ async def get_deck_stats(
         language,
         day_start,
         day_end,
+        deck_id,
     )
 
     return DeckStats(
+        deck_id=deck_id,
         deck_type=deck_type,
         selection_type=selection_type,
         label=label,
@@ -340,6 +363,30 @@ async def get_daily_overview(
     return day_start, decks
 
 
+async def get_user_decks(session: AsyncSession, user_id: uuid.UUID, language: str | None) -> list[FlashcardDeck]:
+    """The decks the user made, oldest first."""
+    stmt = select(FlashcardDeck).where(FlashcardDeck.user_id == user_id).order_by(FlashcardDeck.created_at)
+    if language is not None:
+        stmt = stmt.where(FlashcardDeck.language == language)
+    return list((await session.execute(stmt)).scalars().all())
+
+
+async def get_custom_deck_stats(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    language: str | None,
+    now: datetime | None = None,
+) -> list[DeckStats]:
+    now = now or datetime.now(UTC)
+    return [
+        await get_deck_stats(
+            session, user_id, selection_type=deck.selection_type, language=deck.language, now=now, deck=deck
+        )
+        for deck in await get_user_decks(session, user_id, language)
+    ]
+
+
 async def get_review_queue(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -348,9 +395,10 @@ async def get_review_queue(
     language: str | None,
     limit: int | None = None,
     now: datetime | None = None,
+    deck_id: uuid.UUID | None = None,
 ) -> list[Flashcard]:
     now = now or datetime.now(UTC)
-    base = _base_filters(user_id, selection_type, language)
+    base = _base_filters(user_id, selection_type, language, deck_id)
 
     stmt = (
         select(Flashcard)

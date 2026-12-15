@@ -58,7 +58,12 @@ const NEXT_CARD_DELAY_MS = 500;
 
 export default function ReviewSessionScreen() {
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ selectionType?: string | string[] }>();
+  const params = useLocalSearchParams<{
+    selectionType?: string | string[];
+    deckId?: string | string[];
+  }>();
+  // One of the user's own decks; without it the built-in deck of this type is reviewed.
+  const deckId = (Array.isArray(params.deckId) ? params.deckId[0] : params.deckId) || undefined;
   const selectionType = useMemo(
     () => normalizeSelectionType(params.selectionType),
     [params.selectionType],
@@ -130,6 +135,7 @@ export default function ReviewSessionScreen() {
       const [response, loadedSettings] = await Promise.all([
         fetchReviewSession(selectionType, {
           language: languagePreference.language ?? undefined,
+          deckId,
         }),
         fetchFlashcardSettings().catch(() => getCachedFlashcardSettings()),
       ]);
@@ -152,7 +158,7 @@ export default function ReviewSessionScreen() {
     } finally {
       setIsLoading(false);
     }
-  }, [selectionType]);
+  }, [deckId, selectionType]);
 
   useEffect(() => {
     if (!selectionType || hasLoadedRef.current) {
@@ -193,6 +199,7 @@ export default function ReviewSessionScreen() {
       const languagePreference = await fetchLanguagePreference();
       const response = await fetchReviewSession(selectionType, {
         language: languagePreference.language ?? undefined,
+        deckId,
       });
 
       setSessionMeta((current) =>
@@ -213,7 +220,7 @@ export default function ReviewSessionScreen() {
     } catch {
       return [];
     }
-  }, [selectionType]);
+  }, [deckId, selectionType]);
 
   const finishFeedback = useCallback(async () => {
     if (feedbackTimerRef.current) {

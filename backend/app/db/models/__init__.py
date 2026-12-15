@@ -1,6 +1,7 @@
 from app.db.models.apple_music_credential import AppleMusicCredential
 from app.db.models.feedback import Feedback
 from app.db.models.flashcard import Flashcard
+from app.db.models.flashcard_deck import FlashcardDeck
 from app.db.models.flashcard_review import FlashcardReview
 from app.db.models.google_credential import GoogleCredential
 from app.db.models.playlist import Playlist, PlaylistTrack
@@ -25,6 +26,7 @@ __all__ = [
     "TrackLyricTranslation",
     "TrackMeaning",
     "Flashcard",
+    "FlashcardDeck",
     "FlashcardReview",
     "Feedback",
     "UserActiveDay",
