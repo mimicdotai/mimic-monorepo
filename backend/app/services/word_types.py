@@ -202,6 +202,32 @@ def parse_word_class(wikitext: str, language: str) -> str | None:
     return None
 
 
+_DEFINITION = re.compile(r"^#(?![#:*])", re.MULTILINE)
+# A word with this many meanings listed is no longer a plain look-up.
+MANY_MEANINGS = 4
+
+
+def parse_word_ease(wikitext: str, language: str) -> str | None:
+    """How easy the word is to look up, from its Wiktionary page.
+
+    "clear" when the page gives one word class and a few meanings, "several" when it gives
+    more than one class or many meanings; None if the language has no entry on the page.
+    """
+    for section in LANGUAGE_SECTIONS.get(language, ()):
+        found = re.search(
+            rf"^=={re.escape(section)}==\s*$(.*?)(?=^==[^=]|\Z)", wikitext, re.MULTILINE | re.DOTALL
+        )
+        if not found:
+            continue
+        body = found.group(1)
+        classes = {_CLASS_OF_HEADING[heading] for heading in _HEADING.findall(body) if heading in _CLASS_OF_HEADING}
+        if not classes:
+            continue
+        meanings = len(_DEFINITION.findall(body))
+        return "several" if len(classes) > 1 or meanings >= MANY_MEANINGS else "clear"
+    return None
+
+
 async def _fetch_pages(client: httpx.AsyncClient, titles: list[str]) -> dict[str, str]:
     """Page text by lower-cased title, for the pages that exist."""
     response = await client.get(
@@ -231,8 +257,11 @@ async def _fetch_pages(client: httpx.AsyncClient, titles: list[str]) -> dict[str
 
 async def fetch_word_classes(
     keys: list[str], language: str, *, capitalised: frozenset[str] = frozenset()
-) -> dict[str, str | None]:
-    """Look the words up on Wiktionary. A key is left out when its request failed."""
+) -> dict[str, tuple[str | None, str]]:
+    """Look the words up on Wiktionary: (class, ease) by word.
+
+    A key is left out when its request failed.
+    """
     titles_of = {key: lookup_titles(key, language, capital_first=key in capitalised) for key in keys}
     all_titles = list(dict.fromkeys(title for titles in titles_of.values() for title in titles))
     pages: dict[str, str] = {}
@@ -256,19 +285,24 @@ async def fetch_word_classes(
                     break
             await asyncio.sleep(REQUEST_SPACING_SECONDS)
 
-    classes: dict[str, str | None] = {}
+    classes: dict[str, tuple[str | None, str]] = {}
     for key, titles in titles_of.items():
         if not all(title in asked for title in titles):
             continue  # not answered: try again another time rather than store "unknown"
         kind = None
+        ease = None
         for title in titles:
             # Wiktionary capitalises nothing itself, so a page is found under the title asked.
             text = pages.get(title)
             kind = parse_word_class(text, language) if text else None
             if kind:
+                ease = parse_word_ease(text, language)
                 break
+        common = _COMMON_WORDS.get(language, {}).get(key)
         classes[key] = (
-            _COMMON_WORDS.get(language, {}).get(key) or kind or guess_by_ending(key, language)
+            common or kind or guess_by_ending(key, language),
+            # A class guessed from the ending is still a word the dictionary does not know.
+            ease or ("clear" if common else "unknown"),
         )
     return classes
 
@@ -287,6 +321,27 @@ async def known_word_classes(
     return known, [key for key in keys if key not in stored]
 
 
+async def stored_words(
+    session: AsyncSession, language: str, keys: list[str]
+) -> tuple[dict[str, str], dict[str, str], list[str]]:
+    """What is stored for these words: (class by word, ease by word, words to look up).
+
+    A word stored before words were rated is looked up once more to get its rating.
+    """
+    if not keys:
+        return {}, {}, []
+    rows = await session.execute(
+        select(WordType.word, WordType.kind, WordType.ease).where(
+            WordType.language == language, WordType.word.in_(keys)
+        )
+    )
+    stored = {word: (kind, ease) for word, kind, ease in rows.all()}
+    kinds = {word: kind for word, (kind, _) in stored.items() if kind}
+    ease = {word: rating or "unknown" for word, (kind, rating) in stored.items() if rating or not kind}
+    to_look_up = [key for key in keys if key not in stored or (stored[key][0] and not stored[key][1])]
+    return kinds, ease, to_look_up
+
+
 async def fill_word_classes_task(
     song_id: str, language: str, keys: list[str], capitalised: frozenset[str] = frozenset()
 ) -> None:
@@ -301,11 +356,15 @@ async def fill_word_classes_task(
                 return
             async with async_session_factory() as session:
                 statement = insert(WordType).values(
-                    [{"language": language, "word": word[:96], "kind": kind} for word, kind in classes.items()]
+                    [
+                        {"language": language, "word": word[:96], "kind": kind, "ease": ease}
+                        for word, (kind, ease) in classes.items()
+                    ]
                 )
                 await session.execute(
                     statement.on_conflict_do_update(
-                        index_elements=["language", "word"], set_={"kind": statement.excluded.kind}
+                        index_elements=["language", "word"],
+                        set_={"kind": statement.excluded.kind, "ease": statement.excluded.ease},
                     )
                 )
                 await session.commit()
@@ -313,7 +372,7 @@ async def fill_word_classes_task(
                 "Stored word classes for %d %s words (%d known)",
                 len(classes),
                 language,
-                sum(1 for kind in classes.values() if kind),
+                sum(1 for kind, _ in classes.values() if kind),
             )
     except Exception:
         logger.exception("Storing word classes failed")

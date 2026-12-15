@@ -12,6 +12,8 @@ export type FlashcardSettings = {
   type_answer: boolean;
   /** Colour the words of a song's lyrics by word class. */
   show_word_types: boolean;
+  /** Colour the words by how easy they are to look up instead. Missing on older servers. */
+  show_word_ease?: boolean;
   /** Show the short how-to text above a song's lyrics. */
   show_lyrics_help: boolean;
   /** Also mark, in lyrics, words that have a card from another song. Missing on older servers. */
@@ -28,6 +30,7 @@ export const DEFAULT_FLASHCARD_SETTINGS: FlashcardSettings = {
   autoplay_pronunciation: false,
   type_answer: false,
   show_word_types: true,
+  show_word_ease: false,
   show_lyrics_help: true,
   highlight_known_words: false,
   show_line_buttons: true,

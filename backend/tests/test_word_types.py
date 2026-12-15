@@ -1,4 +1,10 @@
-from app.services.word_types import lookup_titles, lyric_word_keys, parse_word_class, word_key
+from app.services.word_types import (
+    lookup_titles,
+    lyric_word_keys,
+    parse_word_class,
+    parse_word_ease,
+    word_key,
+)
 
 
 def test_words_are_keyed_without_punctuation_or_case() -> None:
@@ -78,3 +84,14 @@ def test_russian_words_without_a_page_are_classed_by_their_ending():
     assert guess_by_ending("его", "ru") is None
     assert guess_by_ending("снегом", "ru") is None
     assert guess_by_ending("hablando", "es") is None
+
+
+def test_a_word_is_rated_by_how_plain_its_dictionary_entry_is() -> None:
+    plain = "==Dutch==\n===Noun===\n# house\n#: example\n#* quotation\n## a narrower sense\n"
+    assert parse_word_ease(plain, "nl") == "clear"
+    two_classes = "==Dutch==\n===Noun===\n# a\n===Verb===\n# b\n"
+    assert parse_word_ease(two_classes, "nl") == "several"
+    many_meanings = "==Dutch==\n===Noun===\n# a\n# b\n# c\n# d\n"
+    assert parse_word_ease(many_meanings, "nl") == "several"
+    # Another language's entry on the same page does not count.
+    assert parse_word_ease("==Spanish==\n===Noun===\n# a\n", "nl") is None

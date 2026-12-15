@@ -128,6 +128,8 @@ export type LyricsWordTypes = {
   language: string | null;
   /** Word class by word, keyed lower-cased without surrounding punctuation. */
   kinds: Record<string, string>;
+  /** How easy each word is to look up: "clear", "several" or "unknown". Missing on older servers. */
+  ease?: Record<string, string>;
   /** Words still being looked up; ask again in a few seconds while above zero. */
   pending: number;
 };

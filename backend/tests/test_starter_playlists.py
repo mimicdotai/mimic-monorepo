@@ -62,6 +62,6 @@ def test_youtube_starter_playlists_have_their_own_covers(monkeypatch) -> None:
         assert starter_cover_url("yt.someOtherPlaylist") is None
         assert starter_cover_url("2Cn6FDEepWuWmwAnaU3rBN") is None
         assert starter_cover_path("../x") is None
-        assert starter_cover_path("ru") is None
+        assert starter_cover_path("fi") is None
     finally:
         get_settings.cache_clear()
