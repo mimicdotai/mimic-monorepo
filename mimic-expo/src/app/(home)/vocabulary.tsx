@@ -11,6 +11,12 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import {
+  COMPLETED_TAB,
+  FlashcardDeckTabs,
+  cardsOfTab,
+  type DeckTab,
+} from "../../components/flashcards/FlashcardDeckTabs";
 import { FlashcardPreviewModal } from "../../components/flashcards/FlashcardPreviewModal";
 import { FlashcardTrackGroup } from "../../components/flashcards/FlashcardTrackGroup";
 import { ApiError } from "../../lib/api/client";
@@ -18,7 +24,6 @@ import { fetchFlashcards, type Flashcard } from "../../lib/api/flashcards";
 import {
   computeFlashcardStats,
   groupFlashcardsByTrack,
-  isFlashcardComplete,
 } from "../../lib/flashcards/browse";
 import {
   fetchLanguagePreference,
@@ -32,11 +37,11 @@ import {
 } from "../../lib/flashcards/draft";
 import { setVocabularyFlashcardStats } from "../../lib/flashcards/stats";
 
-type VocabularyView = "vocabulary" | "completed";
-
 export default function VocabularyScreen() {
   const insets = useSafeAreaInsets();
-  const [activeView, setActiveView] = useState<VocabularyView>("vocabulary");
+  const [activeTab, setActiveTab] = useState<DeckTab>(null);
+  // False while the server has no user-made decks; the tabs then show Learning / Completed.
+  const [hasDecks, setHasDecks] = useState(false);
   const [wordCards, setWordCards] = useState<Flashcard[]>([]);
   // Each language has its own stack; switching language reloads this one.
   const studyLanguage = useStudyLanguage();
@@ -79,15 +84,10 @@ export default function VocabularyScreen() {
     }, [loadWordFlashcards]),
   );
 
-  const stats = useMemo(() => computeFlashcardStats(wordCards), [wordCards]);
-
-  const visibleCards = useMemo(() => {
-    if (activeView === "completed") {
-      return wordCards.filter(isFlashcardComplete);
-    }
-
-    return wordCards;
-  }, [activeView, wordCards]);
+  const visibleCards = useMemo(
+    () => cardsOfTab(wordCards, activeTab, hasDecks),
+    [activeTab, hasDecks, wordCards],
+  );
 
   const trackGroups = useMemo(
     () => groupFlashcardsByTrack(visibleCards),
@@ -118,37 +118,13 @@ export default function VocabularyScreen() {
         </Text>
       </View>
 
-      <View className="flex-row border border-white mx-4 mt-4">
-        <Pressable
-          className={`flex-1 items-center py-3 active:opacity-80 ${
-            activeView === "vocabulary" ? "bg-white" : "bg-black"
-          }`}
-          onPress={() => setActiveView("vocabulary")}
-        >
-          <Text
-            className={`text-[14px] font-bold ${
-              activeView === "vocabulary" ? "text-black" : "text-white"
-            }`}
-          >
-            Learning {stats.inProgress}
-          </Text>
-        </Pressable>
-
-        <Pressable
-          className={`flex-1 items-center border-l border-white py-3 active:opacity-80 ${
-            activeView === "completed" ? "bg-white" : "bg-black"
-          }`}
-          onPress={() => setActiveView("completed")}
-        >
-          <Text
-            className={`text-[14px] font-bold ${
-              activeView === "completed" ? "text-black" : "text-white"
-            }`}
-          >
-            Completed {stats.completed}
-          </Text>
-        </Pressable>
-      </View>
+      <FlashcardDeckTabs
+        selectionType="word"
+        cards={wordCards}
+        active={activeTab}
+        onSelect={setActiveTab}
+        onDecksLoaded={setHasDecks}
+      />
 
       {isLoading ? (
         <View className="flex-1 items-center justify-center">
@@ -170,14 +146,18 @@ export default function VocabularyScreen() {
         <View className="flex-1 items-center justify-center px-6">
           <FontAwesome5 name="book" size={28} color="#666666" />
           <Text className="mt-4 text-center text-[18px] font-bold text-white">
-            {activeView === "completed"
+            {activeTab === COMPLETED_TAB
               ? "No completed vocabulary yet"
-              : "No vocabulary cards yet"}
+              : activeTab !== null
+                ? "No cards in this deck yet"
+                : "No vocabulary cards yet"}
           </Text>
           <Text className="mt-2 text-center text-[16px] leading-7 text-[#888888]">
-            {activeView === "completed"
+            {activeTab === COMPLETED_TAB
               ? "Finish reviewing cards to see them here."
-              : "Create word flashcards from a song's lyrics to start studying."}
+              : activeTab !== null
+                ? "Open a card under Learning, tap edit, and choose this deck under Deck."
+                : "Create word flashcards from a song's lyrics to start studying."}
           </Text>
         </View>
       ) : (
