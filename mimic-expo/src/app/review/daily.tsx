@@ -115,14 +115,10 @@ export default function DailyReviewScreen() {
             />
           }
         >
-          <Text className="mb-2 text-[16px] text-white">
+          <Text className="mb-3 text-[16px] text-white">
             {totalRemaining > 0
               ? `${totalRemaining} card${totalRemaining === 1 ? "" : "s"} ready to review`
               : "You're caught up for today"}
-          </Text>
-          <Text className="mb-6 text-[14px] leading-6 text-[#888888]">
-            Pick a deck below. Each card shows question → answer → rate how well
-            you knew it.
           </Text>
 
           {decks.map((deck) => (
@@ -135,7 +131,7 @@ export default function DailyReviewScreen() {
 
           {/* The mini games are switched off for now; their screens are still in the app. */}
           <Pressable
-            className="mb-3 mt-4 flex-row items-center border border-[#333333] p-4 active:opacity-80"
+            className="mb-3 flex-row items-center border border-[#333333] px-4 py-3 active:opacity-80"
             onPress={() => router.push("/analytics")}
             accessibilityRole="button"
             accessibilityLabel="Analytics. See your streak, cards and progress."
