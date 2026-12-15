@@ -548,7 +548,7 @@ export default function HomeScreen() {
       <View className="px-4 pt-4">
         <View className="flex-row items-center justify-between">
           {/* A long name shrinks and is cut off rather than pushing the other buttons away. */}
-          <View className="mr-2 flex-1 flex-row items-center rounded-md border border-[#333333] px-3 py-2">
+          <View className="mr-2 flex-1 flex-row items-center border border-[#333333] px-3 py-2">
             <Text className="mr-2 flex-1 text-[15px] font-bold text-white" numberOfLines={1}>
               {user?.display_name ?? "Username"}
             </Text>
@@ -557,7 +557,7 @@ export default function HomeScreen() {
 
           <View className="flex-row items-center gap-2">
             <Pressable
-              className="flex-row items-center rounded-md border border-[#333333] px-3 py-2 active:opacity-80"
+              className="flex-row items-center border border-[#333333] px-3 py-2 active:opacity-80"
               onPress={() => setLanguageModalVisible(true)}
             >
               {selectedLanguage?.flag_url ? (
@@ -576,7 +576,7 @@ export default function HomeScreen() {
             </Pressable>
 
             <Pressable
-              className="flex-row items-center rounded-md border border-[#333333] px-3 py-2 active:opacity-80"
+              className="flex-row items-center border border-[#333333] px-3 py-2 active:opacity-80"
               onPress={handleRewardPress}
               accessibilityRole="button"
               accessibilityLabel={`${streakDays} day streak`}
@@ -592,21 +592,21 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        <View className="mt-4 flex-row items-center rounded-md border border-[#333333] px-4 py-3">
-          <FontAwesome5 name="search" size={16} color="#666666" />
+        <View className="mt-3 h-9 flex-row items-center border border-[#333333] px-3">
+          <FontAwesome5 name="search" size={13} color="#666666" />
           <TextInput
-            className="ml-3 flex-1 text-[16px] text-white"
+            className="ml-2 flex-1 py-0 text-[14px] text-white"
             placeholder="Search songs or lyrics"
             placeholderTextColor="#666666"
             value={searchQuery}
             onChangeText={setSearchQuery}
           />
-          <FontAwesome5 name="microphone" size={16} color="#666666" />
+          <FontAwesome5 name="microphone" size={13} color="#666666" />
         </View>
 
         <View className="mt-3 flex-row items-center gap-3">
           <Pressable
-            className="flex-1 flex-row items-center rounded-md border border-[#333333] px-4 py-3 active:opacity-80"
+            className="flex-1 flex-row items-center border border-[#333333] px-4 py-3 active:opacity-80"
             onPress={handleOpenPlaylistModal}
           >
             <FontAwesome5
@@ -624,7 +624,7 @@ export default function HomeScreen() {
             </Text>
           </Pressable>
           <Pressable
-            className={`rounded-md border p-3 active:opacity-80 ${
+            className={`border p-3 active:opacity-80 ${
               showSaved ? "border-[#1DB954]" : "border-[#333333]"
             }`}
             onPress={() => setShowSaved((current) => !current)}
