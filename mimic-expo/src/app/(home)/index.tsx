@@ -1,5 +1,9 @@
 import { FontAwesome5 } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
+import {
+  ExpoSpeechRecognitionModule,
+  useSpeechRecognitionEvent,
+} from "expo-speech-recognition";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -137,6 +141,13 @@ function TrackRow({
   );
 }
 
+/** Speech recognition locale for each study language. */
+const SPEECH_LOCALES: Record<string, string> = {
+  ja: "ja-JP", it: "it-IT", fr: "fr-FR", ne: "ne-NP", no: "nb-NO", es: "es-ES", pt: "pt-BR",
+  de: "de-DE", ru: "ru-RU", uk: "uk-UA", ko: "ko-KR", nl: "nl-NL", pl: "pl-PL", tr: "tr-TR",
+  vi: "vi-VN", sv: "sv-SE", da: "da-DK", id: "id-ID", fi: "fi-FI", zh: "zh-CN",
+};
+
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const musicService = useMusicService();
@@ -158,6 +169,23 @@ export default function HomeScreen() {
   >({});
   const [isLoadingPlaylistCounts, setIsLoadingPlaylistCounts] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [isListening, setIsListening] = useState(false);
+
+  useSpeechRecognitionEvent("start", () => setIsListening(true));
+  useSpeechRecognitionEvent("end", () => setIsListening(false));
+  useSpeechRecognitionEvent("result", (event) => {
+    const heard = event.results[0]?.transcript;
+    if (heard) {
+      setSearchQuery(heard);
+    }
+  });
+  useSpeechRecognitionEvent("error", (event) => {
+    setIsListening(false);
+    // Silence and a cancelled search are not worth a pop-up.
+    if (event.error !== "no-speech" && event.error !== "aborted") {
+      Alert.alert("Voice search did not work", "Try again, or type the song instead.");
+    }
+  });
   // Bookmark filter: only songs the user has made flashcards from.
   const [showSaved, setShowSaved] = useState(false);
   const [savedTracks, setSavedTracks] = useState<PlaylistTrack[]>([]);
@@ -543,6 +571,31 @@ export default function HomeScreen() {
     showSaved,
   ]);
 
+  const handleVoiceSearch = async () => {
+    if (isListening) {
+      ExpoSpeechRecognitionModule.stop();
+      return;
+    }
+    if (!ExpoSpeechRecognitionModule.isRecognitionAvailable()) {
+      Alert.alert("Voice search is not available", "This phone has no speech recognition set up.");
+      return;
+    }
+    const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert(
+        "Microphone is off",
+        "Allow the microphone for Mimic in your phone's settings to search by voice.",
+      );
+      return;
+    }
+    // Song titles are mostly in the language being studied, so listen in that language.
+    ExpoSpeechRecognitionModule.start({
+      lang: SPEECH_LOCALES[selectedLanguageCode ?? ""] ?? "en-US",
+      interimResults: true,
+      continuous: false,
+    });
+  };
+
   return (
     <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
       <View className="px-4 pt-4">
@@ -596,12 +649,24 @@ export default function HomeScreen() {
           <FontAwesome5 name="search" size={13} color="#666666" />
           <TextInput
             className="ml-2 flex-1 py-0 text-[14px] text-white"
-            placeholder="Search songs or lyrics"
+            placeholder={isListening ? "Listening…" : "Search songs or lyrics"}
             placeholderTextColor="#666666"
             value={searchQuery}
             onChangeText={setSearchQuery}
           />
-          <FontAwesome5 name="microphone" size={13} color="#666666" />
+          <Pressable
+            className="h-9 w-9 items-center justify-center active:opacity-70"
+            style={{ marginRight: -12 }}
+            onPress={handleVoiceSearch}
+            accessibilityRole="button"
+            accessibilityLabel={isListening ? "Stop listening" : "Search by voice"}
+          >
+            <FontAwesome5
+              name="microphone"
+              size={14}
+              color={isListening ? "#1DB954" : "#888888"}
+            />
+          </Pressable>
         </View>
 
         <View className="mt-3 flex-row items-center gap-3">

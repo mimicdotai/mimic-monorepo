@@ -18,27 +18,6 @@ import { ApiError } from "../../lib/api/client";
 import { fetchDailyFlashcards } from "../../lib/api/flashcards";
 import { fetchLanguagePreference } from "../../lib/api/languagePreference";
 
-const MINI_GAMES = [
-  {
-    route: "/games/speed",
-    icon: "bolt",
-    title: "Speed round",
-    detail: "Does the meaning match the word? Sixty seconds.",
-  },
-  {
-    route: "/games/listen",
-    icon: "headphones",
-    title: "Listen and pick",
-    detail: "Hear a line from your songs and pick it.",
-  },
-  {
-    route: "/games/fill",
-    icon: "puzzle-piece",
-    title: "Missing word",
-    detail: "Hear a line and pick the word that was left out.",
-  },
-] as const;
-
 export default function DailyReviewScreen() {
   const insets = useSafeAreaInsets();
   const [isLoading, setIsLoading] = useState(true);
@@ -154,28 +133,24 @@ export default function DailyReviewScreen() {
             />
           ))}
 
-          {/* Quick practice next to the reviews; games never change the review schedule. */}
-          <Text className="mb-3 mt-4 text-[11px] font-bold uppercase tracking-widest text-[#888888]">
-            Mini games
-          </Text>
-          {MINI_GAMES.map((game) => (
-            <Pressable
-              key={game.route}
-              className="mb-3 flex-row items-center border border-[#333333] p-4 active:opacity-80"
-              onPress={() => router.push(game.route)}
-              accessibilityRole="button"
-              accessibilityLabel={`${game.title}. ${game.detail}`}
-            >
-              <View className="h-11 w-11 items-center justify-center border border-[#333333]">
-                <FontAwesome5 name={game.icon} size={16} color="#1DB954" />
-              </View>
-              <View className="ml-4 flex-1">
-                <Text className="text-[17px] font-bold text-white">{game.title}</Text>
-                <Text className="mt-0.5 text-[14px] leading-5 text-[#888888]">{game.detail}</Text>
-              </View>
-              <FontAwesome5 name="chevron-right" size={12} color="#888888" />
-            </Pressable>
-          ))}
+          {/* The mini games are switched off for now; their screens are still in the app. */}
+          <Pressable
+            className="mb-3 mt-4 flex-row items-center border border-[#333333] p-4 active:opacity-80"
+            onPress={() => router.push("/analytics")}
+            accessibilityRole="button"
+            accessibilityLabel="Analytics. See your streak, cards and progress."
+          >
+            <View className="h-11 w-11 items-center justify-center border border-[#333333]">
+              <FontAwesome5 name="chart-bar" size={16} color="#1DB954" />
+            </View>
+            <View className="ml-4 flex-1">
+              <Text className="text-[17px] font-bold text-white">Analytics</Text>
+              <Text className="mt-0.5 text-[14px] leading-5 text-[#888888]">
+                See your streak, cards and progress.
+              </Text>
+            </View>
+            <FontAwesome5 name="chevron-right" size={12} color="#888888" />
+          </Pressable>
         </ScrollView>
       )}
 
