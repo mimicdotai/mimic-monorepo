@@ -202,6 +202,7 @@ def parse_word_class(wikitext: str, language: str) -> str | None:
     return None
 
 
+_JAPANESE_LETTER = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
 _DEFINITION = re.compile(r"^#(?![#:*])", re.MULTILINE)
 # A word with this many meanings listed is no longer a plain look-up.
 MANY_MEANINGS = 4
@@ -255,15 +256,8 @@ async def _fetch_pages(client: httpx.AsyncClient, titles: list[str]) -> dict[str
     return pages
 
 
-async def fetch_word_classes(
-    keys: list[str], language: str, *, capitalised: frozenset[str] = frozenset()
-) -> dict[str, tuple[str | None, str]]:
-    """Look the words up on Wiktionary: (class, ease) by word.
-
-    A key is left out when its request failed.
-    """
-    titles_of = {key: lookup_titles(key, language, capital_first=key in capitalised) for key in keys}
-    all_titles = list(dict.fromkeys(title for titles in titles_of.values() for title in titles))
+async def _fetch_all(all_titles: list[str]) -> tuple[dict[str, str], set[str]]:
+    """Fetch the pages in batches: (text by title, the titles that were answered)."""
     pages: dict[str, str] = {}
     asked: set[str] = set()
     async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS) as client:
@@ -284,6 +278,98 @@ async def fetch_word_classes(
                     logger.warning("Wiktionary word class look-up failed: %r", exc)
                     break
             await asyncio.sleep(REQUEST_SPACING_SECONDS)
+    return pages, asked
+
+
+_JAPANESE_SECTION = re.compile(r"^==Japanese==\s*$(.*?)(?=^==[^=]|\Z)", re.MULTILINE | re.DOTALL)
+# The single-character section of a page lists readings, not the meanings of a word.
+_KANJI_SECTION = re.compile(r"^===Kanji===\s*$.*?(?=^===[^=]|\Z)", re.MULTILINE | re.DOTALL)
+# A page written in kana often only points at the spellings the word really stands under.
+_JAPANESE_SEE = re.compile(r"\{\{ja-see\|([^{}]*)\}\}")
+# Lines that are not a meaning of the word itself: a family name, or a form of another word.
+_JAPANESE_NOT_A_MEANING = re.compile(r"^#\s*\{\{(?:surname|ja-verb form of|inflection of)\b[^\n]*$", re.MULTILINE)
+# Wiktionary lists rare and historical senses of Japanese words, so the bar is higher.
+MANY_JAPANESE_MEANINGS = 6
+
+
+def parse_japanese_ease(wikitext: str) -> tuple[str | None, list[str]]:
+    """A Japanese word's rating from its Wiktionary page, and the pages it points at.
+
+    "several" when the page lists many meanings or stands for several different words,
+    "clear" when it lists a few. The rating is None when the page gives no meaning itself:
+    with one page pointed at, that page holds the answer.
+    """
+    found = _JAPANESE_SECTION.search(wikitext)
+    if not found:
+        return None, []
+    body = _KANJI_SECTION.sub("", found.group(1))
+    targets = [
+        part.strip()
+        for group in _JAPANESE_SEE.findall(body)
+        for part in group.split("|")
+        if part.strip() and "=" not in part
+    ]
+    targets = list(dict.fromkeys(targets))
+    meanings = len(_DEFINITION.findall(_JAPANESE_NOT_A_MEANING.sub("", body)))
+    if len(targets) > 1 or meanings >= MANY_JAPANESE_MEANINGS or (meanings and targets):
+        return "several", targets
+    if meanings:
+        return "clear", targets
+    return None, targets
+
+
+def japanese_word_keys(lyrics_body: str) -> list[str]:
+    """The dictionary form of every different Japanese word of the lyrics, in order."""
+    from app.services.lyric_tokens import tokenize_japanese_line
+
+    seen: dict[str, None] = {}
+    for line in lyrics_body.split("\n"):
+        for token in tokenize_japanese_line(line.strip()):
+            if token.tappable and _JAPANESE_LETTER.search(token.base):
+                seen.setdefault(token.base[:96], None)
+    return list(seen)
+
+
+async def fetch_japanese_ease(keys: list[str]) -> dict[str, tuple[str | None, str]]:
+    """Rate Japanese words (dictionary forms) on Wiktionary: (None, ease) by word.
+
+    The word class is left empty: Japanese words get theirs when the line is split.
+    A key is left out when its request failed.
+    """
+    pages, asked = await _fetch_all(keys)
+    first = {key: parse_japanese_ease(pages[key]) for key in keys if key in pages}
+    # する only points at 為る: the rating is on the page pointed at.
+    follow = {key: targets[0] for key, (ease, targets) in first.items() if ease is None and len(targets) == 1}
+    wanted = [title for title in dict.fromkeys(follow.values()) if title not in pages]
+    if wanted:
+        more, more_asked = await _fetch_all(wanted)
+        pages.update(more)
+        asked.update(more_asked)
+    rated: dict[str, tuple[str | None, str]] = {}
+    for key in keys:
+        if key not in asked:
+            continue
+        ease = first[key][0] if key in first else None
+        if ease is None and key in follow:
+            if follow[key] not in asked:
+                continue
+            target = pages.get(follow[key])
+            # The page pointed at has the meaning, whatever else it holds.
+            ease = (parse_japanese_ease(target)[0] if target else None) or "clear"
+        rated[key] = (None, ease or "unknown")
+    return rated
+
+
+async def fetch_word_classes(
+    keys: list[str], language: str, *, capitalised: frozenset[str] = frozenset()
+) -> dict[str, tuple[str | None, str]]:
+    """Look the words up on Wiktionary: (class, ease) by word.
+
+    A key is left out when its request failed.
+    """
+    titles_of = {key: lookup_titles(key, language, capital_first=key in capitalised) for key in keys}
+    all_titles = list(dict.fromkeys(title for titles in titles_of.values() for title in titles))
+    pages, asked = await _fetch_all(all_titles)
 
     classes: dict[str, tuple[str | None, str]] = {}
     for key, titles in titles_of.items():
@@ -351,7 +437,10 @@ async def fill_word_classes_task(
     _songs_in_progress.add(song_id)
     try:
         async with _lookup_lock:
-            classes = await fetch_word_classes(keys, language, capitalised=capitalised)
+            if language == "ja":
+                classes = await fetch_japanese_ease(keys)
+            else:
+                classes = await fetch_word_classes(keys, language, capitalised=capitalised)
             if not classes:
                 return
             async with async_session_factory() as session:

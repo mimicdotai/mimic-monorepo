@@ -95,3 +95,22 @@ def test_a_word_is_rated_by_how_plain_its_dictionary_entry_is() -> None:
     assert parse_word_ease(many_meanings, "nl") == "several"
     # Another language's entry on the same page does not count.
     assert parse_word_ease("==Spanish==\n===Noun===\n# a\n", "nl") is None
+
+
+def test_a_japanese_word_is_rated_from_its_own_page_or_the_one_it_points_at() -> None:
+    from app.services.word_types import japanese_word_keys, parse_japanese_ease
+
+    plain = "==Japanese==\n===Kanji===\n{{ja-kanji}}\n# reading\n# reading\n# reading\n# reading\n===Noun===\n# [[night]]\n"
+    assert parse_japanese_ease(plain) == ("clear", [])
+    many = "==Japanese==\n===Verb===\n# a\n# b\n#: example\n# c\n# d\n# e\n# f\n"
+    assert parse_japanese_ease(many) == ("several", [])
+    # A kana page that only points at one spelling has no rating of its own.
+    assert parse_japanese_ease("==Japanese==\n{{ja-see|為る}}\n") == (None, ["為る"])
+    # One that stands for several different words is not a plain look-up.
+    assert parse_japanese_ease("==Japanese==\n{{ja-see|掛ける|欠ける|駆ける}}\n")[0] == "several"
+    assert parse_japanese_ease("==Chinese==\n===Noun===\n# a\n") == (None, [])
+
+    # Words are keyed by dictionary form, and words in Latin letters are left alone.
+    keys = japanese_word_keys("君を思っている\nBaby 夜")
+    assert "思う" in keys and "君" in keys and "夜" in keys
+    assert "Baby" not in keys and "思っている" not in keys

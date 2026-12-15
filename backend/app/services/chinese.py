@@ -226,6 +226,31 @@ def _simplified(line: str) -> str:
     return converted if len(converted) == len(line) else line
 
 
+# A word with this many glosses, or more than one reading, is no longer a plain look-up.
+# CC-CEDICT lists near-synonyms as separate glosses ("we", "us", "our"), so the bar is high.
+MANY_GLOSSES = 7
+
+
+def chinese_word_ease(word: str) -> str | None:
+    """How easy the word is to look up: "clear", "several" or "unknown". None if not Chinese."""
+    if not has_han(word):
+        return None
+    entries = _cedict().get(_simplified(word))
+    if not entries:
+        return "unknown"
+    # Entries that only point elsewhere ("surname Lu", "variant of ...") are not meanings.
+    real = [
+        (pinyin, senses)
+        for pinyin, senses in entries
+        if any(not sense.lower().startswith(_POINTERS) for sense in senses if not _CLASSIFIER_NOTE.match(sense))
+    ]
+    if not real:
+        return "clear"
+    readings = {pinyin for pinyin, _ in real}
+    glosses = sum(len(_usable(senses)) for _, senses in real)
+    return "several" if len(readings) > 1 or glosses >= MANY_GLOSSES else "clear"
+
+
 def tokenize_chinese_line(line: str) -> list[LyricToken]:
     """Words of one line; joining their ``text`` gives the line back exactly."""
     simplified = _simplified(line)
@@ -257,6 +282,7 @@ def tokenize_chinese_line(line: str) -> list[LyricToken]:
                 tappable=is_word,
                 content=is_word and kind in _CONTENT_KINDS,
                 kind=("other" if kind == "phrase" else kind) if is_word else None,
+                ease=chinese_word_ease(word) if is_word else None,
             )
         )
     return tokens

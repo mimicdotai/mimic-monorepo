@@ -41,6 +41,9 @@ class LyricToken:
     tappable: bool
     content: bool  # carries meaning of its own (not a particle or ending), so worth matching
     kind: str | None = None  # word class for learners: "noun", "verb", ... None if not a word
+    # How easy the word is to look up ("clear", "several", "unknown"). Chinese only: it is
+    # rated from the dictionary kept here. Japanese words are rated by the word-types answer.
+    ease: str | None = None
 
 
 @lru_cache(maxsize=1)
@@ -163,6 +166,7 @@ def tokenize_lyrics(lyrics_body: str, language: str | None) -> list[dict]:
                         "tappable": token.tappable,
                         "content": token.content,
                         "kind": token.kind,
+                        "ease": token.ease,
                     }
                     for token in tokenize_line(key, language)
                 ],

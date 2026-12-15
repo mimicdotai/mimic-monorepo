@@ -57,8 +57,8 @@ const easeCache = new Map<string, WordKinds>();
 /**
  * Word classes for a song in a language that is split on spaces. The server looks new words
  * up in the background, so this asks again every few seconds until none are pending.
- * Null until something is known (and always for Japanese, whose words carry their class).
- * Comes with each word's ease rating, from the same answer.
+ * Comes with each word's ease rating, from the same answer. Japanese words carry their
+ * class already, so for Japanese only the ratings arrive, keyed by dictionary form.
  */
 export function useLyricWordInfo(spotifyTrackId: string | undefined, enabled: boolean): WordInfo {
   const [kinds, setKinds] = useState<WordKinds | null>(
@@ -73,9 +73,10 @@ export function useLyricWordInfo(spotifyTrackId: string | undefined, enabled: bo
       return;
     }
     const cached = kindsCache.get(spotifyTrackId);
+    const cachedEase = easeCache.get(spotifyTrackId);
     setKinds(cached ?? null);
-    setEase(easeCache.get(spotifyTrackId) ?? null);
-    if (cached) {
+    setEase(cachedEase ?? null);
+    if (cached || cachedEase) {
       return;
     }
     let cancelled = false;
@@ -99,9 +100,14 @@ export function useLyricWordInfo(spotifyTrackId: string | undefined, enabled: bo
         polls += 1;
         if (answer.pending > 0 && polls < MAX_POLLS) {
           timer = setTimeout(ask, POLL_MS);
-        } else if (map.size > 0) {
-          kindsCache.set(spotifyTrackId, map);
-          easeCache.set(spotifyTrackId, easeMap);
+        } else {
+          // Japanese gets ratings only, so either one being known is worth keeping.
+          if (map.size > 0) {
+            kindsCache.set(spotifyTrackId, map);
+          }
+          if (easeMap.size > 0) {
+            easeCache.set(spotifyTrackId, easeMap);
+          }
         }
       } catch {
         // No colours is fine; the lyrics work without them.

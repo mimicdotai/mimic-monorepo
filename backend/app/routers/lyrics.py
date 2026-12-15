@@ -33,6 +33,7 @@ from app.services.word_alignment import (
 )
 from app.services.word_types import (
     LANGUAGE_SECTIONS,
+    japanese_word_keys,
     capitalised_inside_lines,
     fill_word_classes_task,
     is_looking_up,
@@ -97,6 +98,8 @@ class LyricTokenResponse(BaseModel):
     content: bool = True
     # Word class for learners ("noun", "verb", "adjective", ...); None when it is not a word.
     kind: str | None = None
+    # How easy the word is to look up; set for Chinese, whose dictionary is kept on the server.
+    ease: str | None = None
 
 
 class LyricLineTokens(BaseModel):
@@ -260,7 +263,8 @@ async def get_track_word_types(
 ):
     """Word classes for a song's lyrics, for languages whose lines the app splits on spaces.
 
-    Japanese is not answered here: its words carry their class in the tokens answer.
+    Japanese words carry their class in the tokens answer; here they only get their rating,
+    keyed by dictionary form. Chinese is not answered here: its tokens carry both.
     """
     track_id = spotify_track_id.strip()
     result = await session.execute(select(TrackLyrics).where(TrackLyrics.spotify_track_id == track_id))
@@ -268,9 +272,13 @@ async def get_track_word_types(
     if lyrics is None or not lyrics.lyrics_body:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lyrics not found")
     language = (lyrics.lyrics_language or "").strip().lower()
-    if language not in LANGUAGE_SECTIONS:
+    if language == "ja":
+        # Ratings only, by dictionary form: the class of each word comes with the tokens.
+        keys = japanese_word_keys(lyrics.lyrics_body)
+    elif language in LANGUAGE_SECTIONS:
+        keys = lyric_word_keys(lyrics.lyrics_body)
+    else:
         return LyricsWordTypesResponse(spotify_track_id=track_id, language=lyrics.lyrics_language)
-    keys = lyric_word_keys(lyrics.lyrics_body)
     known, ease, missing = await stored_words(session, language, keys)
     if missing and not is_looking_up(track_id):
         capitalised = frozenset(capitalised_inside_lines(lyrics.lyrics_body)) if language == "de" else frozenset()
