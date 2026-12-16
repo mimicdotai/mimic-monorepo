@@ -1,3 +1,5 @@
+import base64
+import binascii
 import logging
 import uuid
 from datetime import UTC, datetime
@@ -5,12 +7,12 @@ from typing import Annotated
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
-from pydantic import BaseModel
-from sqlalchemy import delete, select
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.deps import get_current_user
-from app.db.models import Playlist, PlaylistTrack, User
+from app.db.models import Playlist, PlaylistCover, PlaylistTrack, User
 from app.db.session import get_session
 from app.services.lyrics import (
     playlist_tracks_without_lyrics,
@@ -24,7 +26,11 @@ from app.services.playlists import (
 )
 from app.services.spotify_tokens import get_valid_spotify_access_token
 from app.services.song_knowledge import count_known, learner_card_words, song_words
+from app.services import playlist_generator as generator
 from app.services.starter_playlists import (
+    public_image_url,
+    starter_cover_languages,
+    starter_cover_path,
     fetch_starter_playlist,
     follow_playlist,
     starter_cover_url,
@@ -112,7 +118,7 @@ async def list_playlists(
     playlists = [PlaylistResponse.model_validate(playlist, from_attributes=True) for playlist in result.scalars().all()]
     for playlist in playlists:
         # A YouTube starter playlist shows Mimic's own cover, not its first video's thumbnail.
-        playlist.image_url = starter_cover_url(playlist.spotify_id) or playlist.image_url
+        playlist.image_url = starter_cover_url(playlist.spotify_id) or public_image_url(playlist.image_url)
     return playlists
 
 
@@ -351,6 +357,264 @@ async def save_starter_playlist(
     return StarterPlaylistSaveResponse(saved=True, tracks_synced=int(result.get("tracks_synced", 0)))
 
 
+class TagGroup(BaseModel):
+    name: str
+    tags: list[str]
+
+
+class LevelOption(BaseModel):
+    value: str
+    label: str
+    hint: str
+
+
+class CoverOption(BaseModel):
+    language: str
+    image_url: str
+
+
+class GeneratorOptionsResponse(BaseModel):
+    language: str | None = None
+    language_name: str
+    tag_groups: list[TagGroup]
+    levels: list[LevelOption]
+    covers: list[CoverOption]
+    # How many songs Mimic can choose from for this language and music service.
+    pool_size: int
+    min_songs: int = generator.MIN_SONGS
+    max_songs: int = generator.MAX_SONGS
+    default_songs: int = generator.DEFAULT_SONGS
+
+
+class GenerateRequest(BaseModel):
+    tags: list[str] = Field(default_factory=list, max_length=60)
+    level: str = "new"
+    count: int = generator.DEFAULT_SONGS
+    # A different number gives a different mix from the same choices.
+    seed: int = 0
+
+
+class GeneratedTrack(BaseModel):
+    spotify_track_id: str
+    name: str
+    artists: list[str] = []
+    image_url: str | None = None
+    tags: list[str] = []
+
+
+class GenerateResponse(BaseModel):
+    name: str
+    tracks: list[GeneratedTrack]
+    # How many of the songs fit at least one picked tag.
+    matched: int
+    new_words: int
+    pool_size: int
+
+
+class SaveGeneratedRequest(BaseModel):
+    track_ids: list[str] = Field(min_length=1, max_length=generator.MAX_SONGS)
+    name: str | None = Field(default=None, max_length=80)
+    tags: list[str] = Field(default_factory=list, max_length=60)
+    # One of Mimic's own covers, by the language it was drawn for; or an uploaded one.
+    cover_language: str | None = None
+    cover_id: uuid.UUID | None = None
+
+
+class SaveGeneratedResponse(BaseModel):
+    playlist: PlaylistResponse
+
+
+class CoverUploadRequest(BaseModel):
+    image_base64: str
+
+
+class CoverUploadResponse(BaseModel):
+    cover_id: uuid.UUID
+    image_url: str
+
+
+MAX_COVER_BYTES = 600_000
+MAX_COVERS_PER_USER = 30
+
+
+def _study_language(user: User) -> str:
+    language = (user.preferred_language or "").strip().lower()
+    if not language:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Pick a language to study first")
+    return language
+
+
+def _small_image(song: generator.PoolSong) -> str | None:
+    images = [image for image in (song.album_images or []) if isinstance(image, dict) and image.get("url")]
+    return images[-1]["url"] if images else None
+
+
+@router.get("/generate/options", response_model=GeneratorOptionsResponse)
+async def generator_options(
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """What a learner can pick from when asking Mimic to build a playlist."""
+    language = (current_user.preferred_language or "").strip().lower() or None
+    pool = await generator.load_pool(session, current_user, language) if language else []
+    covers = starter_cover_languages()
+    # The cover of the language being studied goes first.
+    covers.sort(key=lambda code: code != language)
+    return GeneratorOptionsResponse(
+        language=language,
+        language_name=generator.language_name(language),
+        tag_groups=[TagGroup(name=name, tags=tags) for name, tags in generator.tag_groups(language)],
+        levels=[LevelOption(value=value, label=label, hint=hint) for value, label, hint in generator.LEVELS],
+        covers=[
+            CoverOption(language=code, image_url=public_image_url(f"/starter-covers/{code}.jpg"))
+            for code in covers
+        ],
+        pool_size=len(pool),
+    )
+
+
+@router.post("/generate", response_model=GenerateResponse)
+async def generate_playlist(
+    payload: GenerateRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Pick songs for the learner's tags, level and length. Nothing is saved yet."""
+    language = _study_language(current_user)
+    pool = await generator.load_pool(session, current_user, language)
+    if not pool:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Mimic does not know any songs in this language yet",
+        )
+    tags = [tag for tag in payload.tags if tag in generator.all_tags(language)]
+    if tags:
+        await generator.attach_tags(session, pool, language)
+    songs, matched = generator.choose_songs(
+        pool,
+        tags=tags,
+        level=payload.level,
+        count=generator.clamp_count(payload.count),
+        language=language,
+        seed=payload.seed,
+    )
+    picked = set(tags)
+    return GenerateResponse(
+        name=f"My {generator.language_name(language)} mix",
+        tracks=[
+            GeneratedTrack(
+                spotify_track_id=song.spotify_track_id,
+                name=song.name,
+                artists=song.artists,
+                image_url=_small_image(song),
+                tags=sorted(song.tags & picked),
+            )
+            for song in songs
+        ],
+        matched=matched,
+        new_words=await generator.new_word_count(
+            session, current_user, language, [song.spotify_track_id for song in songs]
+        ),
+        pool_size=len(pool),
+    )
+
+
+@router.post("/generate/cover", response_model=CoverUploadResponse)
+async def upload_playlist_cover(
+    payload: CoverUploadRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Keep a picture the learner chose as the cover of a playlist they are making."""
+    try:
+        data = base64.b64decode(payload.image_base64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The picture could not be read") from exc
+    if data.startswith(b"\xff\xd8\xff"):
+        content_type = "image/jpeg"
+    elif data.startswith(b"\x89PNG\r\n\x1a\n"):
+        content_type = "image/png"
+    else:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Use a JPEG or PNG picture")
+    if len(data) > MAX_COVER_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="The picture is too large")
+    held = await session.scalar(
+        select(func.count()).select_from(PlaylistCover).where(PlaylistCover.user_id == current_user.id)
+    )
+    if (held or 0) >= MAX_COVERS_PER_USER:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Too many covers uploaded")
+    cover = PlaylistCover(user_id=current_user.id, content_type=content_type, data=data)
+    session.add(cover)
+    await session.commit()
+    return CoverUploadResponse(cover_id=cover.id, image_url=public_image_url(f"/playlist-covers/{cover.id}.jpg"))
+
+
+@router.post("/generate/save", response_model=SaveGeneratedResponse)
+async def save_generated_playlist(
+    payload: SaveGeneratedRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Add the playlist Mimic built to the learner's playlists. It lives in Mimic only."""
+    language = _study_language(current_user)
+    made = await session.scalar(
+        select(func.count())
+        .select_from(Playlist)
+        .where(Playlist.user_id == current_user.id, Playlist.spotify_id.like(f"{generator.GENERATED_PREFIX}%"))
+    )
+    if (made or 0) >= generator.MAX_GENERATED_PLAYLISTS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You have reached the limit of playlists made in Mimic. Delete one first.",
+        )
+    image_url: str | None = None
+    if payload.cover_id is not None:
+        cover = await session.get(PlaylistCover, payload.cover_id)
+        if cover is None or cover.user_id != current_user.id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cover not found")
+        image_url = f"/playlist-covers/{cover.id}.jpg"
+    else:
+        cover_language = (payload.cover_language or language).strip().lower()
+        if starter_cover_path(cover_language) is not None:
+            image_url = f"/starter-covers/{cover_language}.jpg"
+    tags = [tag for tag in payload.tags if tag in generator.all_tags(language)]
+    name = (payload.name or "").strip() or f"My {generator.language_name(language)} mix"
+    playlist = await generator.store_generated_playlist(
+        session,
+        current_user,
+        name=name,
+        description="Made by Mimic" + (f": {', '.join(tags)}" if tags else ""),
+        image_url=image_url,
+        track_ids=payload.track_ids,
+    )
+    if playlist is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="None of the songs could be added")
+    response = PlaylistResponse.model_validate(playlist, from_attributes=True)
+    response.image_url = public_image_url(response.image_url)
+    return SaveGeneratedResponse(playlist=response)
+
+
+@router.delete("/{playlist_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_generated_playlist(
+    playlist_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Remove a playlist made in Mimic. Playlists from a music service are removed there."""
+    playlist = await session.scalar(
+        select(Playlist).where(Playlist.id == playlist_id, Playlist.user_id == current_user.id)
+    )
+    if playlist is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Playlist not found")
+    if not generator.is_generated(playlist.spotify_id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only playlists made in Mimic can be deleted here",
+        )
+    await session.delete(playlist)
+    await session.commit()
+
+
 @router.get("/{playlist_id}", response_model=PlaylistDetailResponse)
 async def get_playlist(
     playlist_id: uuid.UUID,
@@ -410,7 +674,7 @@ async def get_playlist(
         public=playlist.public,
         collaborative=playlist.collaborative,
         track_count=len(tracks),
-        image_url=starter_cover_url(playlist.spotify_id) or playlist.image_url,
+        image_url=starter_cover_url(playlist.spotify_id) or public_image_url(playlist.image_url),
         synced_at=playlist.synced_at,
         preferred_language=current_user.preferred_language,
         tracks=tracks,

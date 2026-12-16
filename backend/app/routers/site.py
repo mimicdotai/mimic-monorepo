@@ -1,11 +1,16 @@
 """Public web pages served next to the API (privacy policy, account deletion)."""
 
+import uuid
 from html import escape
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.db.models import PlaylistCover
+from app.db.session import get_session
 from app.services.starter_playlists import starter_cover_path
 
 router = APIRouter(tags=["site"], include_in_schema=False)
@@ -73,6 +78,7 @@ tokens are stored encrypted.</li>
 <li>Flashcards (the word or phrase, meaning, example line and notes), your review
 history, streak, daily settings and chosen study language.</li>
 <li>Feedback you send from Settings.</li>
+<li>Playlists you make in Mimic, and a cover picture if you upload one for them.</li>
 <li>The days on which you open the app, used to unlock rewards.</li>
 </ul>
 <p>We do not collect your location, contacts, photos, microphone audio or advertising
@@ -352,6 +358,22 @@ def starter_cover(language: str) -> FileResponse:
     if path is None:
         raise HTTPException(status_code=404, detail="No cover for this language")
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@router.get("/playlist-covers/{cover_id}.jpg")
+async def playlist_cover(
+    cover_id: uuid.UUID,
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> Response:
+    """A cover someone uploaded for a playlist they made in Mimic."""
+    cover = await session.get(PlaylistCover, cover_id)
+    if cover is None:
+        raise HTTPException(status_code=404, detail="No such cover")
+    return Response(
+        content=cover.data,
+        media_type=cover.content_type,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 _COPYRIGHT_PAGE = """<!doctype html>
