@@ -1,7 +1,7 @@
 import { FontAwesome5 } from "@expo/vector-icons";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-import { Alert, Pressable, ScrollView, Text } from "react-native";
+import { Alert, Pressable, ScrollView, Text, View } from "react-native";
 
 import { ApiError } from "../../lib/api/client";
 import {
@@ -47,44 +47,46 @@ function Tab({
   label,
   active,
   first,
-  dashed = false,
-  icon,
+  trailingIcon,
   onPress,
 }: {
   label: string;
   active: boolean;
   first: boolean;
-  dashed?: boolean;
-  icon?: string;
+  trailingIcon?: string;
   onPress: () => void;
 }) {
   return (
     <Pressable
-      className={`flex-grow flex-row items-center justify-center px-4 py-3 active:opacity-80 ${
+      className={`flex-1 flex-row items-center justify-center px-3 py-3 active:opacity-80 ${
         active ? "bg-white" : "bg-black"
-      } ${first ? "" : `border-l border-white ${dashed ? "border-dashed" : ""}`}`}
+      } ${first ? "" : "border-l border-white"}`}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
     >
-      {icon ? (
-        <FontAwesome5 name={icon} size={11} color={active ? "#000000" : "#ffffff"} />
-      ) : null}
       <Text
-        className={`text-[14px] font-bold ${icon ? "ml-2" : ""} ${
-          active ? "text-black" : "text-white"
-        }`}
+        className={`shrink text-[14px] font-bold ${active ? "text-black" : "text-white"}`}
         numberOfLines={1}
       >
         {label}
       </Text>
+      {trailingIcon ? (
+        <FontAwesome5
+          name={trailingIcon}
+          size={11}
+          color={active ? "#000000" : "#ffffff"}
+          style={{ marginLeft: 8 }}
+        />
+      ) : null}
     </Pressable>
   );
 }
 
 /**
- * The row above a card list: the built-in deck, then the user's own decks of this type, then
- * "New deck". Without user decks on the server it falls back to Learning / Completed.
+ * The row above a card list: the built-in deck, and one tab that drops down the user's own
+ * decks of this type with "New deck" at the end. Without user decks on the server it falls
+ * back to Learning / Completed.
  */
 export function FlashcardDeckTabs({
   selectionType,
@@ -97,6 +99,7 @@ export function FlashcardDeckTabs({
   const [language, setLanguage] = useState<string | null>(null);
   const [form, setForm] = useState<DeckForm | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const loadDecks = useCallback(async () => {
     try {
@@ -156,39 +159,29 @@ export function FlashcardDeckTabs({
   const hasDecks = decks !== null;
   const count = (tab: DeckTab) => cardsOfTab(cards, tab, hasDecks).length;
 
+  const activeDeck = hasDecks ? (decks.find((deck) => deck.id === active) ?? null) : null;
+
   return (
     <>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        className="mx-4 mt-4 flex-grow-0 border border-white"
-        contentContainerStyle={{ flexGrow: 1 }}
-      >
+      <View className="mx-4 mt-4 flex-row border border-white">
         <Tab
           label={`Learning ${count(null)}`}
           active={active === null}
           first
-          onPress={() => onSelect(null)}
+          onPress={() => {
+            setMenuOpen(false);
+            onSelect(null);
+          }}
         />
         {hasDecks ? (
-          <>
-            {decks.map((deck) => (
-              <Tab
-                key={deck.id}
-                label={`${deck.name} ${count(deck.id)}`}
-                active={active === deck.id}
-                first={false}
-                onPress={() => onSelect(deck.id)}
-              />
-            ))}
-            <Tab
-              label="New deck"
-              icon="plus"
-              active={false}
-              first={false}
-              onPress={() => setForm({ deckId: null, name: "", type: selectionType })}
-            />
-          </>
+          // The user's own decks share one tab: it names the deck in view and opens the list.
+          <Tab
+            label={activeDeck ? `${activeDeck.name} ${count(activeDeck.id)}` : "My decks"}
+            trailingIcon={menuOpen ? "chevron-up" : "chevron-down"}
+            active={activeDeck !== null}
+            first={false}
+            onPress={() => setMenuOpen((open) => !open)}
+          />
         ) : (
           <Tab
             label={`Completed ${count(COMPLETED_TAB)}`}
@@ -197,7 +190,47 @@ export function FlashcardDeckTabs({
             onPress={() => onSelect(COMPLETED_TAB)}
           />
         )}
-      </ScrollView>
+      </View>
+
+      {hasDecks && menuOpen ? (
+        <ScrollView
+          className="mx-4 flex-grow-0 border border-t-0 border-white"
+          style={{ maxHeight: 260 }}
+        >
+          {decks.map((deck) => (
+            <Pressable
+              key={deck.id}
+              className="flex-row items-center justify-between border-b border-[#333333] px-4 py-3 active:opacity-80"
+              onPress={() => {
+                setMenuOpen(false);
+                onSelect(deck.id);
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active === deck.id }}
+            >
+              <Text className="flex-1 pr-3 text-[15px] font-bold text-white" numberOfLines={1}>
+                {deck.name}
+              </Text>
+              <Text className="text-[14px] text-[#888888]">{count(deck.id)}</Text>
+              {active === deck.id ? (
+                <FontAwesome5 name="check" size={12} color="#1DB954" style={{ marginLeft: 12 }} />
+              ) : null}
+            </Pressable>
+          ))}
+          <Pressable
+            className="flex-row items-center px-4 py-3 active:opacity-80"
+            onPress={() => {
+              setMenuOpen(false);
+              setForm({ deckId: null, name: "", type: selectionType });
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Make a new deck"
+          >
+            <FontAwesome5 name="plus" size={11} color="#ffffff" />
+            <Text className="ml-2 text-[15px] font-bold text-white">New deck</Text>
+          </Pressable>
+        </ScrollView>
+      ) : null}
 
       <DeckFormModal
         form={form}
