@@ -115,6 +115,8 @@ export default function ReviewSessionScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentCardId, phase, studySettings.autoplay_pronunciation]);
 
+  const ratedLabelsRef = useRef(new Map<string, Partial<Record<ReviewRating, string>>>());
+
   const clearAgainTimers = useCallback(() => {
     againTimersRef.current.forEach(clearTimeout);
     againTimersRef.current = [];
@@ -327,6 +329,10 @@ export default function ReviewSessionScreen() {
       try {
         const response = await submitFlashcardReview(currentCard.id, rating);
         setLastReview(response);
+        if (response.next_labels) {
+          // A card that comes back in this session shows its new waits, not the old ones.
+          ratedLabelsRef.current.set(currentCard.id, response.next_labels);
+        }
         updateSessionProgress(response.deck_progress);
         setPhase("feedback");
       } catch (error) {
@@ -476,7 +482,15 @@ export default function ReviewSessionScreen() {
                 </Pressable>
               </>
             ) : phase === "back" ? (
-              <ReviewRatingButtons disabled={isSubmitting} onRate={handleRate} />
+              <ReviewRatingButtons
+                disabled={isSubmitting}
+                onRate={handleRate}
+                labels={
+                  currentCard
+                    ? (ratedLabelsRef.current.get(currentCard.id) ?? currentCard.srs.next_labels)
+                    : null
+                }
+              />
             ) : (
               <Pressable
                 className="mx-4 items-center border border-[#1DB954] py-4 active:opacity-80"

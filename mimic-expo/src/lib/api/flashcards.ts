@@ -189,6 +189,8 @@ export type FlashcardSrs = {
   scheduled_label: string;
   review_count: number;
   last_rating: ReviewRating | null;
+  /** When the card would come back for each answer. Missing on older servers. */
+  next_labels?: Partial<Record<ReviewRating, string>>;
 };
 
 export type DailyDeck = {
@@ -307,6 +309,8 @@ export type SubmitReviewResponse = {
   srs_state: FlashcardSrs["srs_state"];
   due_at: string;
   scheduled_label: string;
+  /** The rating buttons for this card the next time it comes up. Missing on older servers. */
+  next_labels?: Partial<Record<ReviewRating, string>>;
   deck_progress: DeckProgress;
 };
 

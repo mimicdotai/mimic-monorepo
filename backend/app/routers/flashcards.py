@@ -36,6 +36,7 @@ from app.services.flashcard_srs import (
     get_custom_deck_stats,
     get_deck_stats,
     get_user_decks,
+    preview_labels,
     get_review_queue,
     record_review,
 )
@@ -148,6 +149,8 @@ class FlashcardSrsResponse(BaseModel):
     lapse_count: int
     last_reviewed_at: datetime | None = None
     last_rating: ReviewRating | None = None
+    # When the card would come back for each answer, shown on the rating buttons.
+    next_labels: dict[str, str] = {}
     scheduled_label: str | None = None
 
 
@@ -201,6 +204,8 @@ class SubmitReviewResponse(BaseModel):
     srs_state: Literal["new", "learning", "review", "mastered"]
     due_at: datetime
     scheduled_label: str
+    # The rating buttons for this card the next time it comes up.
+    next_labels: dict[str, str] = {}
     deck_progress: DeckStatsResponse
 
 
@@ -279,6 +284,7 @@ def _srs_to_response(card: Flashcard) -> FlashcardSrsResponse:
             interval_seconds=card.interval_seconds,
             interval_days=card.interval_days,
         ),
+        next_labels=preview_labels(card),
     )
 
 
@@ -607,6 +613,7 @@ async def submit_flashcard_review(
         srs_state=review_result.srs_state,
         due_at=review_result.due_at,
         scheduled_label=review_result.scheduled_label,
+        next_labels=preview_labels(card),
         deck_progress=_deck_stats_to_response(deck_stats),
     )
 
