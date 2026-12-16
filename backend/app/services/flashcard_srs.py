@@ -24,7 +24,9 @@ MASTERED_INTERVAL_DAYS = 21.0
 LEARNING_AGAIN_SECONDS = 60
 LEARNING_HARD_SECONDS = 6 * 60
 LEARNING_GOOD_SECONDS = 10 * 60
-EASY_INTERVAL_DAYS = 3.0
+# The first interval of a card rated Easy before it has been learned, as in Anki.
+EASY_INTERVAL_DAYS = 4.0
+MINIMUM_EASE = 1.3
 
 
 @dataclass
@@ -65,18 +67,25 @@ def utc_day_bounds(now: datetime | None = None) -> tuple[datetime, datetime]:
 
 
 def format_scheduled_label(*, due_at: datetime, interval_seconds: int | None, interval_days: float) -> str:
-    now = datetime.now(UTC)
-    delta = due_at - now
-    if interval_seconds is not None or delta.total_seconds() < 86400:
-        minutes = max(1, int(delta.total_seconds() // 60))
+    if interval_seconds is not None:
+        # A learning step, counted in minutes from the moment of the review.
+        minutes = max(1, interval_seconds // 60)
         if minutes < 60:
             return f"<{minutes}min" if minutes > 1 else "<1min"
-        hours = max(1, int(minutes // 60))
-        return f"<{hours}h"
+        return f"<{max(1, minutes // 60)}h"
     days = max(1, int(round(interval_days)))
-    if days == 1:
-        return "1d"
-    return f"{days}d"
+    if days < 30:
+        return f"{days}d"
+    if days < 365:
+        return f"{days / 30:.1f}mo".replace(".0mo", "mo")
+    return f"{days / 365:.1f}y".replace(".0y", "y")
+
+
+def _due_in_days(now: datetime, days: float) -> datetime:
+    """When a card with this interval comes back: at the start of that day, not the same
+    hour. A card reviewed late one evening is ready the next morning, as in Anki."""
+    day_start, _ = utc_day_bounds(now)
+    return day_start + timedelta(days=max(1, int(round(days))))
 
 
 def _in_deck(deck_id: uuid.UUID | None):
@@ -432,17 +441,17 @@ def _schedule_learning(*, rating: ReviewRating, now: datetime) -> tuple[SRSState
         return "learning", now + timedelta(seconds=LEARNING_HARD_SECONDS), LEARNING_HARD_SECONDS, 0.0
     if rating == "good":
         return "learning", now + timedelta(seconds=LEARNING_GOOD_SECONDS), LEARNING_GOOD_SECONDS, 0.0
-    return "review", now + timedelta(days=EASY_INTERVAL_DAYS), None, EASY_INTERVAL_DAYS
+    return "review", _due_in_days(now, EASY_INTERVAL_DAYS), None, EASY_INTERVAL_DAYS
 
 
 def _graduate_to_review(*, rating: ReviewRating, ease_factor: float, now: datetime) -> tuple[SRSState, datetime, int | None, float, float]:
     if rating == "easy":
         interval_days = EASY_INTERVAL_DAYS
-        ease_factor = min(ease_factor + 0.15, 3.0)
+        ease_factor = ease_factor + 0.15
     else:
         interval_days = 1.0
     srs_state: SRSState = "mastered" if interval_days >= MASTERED_INTERVAL_DAYS else "review"
-    return srs_state, now + timedelta(days=interval_days), None, interval_days, ease_factor
+    return srs_state, _due_in_days(now, interval_days), None, interval_days, ease_factor
 
 
 def _schedule_review(
@@ -452,20 +461,60 @@ def _schedule_review(
     interval_days: float,
     now: datetime,
 ) -> tuple[SRSState, datetime, int | None, float, float]:
-    if rating == "again":
-        return "learning", now + timedelta(seconds=LEARNING_AGAIN_SECONDS), LEARNING_AGAIN_SECONDS, 0.0, max(1.3, ease_factor - 0.2)
+    """The next interval of a card in day-based review, the way Anki's SM-2 schedule works.
 
+    Hard grows the interval by 1.2 and lowers the ease; Good multiplies it by the ease; Easy
+    multiplies it by the ease and a 1.3 bonus and raises the ease. Intervals are whole days,
+    each answer gives at least a day more than the one below it, and there is no upper limit:
+    1 day, 3 days, 8 days, 20 days, 50 days, and so on for a card always rated Good.
+    """
+    if rating == "again":
+        return (
+            "learning",
+            now + timedelta(seconds=LEARNING_AGAIN_SECONDS),
+            LEARNING_AGAIN_SECONDS,
+            0.0,
+            max(MINIMUM_EASE, ease_factor - 0.2),
+        )
+
+    current = max(1, int(round(interval_days)))
+    hard = max(current + 1, round(current * 1.2))
+    good = max(hard + 1, round(current * ease_factor))
+    easy = max(good + 1, round(current * ease_factor * 1.3))
     if rating == "hard":
-        next_interval = max(1.0, interval_days * 1.2)
-        ease_factor = max(1.3, ease_factor - 0.15)
+        next_interval = float(hard)
+        ease_factor = max(MINIMUM_EASE, ease_factor - 0.15)
     elif rating == "good":
-        next_interval = max(1.0, interval_days * ease_factor)
+        next_interval = float(good)
     else:
-        next_interval = max(1.0, interval_days * ease_factor * 1.3)
-        ease_factor = min(ease_factor + 0.15, 3.0)
+        next_interval = float(easy)
+        ease_factor = ease_factor + 0.15
 
     srs_state: SRSState = "mastered" if next_interval >= MASTERED_INTERVAL_DAYS else "review"
-    return srs_state, now + timedelta(days=next_interval), None, next_interval, ease_factor
+    return srs_state, _due_in_days(now, next_interval), None, next_interval, ease_factor
+
+
+RATINGS: tuple[ReviewRating, ...] = ("again", "hard", "good", "easy")
+
+
+def preview_labels(card: Flashcard, *, now: datetime | None = None) -> dict[str, str]:
+    """When the card would come back for each answer ("<10min", "3d"), without changing it."""
+    now = now or datetime.now(UTC)
+    labels: dict[str, str] = {}
+    for rating in RATINGS:
+        copy = Flashcard(
+            srs_state=card.srs_state,
+            due_at=card.due_at,
+            interval_seconds=card.interval_seconds,
+            interval_days=card.interval_days,
+            ease_factor=card.ease_factor,
+            review_count=card.review_count,
+            lapse_count=card.lapse_count,
+            reps_completed=card.reps_completed,
+            reps_total=card.reps_total,
+        )
+        labels[rating] = apply_review(copy, rating=rating, now=now).scheduled_label
+    return labels
 
 
 def apply_review(card: Flashcard, *, rating: ReviewRating, now: datetime | None = None) -> ReviewResult:
@@ -504,7 +553,7 @@ def apply_review(card: Flashcard, *, rating: ReviewRating, now: datetime | None 
             due_at = now + timedelta(seconds=LEARNING_AGAIN_SECONDS)
             interval_seconds = LEARNING_AGAIN_SECONDS
             interval_days = 0.0
-            ease_factor = max(1.3, ease_factor - 0.2)
+            ease_factor = max(MINIMUM_EASE, ease_factor - 0.2)
         else:
             srs_state, due_at, interval_seconds, interval_days, ease_factor = _schedule_review(
                 rating=rating,

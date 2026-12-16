@@ -42,7 +42,7 @@ def test_again_sends_a_learning_card_back_to_the_first_step() -> None:
 def test_intervals_grow_until_the_card_is_completed() -> None:
     card = _card()
     apply_review(card, rating="easy", now=NOW)
-    assert (card.srs_state, card.interval_days) == ("review", 3.0)
+    assert (card.srs_state, card.interval_days) == ("review", 4.0)
 
     intervals = []
     while card.srs_state != "mastered":
@@ -136,3 +136,42 @@ def test_cards_rated_again_stay_in_todays_queue() -> None:
     fresh = _card()
     fresh.created_at = again.created_at = NOW
     assert sorted([again, fresh], key=_queue_order(NOW)) == [fresh, again]
+
+
+def test_a_card_always_rated_good_comes_back_further_and_further_apart() -> None:
+    card = _card()
+    apply_review(card, rating="good", now=NOW)
+    apply_review(card, rating="good", now=NOW)
+    intervals = [card.interval_days]
+    for _ in range(5):
+        apply_review(card, rating="good", now=NOW)
+        intervals.append(card.interval_days)
+    assert intervals == [1.0, 3.0, 8.0, 20.0, 50.0, 125.0]  # the ease of 2.5 each time
+
+
+def test_each_answer_gives_a_longer_wait_than_the_one_below_it() -> None:
+    waits = []
+    for rating in ("hard", "good", "easy"):
+        card = _card()
+        card.srs_state, card.interval_days = "review", 1.0
+        apply_review(card, rating=rating, now=NOW)
+        waits.append(card.interval_days)
+    assert waits == [2.0, 3.0, 4.0]
+
+
+def test_a_card_comes_back_at_the_start_of_its_day_not_at_the_same_hour() -> None:
+    late = datetime(2026, 1, 1, 22, 30, tzinfo=UTC)
+    card = _card()
+    apply_review(card, rating="good", now=late)
+    apply_review(card, rating="good", now=late)
+    assert card.due_at == datetime(2026, 1, 2, tzinfo=UTC)
+
+
+def test_the_rating_buttons_show_what_each_answer_would_do_to_this_card() -> None:
+    from app.services.flashcard_srs import preview_labels
+
+    card = _card()
+    assert preview_labels(card, now=NOW) == {"again": "<1min", "hard": "<6min", "good": "<10min", "easy": "4d"}
+    card.srs_state, card.interval_days = "review", 8.0
+    assert preview_labels(card, now=NOW) == {"again": "<1min", "hard": "10d", "good": "20d", "easy": "26d"}
+    assert (card.srs_state, card.interval_days) == ("review", 8.0)  # only a preview

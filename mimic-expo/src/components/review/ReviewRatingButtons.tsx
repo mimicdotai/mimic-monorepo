@@ -32,7 +32,7 @@ const RATING_OPTIONS: {
   },
   {
     rating: "easy",
-    intervalLabel: "3d",
+    intervalLabel: "4d",
     label: "Easy",
     color: "#ffffff",
     backgroundColor: "#9b59b6",
@@ -42,11 +42,17 @@ const RATING_OPTIONS: {
 type ReviewRatingButtonsProps = {
   disabled?: boolean;
   onRate: (rating: ReviewRating) => void;
+  /**
+   * When this card would come back for each answer, from the server. Without it (an older
+   * server) the buttons show what the answers do to a brand-new card.
+   */
+  labels?: Partial<Record<ReviewRating, string>> | null;
 };
 
 export function ReviewRatingButtons({
   disabled = false,
   onRate,
+  labels,
 }: ReviewRatingButtonsProps) {
   return (
     <View className="flex-row gap-2 px-4">
@@ -62,7 +68,7 @@ export function ReviewRatingButtons({
             className="text-[11px] font-bold"
             style={{ color: option.color }}
           >
-            {option.intervalLabel}
+            {labels?.[option.rating] ?? option.intervalLabel}
           </Text>
           <Text
             className="mt-1 text-[14px] font-bold"
