@@ -9,7 +9,7 @@ import {
   View,
 } from "react-native";
 
-import type { Playlist } from "../../lib/api/playlists";
+import { isMadeInMimic, type Playlist } from "../../lib/api/playlists";
 
 type PlaylistPickerModalProps = {
   visible: boolean;
@@ -21,6 +21,10 @@ type PlaylistPickerModalProps = {
   isLoadingCounts: boolean;
   onClose: () => void;
   onSelect: (playlistId: string) => void;
+  /** Open the screen that builds a playlist from tags. */
+  onCreate?: () => void;
+  /** Remove a playlist that was made in Mimic. */
+  onDelete?: (playlist: Playlist) => void;
 };
 
 export function PlaylistPickerModal({
@@ -33,6 +37,8 @@ export function PlaylistPickerModal({
   isLoadingCounts,
   onClose,
   onSelect,
+  onCreate,
+  onDelete,
 }: PlaylistPickerModalProps) {
   return (
     <Modal
@@ -103,11 +109,34 @@ export function PlaylistPickerModal({
                     {isSelected ? (
                       <FontAwesome5 name="check" size={16} color="#1DB954" />
                     ) : null}
+                    {onDelete && isMadeInMimic(playlist) ? (
+                      <Pressable
+                        className="ml-2 p-3 active:opacity-70"
+                        onPress={() => onDelete(playlist)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Delete ${playlist.name}`}
+                      >
+                        <FontAwesome5 name="trash" size={15} color="#888888" />
+                      </Pressable>
+                    ) : null}
                   </Pressable>
                 );
               })}
             </ScrollView>
           )}
+          {onCreate ? (
+            <Pressable
+              className="mt-2 flex-row items-center justify-center border border-white py-3 active:opacity-80"
+              onPress={() => {
+                onClose();
+                onCreate();
+              }}
+              accessibilityRole="button"
+            >
+              <FontAwesome5 name="plus" size={13} color="#ffffff" />
+              <Text className="ml-2 text-[15px] font-bold text-white">Generate a playlist</Text>
+            </Pressable>
+          ) : null}
         </Pressable>
       </Pressable>
     </Modal>

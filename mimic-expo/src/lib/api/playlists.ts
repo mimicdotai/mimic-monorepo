@@ -1,3 +1,4 @@
+import { API_BASE_URL } from "../config";
 import { apiFetch } from "./client";
 
 export type Playlist = {
@@ -52,12 +53,27 @@ export type SyncResult = {
   synced_at: string;
 };
 
-export function fetchPlaylists(): Promise<Playlist[]> {
-  return apiFetch<Playlist[]>("/playlists");
+/** A cover kept on Mimic's own server can arrive as a path; make it a full address. */
+export function fullImageUrl(imageUrl: string | null | undefined): string | null {
+  if (!imageUrl) {
+    return null;
+  }
+  return imageUrl.startsWith("/") ? `${API_BASE_URL}${imageUrl}` : imageUrl;
 }
 
-export function fetchPlaylist(playlistId: string): Promise<PlaylistDetail> {
-  return apiFetch<PlaylistDetail>(`/playlists/${playlistId}`);
+/** Whether the playlist was made in Mimic, not brought in from a music service. */
+export function isMadeInMimic(playlist: Pick<Playlist, "spotify_id">): boolean {
+  return playlist.spotify_id.startsWith("mimic.");
+}
+
+export async function fetchPlaylists(): Promise<Playlist[]> {
+  const playlists = await apiFetch<Playlist[]>("/playlists");
+  return playlists.map((playlist) => ({ ...playlist, image_url: fullImageUrl(playlist.image_url) }));
+}
+
+export async function fetchPlaylist(playlistId: string): Promise<PlaylistDetail> {
+  const playlist = await apiFetch<PlaylistDetail>(`/playlists/${playlistId}`);
+  return { ...playlist, image_url: fullImageUrl(playlist.image_url) };
 }
 
 export function syncPlaylists(): Promise<SyncResult> {
@@ -83,4 +99,90 @@ export function fetchStarterPlaylist(): Promise<StarterPlaylist> {
 
 export function saveStarterPlaylist(): Promise<{ saved: boolean; tracks_synced: number }> {
   return apiFetch("/playlists/starter/save", { method: "POST" });
+}
+
+export type GeneratorOptions = {
+  language: string | null;
+  language_name: string;
+  tag_groups: { name: string; tags: string[] }[];
+  levels: { value: string; label: string; hint: string }[];
+  /** Mimic's own covers, the study language's first. */
+  covers: { language: string; image_url: string }[];
+  /** How many songs Mimic can choose from for this language. */
+  pool_size: number;
+  min_songs: number;
+  max_songs: number;
+  default_songs: number;
+};
+
+export type GeneratedTrack = {
+  spotify_track_id: string;
+  name: string;
+  artists: string[];
+  image_url: string | null;
+  /** The picked tags this song fits. */
+  tags: string[];
+};
+
+export type GeneratedPlaylist = {
+  name: string;
+  tracks: GeneratedTrack[];
+  /** How many of the songs fit at least one picked tag. */
+  matched: number;
+  new_words: number;
+  pool_size: number;
+};
+
+/** What can be picked when asking Mimic to build a playlist. */
+export async function fetchGeneratorOptions(): Promise<GeneratorOptions> {
+  const options = await apiFetch<GeneratorOptions>("/playlists/generate/options");
+  return {
+    ...options,
+    covers: options.covers.map((cover) => ({
+      ...cover,
+      image_url: fullImageUrl(cover.image_url) ?? cover.image_url,
+    })),
+  };
+}
+
+/** Pick songs for the choices. Nothing is saved until saveGeneratedPlaylist. */
+export function generatePlaylist(choices: {
+  tags: string[];
+  level: string;
+  count: number;
+  seed: number;
+}): Promise<GeneratedPlaylist> {
+  return apiFetch<GeneratedPlaylist>("/playlists/generate", {
+    method: "POST",
+    body: JSON.stringify(choices),
+  });
+}
+
+/** Send a picture (JPEG, base64) to use as the cover; returns its id and address. */
+export async function uploadPlaylistCover(
+  imageBase64: string,
+): Promise<{ cover_id: string; image_url: string }> {
+  const cover = await apiFetch<{ cover_id: string; image_url: string }>("/playlists/generate/cover", {
+    method: "POST",
+    body: JSON.stringify({ image_base64: imageBase64 }),
+  });
+  return { ...cover, image_url: fullImageUrl(cover.image_url) ?? cover.image_url };
+}
+
+export async function saveGeneratedPlaylist(body: {
+  track_ids: string[];
+  tags: string[];
+  cover_language?: string | null;
+  cover_id?: string | null;
+}): Promise<Playlist> {
+  const saved = await apiFetch<{ playlist: Playlist }>("/playlists/generate/save", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  return { ...saved.playlist, image_url: fullImageUrl(saved.playlist.image_url) };
+}
+
+/** Remove a playlist made in Mimic. */
+export function deleteGeneratedPlaylist(playlistId: string): Promise<void> {
+  return apiFetch<void>(`/playlists/${playlistId}`, { method: "DELETE" });
 }

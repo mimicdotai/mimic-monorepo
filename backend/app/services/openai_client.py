@@ -285,3 +285,57 @@ async def generate_lyric_line_translations(
     if not isinstance(translations, dict):
         raise OpenAIError(status_code=502, message="OpenAI returned an unreadable translation")
     return {str(key): value for key, value in translations.items() if isinstance(value, str)}
+
+
+async def generate_song_tags(
+    *,
+    songs: list[dict],
+    allowed_tags: list[str],
+    language_name: str,
+) -> dict[str, list[str]]:
+    """Say what kind of song each one is. ``songs`` is [{"id", "title", "artist"}]; returns {id: [tags]}."""
+    settings = get_settings()
+    if not settings.openai_compatible_key:
+        raise OpenAIError(status_code=503, message="OpenAI is not configured")
+
+    system_prompt = (
+        f"You label {language_name}-language songs for a music app. For every song pick the tags, "
+        "from the allowed list only, that clearly describe it: its style, mood, era (by first release) "
+        "and where it is from. 'Popular' means widely known hits; 'Classics' means long-loved songs; "
+        "'Clear vocals' and 'Easy to sing along' mean the words are sung clearly and at an easy pace. "
+        "Use only what you know about the song; a song you do not recognise gets an empty list. "
+        'Return ONLY valid JSON of the form {"tags": {"<id>": ["<tag>", ...]}} with one entry per song id.'
+    )
+    payload = {
+        "model": settings.model_name,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {
+                "role": "user",
+                "content": json.dumps({"allowed_tags": allowed_tags, "songs": songs}, ensure_ascii=False),
+            },
+        ],
+        "response_format": {"type": "json_object"},
+    }
+    try:
+        async with httpx.AsyncClient(timeout=settings.openai_request_timeout_seconds) as client:
+            response = await client.post(f"{_base_url()}/chat/completions", headers=_headers(), json=payload)
+    except httpx.TimeoutException as exc:
+        raise OpenAIError(status_code=504, message="OpenAI request timed out") from exc
+    except httpx.HTTPError as exc:
+        raise OpenAIError(status_code=502, message="OpenAI request failed") from exc
+    if response.is_error:
+        logger.error("OpenAI tag request failed (%s): %s", response.status_code, response.text[:500])
+        raise OpenAIError(status_code=502, message="OpenAI request failed")
+    try:
+        data = json.loads(response.json()["choices"][0]["message"]["content"])
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise OpenAIError(status_code=502, message="OpenAI returned unreadable tags") from exc
+    tags = data.get("tags") if isinstance(data, dict) else None
+    if not isinstance(tags, dict):
+        raise OpenAIError(status_code=502, message="OpenAI returned unreadable tags")
+    return {
+        str(key): [tag for tag in value if isinstance(tag, str)]
+        for key, value in tags.items()
+        if isinstance(value, list)
+    }

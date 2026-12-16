@@ -318,7 +318,10 @@ async def sync_user_playlists(session: AsyncSession, user_id: uuid.UUID) -> dict
         synced_playlists += 1
         logger.info("Synced %d tracks for %s", position, playlist_name)
 
-    removed_spotify_ids = existing_spotify_ids - spotify_ids
+    # A playlist made in Mimic is not on Spotify and must not be mistaken for a removed one.
+    removed_spotify_ids = {
+        playlist_id for playlist_id in existing_spotify_ids - spotify_ids if not playlist_id.startswith("mimic.")
+    }
     if removed_spotify_ids:
         logger.info("Removing %d playlists no longer on Spotify", len(removed_spotify_ids))
         await session.execute(

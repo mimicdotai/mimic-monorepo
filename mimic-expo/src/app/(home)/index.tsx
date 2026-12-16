@@ -35,6 +35,7 @@ import {
   type SupportedLanguage,
 } from "../../lib/api/languages";
 import {
+  deleteGeneratedPlaylist,
   fetchPlaylist,
   fetchPlaylists,
   fetchStarterPlaylist,
@@ -523,6 +524,29 @@ export default function HomeScreen() {
     }
   }, [filteredTrackCounts, loadFilteredPlaylistCounts, playlists]);
 
+  const handleDeletePlaylist = useCallback(
+    (playlist: Playlist) => {
+      Alert.alert(
+        "Delete playlist?",
+        `"${playlist.name}" is removed from Mimic. Cards you made from its songs stay.`,
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Delete",
+            style: "destructive",
+            onPress: () => {
+              setPlaylistModalVisible(false);
+              deleteGeneratedPlaylist(playlist.id)
+                .then(() => loadHomeData())
+                .catch(() => Alert.alert("Could not delete", "Please try again."));
+            },
+          },
+        ],
+      );
+    },
+    [loadHomeData],
+  );
+
   const handlePlaylistSelect = useCallback(
     async (playlistId: string) => {
       try {
@@ -826,6 +850,8 @@ export default function HomeScreen() {
         isLoadingCounts={isLoadingPlaylistCounts}
         onClose={() => setPlaylistModalVisible(false)}
         onSelect={handlePlaylistSelect}
+        onCreate={() => router.push("/generate-playlist")}
+        onDelete={handleDeletePlaylist}
       />
 
       <StatusBar style="light" />

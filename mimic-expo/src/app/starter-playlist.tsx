@@ -228,6 +228,27 @@ export default function StarterPlaylistScreen() {
             </>
           )}
         </Pressable>
+        <View className="my-3 flex-row items-center">
+          <View className="h-px flex-1 bg-[#333333]" />
+          <Text className="mx-3 text-[13px] font-bold text-[#888888]">or</Text>
+          <View className="h-px flex-1 bg-[#333333]" />
+        </View>
+        <Pressable
+          className="items-center border border-white py-4 active:opacity-80"
+          disabled={isSaving}
+          onPress={() =>
+            router.push({
+              pathname: "/generate-playlist",
+              params: isOnboarding ? { onboarding: "1" } : {},
+            })
+          }
+          accessibilityRole="button"
+        >
+          <Text className="text-[18px] font-bold text-white">Generate a playlist for me</Text>
+        </Pressable>
+        <Text className="mt-2 text-center text-[13px] leading-5 text-[#888888]">
+          Pick the music you like and your level. Mimic builds the playlist.
+        </Text>
         <Pressable
           className="mt-1 items-center py-4 active:opacity-70"
           disabled={isSaving}

@@ -183,3 +183,19 @@ def starter_cover_url(playlist_id: str | None) -> str | None:
         if parse_youtube_playlist_id(value) == youtube_id and starter_cover_path(language):
             return f"{base}/starter-covers/{language.lower()}.jpg"
     return None
+
+
+def starter_cover_languages() -> list[str]:
+    """The languages a cover has been drawn for."""
+    return sorted(path.stem for path in STARTER_COVERS_DIR.glob("??.jpg"))
+
+
+def public_image_url(image_url: str | None) -> str | None:
+    """A cover stored as a path on this server ("/starter-covers/it.jpg"), as a full address.
+
+    Left as a path when the server's public address is not set; the app then adds its own.
+    """
+    if not image_url or not image_url.startswith("/"):
+        return image_url
+    base = (get_settings().public_api_url or "").rstrip("/")
+    return f"{base}{image_url}" if base else image_url
