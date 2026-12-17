@@ -29,3 +29,9 @@ def test_spotify_track_fields() -> None:
     }
     assert map_spotify_track({"id": None, "name": "x"}) is None
     assert map_spotify_track({"id": "a", "name": "x", "is_local": True}) is None
+
+
+def test_apple_music_has_a_fallback_search_for_every_language() -> None:
+    from app.services.song_discovery import APPLE_SEARCH_TERMS
+
+    assert SUPPORTED_LANGUAGE_CODES <= set(APPLE_SEARCH_TERMS)

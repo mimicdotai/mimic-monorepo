@@ -411,6 +411,8 @@ class GenerateResponse(BaseModel):
     matched: int
     new_words: int
     pool_size: int
+    # More songs are still being looked up: generating again shortly has more to pick from.
+    searching: bool = False
 
 
 class SaveGeneratedRequest(BaseModel):
@@ -447,7 +449,7 @@ class CoverUploadResponse(BaseModel):
 
 
 # How long building a playlist may wait for new songs to be found.
-DISCOVERY_WAIT_SECONDS = 20.0
+DISCOVERY_WAIT_SECONDS = 40.0
 MAX_COVER_BYTES = 600_000
 MAX_COVERS_PER_USER = 30
 
@@ -507,7 +509,10 @@ async def generate_playlist(
     service = current_user.music_service
 
     def too_few_new(songs: list) -> bool:
-        return sum(1 for song in songs if not song.owned) < count * 2
+        return new_songs(songs) < count * 2
+
+    def new_songs(songs: list) -> int:
+        return sum(1 for song in songs if not song.owned)
 
     if too_few_new(pool):
         if song_discovery.is_searching(service, language):
@@ -519,14 +524,24 @@ async def generate_playlist(
                 if not too_few_new(pool):
                     break
         else:
-            await song_discovery.discover(session, current_user, language, max_seconds=DISCOVERY_WAIT_SECONDS)
+            await song_discovery.discover(
+                session,
+                current_user,
+                language,
+                max_seconds=DISCOVERY_WAIT_SECONDS,
+                enough=count * 2 - new_songs(pool),
+            )
             pool = await generator.load_pool(session, current_user, language)
             # Whatever was not reached in that time is looked up after answering.
             background_tasks.add_task(song_discovery.discover_task, current_user.id, language)
+    searching = song_discovery.is_searching(service, language) or bool(
+        await song_discovery.songs_waiting_for_lyrics(session, service, language)
+    )
     if not pool:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Mimic does not know any songs in this language yet",
+            detail=("Still looking for songs. " if searching else "No songs found. ")
+            + await song_discovery.why_empty(session, service, language),
         )
     tags = [tag for tag in payload.tags if tag in generator.all_tags(language)]
     if tags:
@@ -557,6 +572,7 @@ async def generate_playlist(
             session, current_user, language, [song.spotify_track_id for song in songs]
         ),
         pool_size=len(pool),
+        searching=searching,
     )
 
 

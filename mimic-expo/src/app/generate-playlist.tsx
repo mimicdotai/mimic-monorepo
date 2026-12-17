@@ -186,7 +186,9 @@ export default function GeneratePlaylistScreen() {
       Alert.alert(
         "Could not make the playlist",
         error instanceof ApiError && error.status === 404
-          ? "Mimic does not know any songs in this language yet. Add the starter playlist first."
+          ? error.message.startsWith("Still looking")
+            ? `Mimic is still looking for songs in this language. Please try again in a minute.\n\n${error.message}`
+            : `Mimic could not find songs with lyrics in this language.\n\n${error.message}`
           : "Something went wrong. Please try again.",
       );
     } finally {
@@ -312,13 +314,14 @@ export default function GeneratePlaylistScreen() {
     options.covers.find((cover) => cover.language === coverLanguage)?.image_url ?? null;
   const coverUri = coverKind === "upload" && upload ? upload.uri : artUrl;
   const levelHint = options.levels.find((item) => item.value === level)?.hint ?? "";
-  const hasSongs = options.pool_size > 0;
 
   if (result) {
     const fitsNote =
-      picked.length > 0 && result.matched < result.tracks.length
-        ? `${result.matched} of ${result.tracks.length} songs fit your tags. Mimic knows ${result.pool_size} ${options.language_name} songs so far, so the rest are picked for your level.`
-        : null;
+      result.searching && result.tracks.length < count
+        ? `Mimic found ${result.tracks.length} songs so far and is still looking for more. Tap "Generate again" in a minute for a longer list.`
+        : picked.length > 0 && result.matched < result.tracks.length
+          ? `${result.matched} of ${result.tracks.length} songs fit your tags. Mimic knows ${result.pool_size} ${options.language_name} songs so far, so the rest are picked for your level.`
+          : null;
     return (
       <View
         className="flex-1 bg-black"
@@ -478,12 +481,6 @@ export default function GeneratePlaylistScreen() {
         <Text className="mt-2 text-[16px] leading-6 text-[#888888]">
           Tell Mimic what you like. We pick {options.language_name} songs you can learn from.
         </Text>
-        {!hasSongs ? (
-          <Text className="mt-4 border border-[#333333] p-3 text-[14px] leading-5 text-[#cccccc]">
-            Mimic does not know any {options.language_name} songs yet. Add the starter playlist or
-            your own playlists first, then come back.
-          </Text>
-        ) : null}
 
         {options.tag_groups.map((group) => (
           <View key={group.name}>
@@ -628,8 +625,8 @@ export default function GeneratePlaylistScreen() {
 
       <View className="px-5 pb-4 pt-2">
         <Pressable
-          className={`items-center py-4 active:opacity-90 ${hasSongs ? "bg-[#1DB954]" : "bg-[#333333]"}`}
-          disabled={!hasSongs || isGenerating || isUploading}
+          className="items-center bg-[#1DB954] py-4 active:opacity-90"
+          disabled={isGenerating || isUploading}
           onPress={generate}
           accessibilityRole="button"
         >
@@ -641,7 +638,7 @@ export default function GeneratePlaylistScreen() {
         </Pressable>
         {isGenerating ? (
           <Text className="mt-2 text-center text-[13px] text-[#888888]">
-            Picking songs. The first time can take up to half a minute.
+            Finding songs. The first time can take up to a minute.
           </Text>
         ) : null}
       </View>

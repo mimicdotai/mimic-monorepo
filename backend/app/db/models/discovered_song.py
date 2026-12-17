@@ -41,3 +41,5 @@ class DiscoveryRun(Base):
     language: Mapped[str] = mapped_column(String(8), primary_key=True)
     ran_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     found: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # What the service answered when nothing could be read, for telling the learner why.
+    note: Mapped[str | None] = mapped_column(String(200))

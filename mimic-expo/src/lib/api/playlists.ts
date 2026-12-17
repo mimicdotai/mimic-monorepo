@@ -133,6 +133,8 @@ export type GeneratedPlaylist = {
   matched: number;
   new_words: number;
   pool_size: number;
+  /** More songs are still being looked up on the server. */
+  searching?: boolean;
 };
 
 /** What can be picked when asking Mimic to build a playlist. */
