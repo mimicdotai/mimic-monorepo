@@ -42,7 +42,7 @@ from app.services.word_types import (
 )
 from app.services.word_match import find_literal_match, find_translation_matches, has_content_word
 
-from app.services.lyric_timing import parse_synced_lyrics  # noqa: E402
+from app.services.lyric_timing import line_timings  # noqa: E402
 
 router = APIRouter(prefix="/lyrics", tags=["lyrics"])
 logger = logging.getLogger(__name__)
@@ -379,9 +379,12 @@ async def get_track_lyrics_timings(
 ):
     """When each line is sung, for jumping to that moment. Empty when no timed lyrics exist."""
     result = await session.execute(
-        select(TrackLyrics.synced_lyrics).where(TrackLyrics.spotify_track_id == spotify_track_id)
+        select(TrackLyrics.lyrics_body, TrackLyrics.synced_lyrics).where(
+            TrackLyrics.spotify_track_id == spotify_track_id
+        )
     )
-    timed = parse_synced_lyrics(result.scalars().first())
+    row = result.first()
+    timed = line_timings(row[0], row[1]) if row else []
     return LyricsTimingsResponse(
         spotify_track_id=spotify_track_id,
         synced=bool(timed),
