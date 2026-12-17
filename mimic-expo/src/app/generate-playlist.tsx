@@ -28,6 +28,7 @@ import {
   type GeneratorOptions,
   type PlaylistExport,
 } from "../lib/api/playlists";
+import { saveJpegPicture } from "../lib/media/gallery";
 import { useMusicService, type MusicService } from "../lib/music/service";
 import { setSelectedPlaylistId } from "../lib/onboarding/preferences";
 
@@ -44,7 +45,7 @@ const SERVICE_NAMES: Record<MusicService, string> = {
 };
 
 /** Tell the person how the copy to their music service went, then carry on. */
-function reportExport(outcome: PlaylistExport, onDone: () => void) {
+function reportExport(outcome: PlaylistExport, onDone: () => void, coverNote = "") {
   const service = SERVICE_NAMES[outcome.service];
   let title = `Saved to ${service}`;
   let message = `The playlist is in Mimic and in your ${service} library.`;
@@ -60,7 +61,26 @@ function reportExport(outcome: PlaylistExport, onDone: () => void) {
     title = "Saved in Mimic only";
     message = `${service} could not take the playlist right now. Your playlist is in Mimic.`;
   }
-  Alert.alert(title, message, [{ text: "OK", onPress: onDone }], { cancelable: false });
+  Alert.alert(title, `${message}${coverNote ? `\n\n${coverNote}` : ""}`, [{ text: "OK", onPress: onDone }], {
+    cancelable: false,
+  });
+}
+
+/** Apple Music takes no cover from other apps, so the picture goes to the phone's photos. */
+const COVER_SAVED_NOTE =
+  "The cover is in your photos. To use it, open the playlist in Apple Music, tap the three dots, then Edit, then the cover.";
+const COVER_DENIED_NOTE = "The cover was not saved because Mimic may not add to your photos.";
+const COVER_FAILED_NOTE = "The cover could not be saved to your photos.";
+
+async function downloadCover(uri: string | null): Promise<string> {
+  if (!uri) {
+    return COVER_FAILED_NOTE;
+  }
+  try {
+    return (await saveJpegPicture(uri)) === "saved" ? COVER_SAVED_NOTE : COVER_DENIED_NOTE;
+  } catch {
+    return COVER_FAILED_NOTE;
+  }
 }
 
 function goHome() {
@@ -136,7 +156,9 @@ export default function GeneratePlaylistScreen() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [alsoSave, setAlsoSave] = useState(false);
-  const serviceName = SERVICE_NAMES[useMusicService()];
+  const [saveCover, setSaveCover] = useState(false);
+  const musicService = useMusicService();
+  const serviceName = SERVICE_NAMES[musicService];
 
   useEffect(() => {
     let cancelled = false;
@@ -243,13 +265,25 @@ export default function GeneratePlaylistScreen() {
       });
       // Home opens on the playlist that was just made.
       await setSelectedPlaylistId(saved.playlist.id);
+      const artCover =
+        options?.covers.find((cover) => cover.language === coverLanguage)?.image_url ?? null;
+      const coverNote =
+        saveCover && musicService === "apple_music"
+          ? await downloadCover(useUpload ? upload.uri : artCover)
+          : "";
       const outcome = saved.export;
       if (!outcome) {
-        goHome();
+        if (coverNote) {
+          Alert.alert("Added to Mimic", coverNote, [{ text: "OK", onPress: goHome }], {
+            cancelable: false,
+          });
+        } else {
+          goHome();
+        }
         return;
       }
       if (outcome.status !== "needs_permission" || outcome.service !== "youtube_music") {
-        reportExport(outcome, goHome);
+        reportExport(outcome, goHome, coverNote);
         return;
       }
       // Google asks once, on its own page, before Mimic may add playlists.
@@ -299,7 +333,7 @@ export default function GeneratePlaylistScreen() {
     } finally {
       setIsSaving(false);
     }
-  }, [alsoSave, coverKind, coverLanguage, isSaving, picked, result, upload]);
+  }, [alsoSave, coverKind, coverLanguage, isSaving, musicService, options, picked, result, saveCover, upload]);
 
   if (!options) {
     return (
@@ -428,6 +462,29 @@ export default function GeneratePlaylistScreen() {
               Also save it to my {serviceName} library
             </Text>
           </Pressable>
+          {musicService === "apple_music" ? (
+            <Pressable
+              className="mb-3 flex-row items-center py-2 active:opacity-80"
+              disabled={isSaving}
+              onPress={() => setSaveCover((current) => !current)}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: saveCover }}
+            >
+              <View
+                className={`h-6 w-6 items-center justify-center border ${
+                  saveCover ? "border-white bg-white" : "border-[#888888]"
+                }`}
+              >
+                {saveCover ? <FontAwesome5 name="check" size={13} color="#000000" /> : null}
+              </View>
+              <View className="ml-3 flex-1">
+                <Text className="text-[15px] text-white">Download the cover to my photos</Text>
+                <Text className="mt-1 text-[13px] text-[#888888]">
+                  Apple Music does not let Mimic set the cover, so you add it there yourself.
+                </Text>
+              </View>
+            </Pressable>
+          ) : null}
           <Pressable
             className="items-center bg-[#1DB954] py-4 active:opacity-90"
             disabled={isSaving || isGenerating}

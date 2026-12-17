@@ -1,5 +1,6 @@
 import { Asset as BundledAsset } from "expo-asset";
-import { Asset as LibraryAsset, requestPermissionsAsync } from "expo-media-library";
+
+import { savePictureFile, type SaveResult } from "../media/gallery";
 
 export type Wallpaper = {
   /** The streak day drawn into the picture, which is also what unlocks it. */
@@ -48,9 +49,8 @@ export function rewardDays(streak: {
   return streak.days_active ?? Math.max(streak.longest_streak ?? 0, streak.current_streak);
 }
 
-export type SaveResult = "saved" | "denied";
+export type { SaveResult };
 
-/** Copy a wallpaper into the phone's photo gallery. */
 /**
  * A real file holding the wallpaper. In an installed Android app a bundled picture is an app
  * resource known only by name, and expo-asset reports that name as if it were the file, so the
@@ -74,25 +74,7 @@ async function wallpaperFileUri(wallpaper: Wallpaper): Promise<string> {
   return copy.localUri;
 }
 
+/** Copy a wallpaper into the phone's photo gallery. */
 export async function saveWallpaper(wallpaper: Wallpaper): Promise<SaveResult> {
-  const fileUri = await wallpaperFileUri(wallpaper);
-  try {
-    // Recent Android versions let an app add its own pictures without asking.
-    await LibraryAsset.create(fileUri);
-    return "saved";
-  } catch (error) {
-    // Older Android versions need the storage permission first.
-    let granted = false;
-    try {
-      granted = (await requestPermissionsAsync(true, ["photo"])).granted;
-    } catch {
-      // Nothing to ask for on this Android version: the first failure is the real one.
-      throw error;
-    }
-    if (!granted) {
-      return "denied";
-    }
-    await LibraryAsset.create(fileUri);
-    return "saved";
-  }
+  return savePictureFile(await wallpaperFileUri(wallpaper));
 }
