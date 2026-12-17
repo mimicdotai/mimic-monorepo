@@ -261,7 +261,7 @@ _APPLE_MUSIC_PLAYER_PAGE = """<!doctype html>
 </head>
 <body>
 <script>
-// The app drives this page: mimicConfigure(developerToken, userToken), then
+// The app drives this page: mimicConfigure(developerToken, userToken, explicitAllowed), then
 // mimicPlay(songId, seconds, nonce) and mimicPause(). It has nothing to show: it only plays.
 var music = null, kitLoaded = false, tokens = null, configuring = null;
 var currentId = null, watcher = null;
@@ -280,6 +280,12 @@ function configure() {
     }).then(function () {
       music = MusicKit.getInstance();
       music.musicUserToken = tokens.user;
+      // This page never sees Apple's sign-in window, so the player does not know whether the
+      // account plays songs marked explicit and guesses by country. Tell it what Apple said
+      // when the account was connected; when that is not known the guess stands.
+      if (typeof tokens.explicitAllowed === "boolean") {
+        try { music.restrictedEnabled = !tokens.explicitAllowed; } catch (error) {}
+      }
       music.addEventListener("mediaPlaybackError", function (event) {
         report({ type: "error", reason: "playback", detail: String((event && (event.name || event.message)) || "") });
       });
@@ -301,8 +307,8 @@ setInterval(function () {
     report({ type: "time", seconds: music.currentPlaybackTime, playing: music.playbackState === 2 });
   }
 }, 250);
-window.mimicConfigure = function (developerToken, userToken) {
-  tokens = { developer: developerToken, user: userToken };
+window.mimicConfigure = function (developerToken, userToken, explicitAllowed) {
+  tokens = { developer: developerToken, user: userToken, explicitAllowed: explicitAllowed };
 };
 window.mimicPlay = function (songId, seconds, nonce) {
   if (watcher) { clearInterval(watcher); watcher = null; }

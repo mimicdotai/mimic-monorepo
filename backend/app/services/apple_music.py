@@ -118,7 +118,13 @@ async def fetch_storefront(music_user_token: str) -> str | None:
     return rows[0].get("id") if rows else None
 
 
-async def save_music_user_token(session: AsyncSession, user_id: uuid.UUID, music_user_token: str) -> None:
+async def save_music_user_token(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    music_user_token: str,
+    *,
+    explicit_restricted: bool | None = None,
+) -> None:
     storefront = await fetch_storefront(music_user_token)
     credential = await session.scalar(
         select(AppleMusicCredential).where(AppleMusicCredential.user_id == user_id)
@@ -128,6 +134,8 @@ async def save_music_user_token(session: AsyncSession, user_id: uuid.UUID, music
         session.add(credential)
     credential.music_user_token = encrypt_token(music_user_token)
     credential.storefront = storefront
+    if explicit_restricted is not None:
+        credential.explicit_allowed = not explicit_restricted
     await session.commit()
 
 

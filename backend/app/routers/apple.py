@@ -223,11 +223,20 @@ button.addEventListener("click", async () => {
   try {
     const token = await MusicKit.getInstance().authorize();
     if (!token) throw new Error("no token");
+    // Apple's sign-in window says whether this account plays songs marked explicit, and the
+    // player keeps that under a name ending in ".itre". Nothing is kept when Apple did not say.
+    let restricted = null;
+    try {
+      for (let index = 0; index < localStorage.length; index += 1) {
+        const name = localStorage.key(index);
+        if (name && name.endsWith(".itre")) { restricted = localStorage.getItem(name) === "1"; }
+      }
+    } catch (error) {}
     say("Saving…");
     const response = await fetch("/auth/apple-music/token", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ticket: ticket, music_user_token: token }),
+      body: JSON.stringify({ ticket: ticket, music_user_token: token, explicit_restricted: restricted }),
     });
     if (!response.ok) throw new Error("save failed");
     say("Connected. Returning to Mimic…");
@@ -263,6 +272,8 @@ def apple_music_connect_page(ticket: Annotated[str, Query()]):
 class MusicUserTokenRequest(BaseModel):
     ticket: str
     music_user_token: str = Field(min_length=10, max_length=4000)
+    # Whether the account refuses songs marked explicit; None when Apple did not say.
+    explicit_restricted: bool | None = None
 
 
 @router.post("/apple-music/token", status_code=status.HTTP_204_NO_CONTENT)
@@ -278,7 +289,9 @@ async def save_apple_music_token(
     account_id = uuid.UUID(user_id)
     if await session.scalar(select(User.id).where(User.id == account_id)) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found")
-    await save_music_user_token(session, account_id, body.music_user_token)
+    await save_music_user_token(
+        session, account_id, body.music_user_token, explicit_restricted=body.explicit_restricted
+    )
     logger.info("Apple Music connected for user %s", account_id)
     background_tasks.add_task(sync_user_playlists_task, account_id)
 
@@ -301,6 +314,8 @@ async def apple_music_done(
 class PlayerTokensResponse(BaseModel):
     developer_token: str
     music_user_token: str
+    # The account's own setting for songs marked explicit, when known.
+    explicit_allowed: bool | None = None
 
 
 @router.get("/apple-music/player-tokens", response_model=PlayerTokensResponse)
@@ -321,4 +336,5 @@ async def apple_music_player_tokens(
     return PlayerTokensResponse(
         developer_token=token,
         music_user_token=decrypt_token(credential.music_user_token),
+        explicit_allowed=credential.explicit_allowed,
     )
