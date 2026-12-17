@@ -26,6 +26,7 @@ from app.services.playlists import (
 )
 from app.services.spotify_tokens import get_valid_spotify_access_token
 from app.services.song_knowledge import count_known, learner_card_words, song_words
+from app.services import playlist_export
 from app.services import playlist_generator as generator
 from app.services.starter_playlists import (
     public_image_url,
@@ -418,10 +419,21 @@ class SaveGeneratedRequest(BaseModel):
     # One of Mimic's own covers, by the language it was drawn for; or an uploaded one.
     cover_language: str | None = None
     cover_id: uuid.UUID | None = None
+    # Also make a copy in the learner's own Spotify, Apple Music or YouTube Music.
+    also_save_to_service: bool = False
+
+
+class ExportResponse(BaseModel):
+    # saved, needs_permission, limit or failed
+    status: str
+    service: str
+    added: int = 0
+    total: int = 0
 
 
 class SaveGeneratedResponse(BaseModel):
     playlist: PlaylistResponse
+    export: ExportResponse | None = None
 
 
 class CoverUploadRequest(BaseModel):
@@ -591,7 +603,30 @@ async def save_generated_playlist(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="None of the songs could be added")
     response = PlaylistResponse.model_validate(playlist, from_attributes=True)
     response.image_url = public_image_url(response.image_url)
-    return SaveGeneratedResponse(playlist=response)
+    export: ExportResponse | None = None
+    if payload.also_save_to_service:
+        export = ExportResponse(**vars(await playlist_export.export_playlist(session, current_user, playlist)))
+    return SaveGeneratedResponse(playlist=response, export=export)
+
+
+@router.post("/{playlist_id}/export", response_model=ExportResponse)
+async def export_generated_playlist(
+    playlist_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Copy a playlist made in Mimic to the learner's own music service."""
+    playlist = await session.scalar(
+        select(Playlist).where(Playlist.id == playlist_id, Playlist.user_id == current_user.id)
+    )
+    if playlist is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Playlist not found")
+    if not generator.is_generated(playlist.spotify_id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only playlists made in Mimic can be saved this way",
+        )
+    return ExportResponse(**vars(await playlist_export.export_playlist(session, current_user, playlist)))
 
 
 @router.delete("/{playlist_id}", status_code=status.HTTP_204_NO_CONTENT)

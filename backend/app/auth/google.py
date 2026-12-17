@@ -15,6 +15,8 @@ GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
 # Identity, plus read-only access to YouTube (playlists and liked songs). Nothing can be changed.
 GOOGLE_SCOPES = "openid email profile https://www.googleapis.com/auth/youtube.readonly"
 YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
+# Asked for only when a learner chooses to save a playlist made in Mimic to YouTube Music.
+YOUTUBE_WRITE_SCOPE = "https://www.googleapis.com/auth/youtube"
 
 OAUTH_STATE_SUBJECT = "google_oauth_state"
 OAUTH_STATE_TTL_MINUTES = 10
@@ -35,11 +37,16 @@ def google_callback_url(settings: Settings) -> str:
     return f"{base}/auth/google/callback"
 
 
-def build_google_authorization_url(*, redirect_uri: str | None = None) -> str:
+def build_google_authorization_url(
+    *, redirect_uri: str | None = None, playlist_access_for: str | None = None, login_hint: str | None = None
+) -> str:
+    """Google's sign-in page. With playlist_access_for (a user id) it also asks to add playlists."""
     settings = _require(get_settings())
     extra_claims: dict[str, str] = {"nonce": secrets.token_urlsafe(16)}
     if redirect_uri is not None:
         extra_claims["redirect_uri"] = validate_redirect_uri(redirect_uri)
+    if playlist_access_for is not None:
+        extra_claims["playlist_access_for"] = playlist_access_for
     state = create_access_token(
         subject=OAUTH_STATE_SUBJECT,
         extra_claims=extra_claims,
@@ -49,7 +56,7 @@ def build_google_authorization_url(*, redirect_uri: str | None = None) -> str:
         "client_id": settings.google_client_id,
         "redirect_uri": google_callback_url(settings),
         "response_type": "code",
-        "scope": GOOGLE_SCOPES,
+        "scope": f"{GOOGLE_SCOPES} {YOUTUBE_WRITE_SCOPE}" if playlist_access_for else GOOGLE_SCOPES,
         # "offline" plus "consent" makes Google hand out a refresh token every time, so the
         # playlists can be re-read later without asking the person to sign in again.
         "access_type": "offline",
@@ -57,7 +64,14 @@ def build_google_authorization_url(*, redirect_uri: str | None = None) -> str:
         "include_granted_scopes": "true",
         "state": state,
     }
+    if login_hint:
+        params["login_hint"] = login_hint
     return f"{GOOGLE_AUTH_URL}?{urlencode(params)}"
+
+
+def playlist_access_user_id(state: str) -> str | None:
+    """Whose request to add playlists this sign-in answers, if it is one."""
+    return decode_access_token(state).get("playlist_access_for")
 
 
 def parse_google_state(state: str) -> str | None:
@@ -119,4 +133,9 @@ async def fetch_google_profile(access_token: str) -> dict:
 
 def granted_youtube_access(token_data: dict) -> bool:
     """Whether the person left the YouTube box ticked on Google's consent screen."""
-    return YOUTUBE_SCOPE in (token_data.get("scope") or "").split()
+    scopes = (token_data.get("scope") or "").split()
+    return YOUTUBE_SCOPE in scopes or YOUTUBE_WRITE_SCOPE in scopes
+
+
+def granted_playlist_access(token_data: dict) -> bool:
+    return YOUTUBE_WRITE_SCOPE in (token_data.get("scope") or "").split()

@@ -195,7 +195,17 @@ async def save_google_tokens(session: AsyncSession, user_id: uuid.UUID, token_da
     credential.expires_at = expires_at
     if token_data.get("refresh_token"):
         credential.refresh_token = encrypt_token(token_data["refresh_token"])
+    if token_data.get("scope"):
+        credential.scopes = token_data["scope"]
     await session.commit()
+
+
+async def exported_playlist_ids(session: AsyncSession, user_id: uuid.UUID) -> set[str]:
+    """Ids, on the music service, of the copies of playlists this person made in Mimic."""
+    rows = await session.execute(
+        select(Playlist.exported_id).where(Playlist.user_id == user_id, Playlist.exported_id.is_not(None))
+    )
+    return set(rows.scalars().all())
 
 
 async def has_youtube_music(session: AsyncSession, user_id: uuid.UUID) -> bool:
@@ -351,10 +361,12 @@ async def sync_youtube_music_playlists(session: AsyncSession, user_id: uuid.UUID
             else:
                 raise
 
+        # A copy of a playlist made in Mimic is already shown as that playlist.
+        exported = await exported_playlist_ids(session, user_id)
         for data in playlists:
             youtube_id = data.get("id")
             snippet = data.get("snippet") or {}
-            if not youtube_id:
+            if not youtube_id or youtube_id in exported:
                 continue
             try:
                 songs = await _playlist_songs(client, access_token, youtube_id)

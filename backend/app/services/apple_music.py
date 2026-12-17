@@ -195,10 +195,14 @@ async def sync_apple_music_playlists(session: AsyncSession, user_id: uuid.UUID) 
                 raise ValueError("Apple Music access has expired. Sign in again to reconnect.") from exc
             raise
 
+        from app.services.youtube_music import exported_playlist_ids
+
+        # A copy of a playlist made in Mimic is already shown as that playlist.
+        exported = await exported_playlist_ids(session, user_id)
         for data in playlists:
             attributes = data.get("attributes") or {}
             apple_id = data.get("id")
-            if not apple_id:
+            if not apple_id or apple_id in exported:
                 continue
             try:
                 items = await _get_all(

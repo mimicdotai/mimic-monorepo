@@ -18,13 +18,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { OnboardingProgress } from "../components/onboarding/OnboardingProgress";
 import { ApiError } from "../lib/api/client";
 import {
+  allowYouTubePlaylists,
+  exportGeneratedPlaylist,
   fetchGeneratorOptions,
   generatePlaylist,
   saveGeneratedPlaylist,
   uploadPlaylistCover,
   type GeneratedPlaylist,
   type GeneratorOptions,
+  type PlaylistExport,
 } from "../lib/api/playlists";
+import { useMusicService, type MusicService } from "../lib/music/service";
 import { setSelectedPlaylistId } from "../lib/onboarding/preferences";
 
 const SONG_STEP = 5;
@@ -32,6 +36,32 @@ const SONG_STEP = 5;
 const COVER_WIDTH = 600;
 
 type CoverKind = "art" | "upload";
+
+const SERVICE_NAMES: Record<MusicService, string> = {
+  spotify: "Spotify",
+  apple_music: "Apple Music",
+  youtube_music: "YouTube Music",
+};
+
+/** Tell the person how the copy to their music service went, then carry on. */
+function reportExport(outcome: PlaylistExport, onDone: () => void) {
+  const service = SERVICE_NAMES[outcome.service];
+  let title = `Saved to ${service}`;
+  let message = `The playlist is in Mimic and in your ${service} library.`;
+  if (outcome.status === "saved" && outcome.added < outcome.total) {
+    message = `${outcome.added} of ${outcome.total} songs could be added to ${service}. All of them are in Mimic.`;
+  } else if (outcome.status === "limit") {
+    title = "Saved in Mimic only";
+    message = `${service} does not take more playlists from Mimic today. Your playlist is in Mimic.`;
+  } else if (outcome.status === "needs_permission") {
+    title = "Saved in Mimic only";
+    message = `Mimic is not allowed to add playlists to ${service}. Sign out and in again to allow it. Your playlist is in Mimic.`;
+  } else if (outcome.status === "failed") {
+    title = "Saved in Mimic only";
+    message = `${service} could not take the playlist right now. Your playlist is in Mimic.`;
+  }
+  Alert.alert(title, message, [{ text: "OK", onPress: onDone }], { cancelable: false });
+}
 
 function goHome() {
   router.replace("/(home)");
@@ -96,6 +126,8 @@ export default function GeneratePlaylistScreen() {
   const [result, setResult] = useState<GeneratedPlaylist | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [alsoSave, setAlsoSave] = useState(false);
+  const serviceName = SERVICE_NAMES[useMusicService()];
 
   useEffect(() => {
     let cancelled = false;
@@ -191,15 +223,61 @@ export default function GeneratePlaylistScreen() {
     setIsSaving(true);
     try {
       const useUpload = coverKind === "upload" && upload !== null;
-      const playlist = await saveGeneratedPlaylist({
+      const saved = await saveGeneratedPlaylist({
         track_ids: result.tracks.map((track) => track.spotify_track_id),
         tags: picked,
         cover_id: useUpload ? upload.coverId : null,
         cover_language: useUpload ? null : coverLanguage,
+        also_save_to_service: alsoSave,
       });
       // Home opens on the playlist that was just made.
-      await setSelectedPlaylistId(playlist.id);
-      goHome();
+      await setSelectedPlaylistId(saved.playlist.id);
+      const outcome = saved.export;
+      if (!outcome) {
+        goHome();
+        return;
+      }
+      if (outcome.status !== "needs_permission" || outcome.service !== "youtube_music") {
+        reportExport(outcome, goHome);
+        return;
+      }
+      // Google asks once, on its own page, before Mimic may add playlists.
+      const allowAndExport = async () => {
+        setIsSaving(true);
+        try {
+          const answer = await allowYouTubePlaylists();
+          if (answer.type === "granted") {
+            reportExport(await exportGeneratedPlaylist(saved.playlist.id), goHome);
+            return;
+          }
+          Alert.alert(
+            "Saved in Mimic only",
+            answer.type === "error"
+              ? `${answer.message} Your playlist is in Mimic.`
+              : "Your playlist is in Mimic. It was not added to YouTube Music.",
+            [{ text: "OK", onPress: goHome }],
+            { cancelable: false },
+          );
+        } catch {
+          Alert.alert(
+            "Saved in Mimic only",
+            "YouTube Music could not be reached. Your playlist is in Mimic.",
+            [{ text: "OK", onPress: goHome }],
+            { cancelable: false },
+          );
+        } finally {
+          setIsSaving(false);
+        }
+      };
+      Alert.alert(
+        "Allow adding playlists",
+        "Your playlist is in Mimic. To also put it in YouTube Music, Google will ask you to let Mimic add playlists to your account.",
+        [
+          { text: "Not now", style: "cancel", onPress: goHome },
+          { text: "Continue", onPress: () => void allowAndExport() },
+        ],
+        { cancelable: false },
+      );
     } catch (error) {
       Alert.alert(
         "Could not add the playlist",
@@ -210,7 +288,7 @@ export default function GeneratePlaylistScreen() {
     } finally {
       setIsSaving(false);
     }
-  }, [coverKind, coverLanguage, isSaving, picked, result, upload]);
+  }, [alsoSave, coverKind, coverLanguage, isSaving, picked, result, upload]);
 
   if (!options) {
     return (
@@ -320,6 +398,24 @@ export default function GeneratePlaylistScreen() {
         </ScrollView>
 
         <View className="px-5 pb-4">
+          <Pressable
+            className="mb-3 flex-row items-center py-2 active:opacity-80"
+            disabled={isSaving}
+            onPress={() => setAlsoSave((current) => !current)}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: alsoSave }}
+          >
+            <View
+              className={`h-6 w-6 items-center justify-center border ${
+                alsoSave ? "border-white bg-white" : "border-[#888888]"
+              }`}
+            >
+              {alsoSave ? <FontAwesome5 name="check" size={13} color="#000000" /> : null}
+            </View>
+            <Text className="ml-3 flex-1 text-[15px] text-white">
+              Also save it to my {serviceName} library
+            </Text>
+          </Pressable>
           <Pressable
             className="items-center bg-[#1DB954] py-4 active:opacity-90"
             disabled={isSaving || isGenerating}

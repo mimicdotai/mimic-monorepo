@@ -35,6 +35,8 @@ class Playlist(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     track_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     image_url: Mapped[str | None] = mapped_column(String(2048))
     synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # For a playlist made in Mimic: the id of its copy on the person's music service, once saved there.
+    exported_id: Mapped[str | None] = mapped_column(String(128))
 
     user: Mapped[User] = relationship(back_populates="playlists")
     tracks: Mapped[list[PlaylistTrack]] = relationship(

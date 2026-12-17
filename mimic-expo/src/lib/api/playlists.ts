@@ -1,4 +1,6 @@
-import { API_BASE_URL } from "../config";
+import * as WebBrowser from "expo-web-browser";
+
+import { API_BASE_URL, APP_AUTH_REDIRECT_URI } from "../config";
 import { apiFetch } from "./client";
 
 export type Playlist = {
@@ -169,17 +171,58 @@ export async function uploadPlaylistCover(
   return { ...cover, image_url: fullImageUrl(cover.image_url) ?? cover.image_url };
 }
 
+/** How saving a copy to the person's own music service went. */
+export type PlaylistExport = {
+  status: "saved" | "needs_permission" | "limit" | "failed";
+  service: "spotify" | "apple_music" | "youtube_music";
+  added: number;
+  total: number;
+};
+
 export async function saveGeneratedPlaylist(body: {
   track_ids: string[];
   tags: string[];
   cover_language?: string | null;
   cover_id?: string | null;
-}): Promise<Playlist> {
-  const saved = await apiFetch<{ playlist: Playlist }>("/playlists/generate/save", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
-  return { ...saved.playlist, image_url: fullImageUrl(saved.playlist.image_url) };
+  also_save_to_service?: boolean;
+}): Promise<{ playlist: Playlist; export: PlaylistExport | null }> {
+  const saved = await apiFetch<{ playlist: Playlist; export?: PlaylistExport | null }>(
+    "/playlists/generate/save",
+    { method: "POST", body: JSON.stringify(body) },
+  );
+  return {
+    playlist: { ...saved.playlist, image_url: fullImageUrl(saved.playlist.image_url) },
+    export: saved.export ?? null,
+  };
+}
+
+/** Copy a playlist made in Mimic to the person's own music service. */
+export function exportGeneratedPlaylist(playlistId: string): Promise<PlaylistExport> {
+  return apiFetch<PlaylistExport>(`/playlists/${playlistId}/export`, { method: "POST" });
+}
+
+/**
+ * Ask Google to let Mimic add playlists to YouTube Music. Opens Google's page in the browser;
+ * the person stays signed in to Mimic either way.
+ */
+export async function allowYouTubePlaylists(): Promise<
+  { type: "granted" } | { type: "cancel" } | { type: "error"; message: string }
+> {
+  const { url } = await apiFetch<{ url: string }>(
+    `/auth/google/playlist-access?redirect_uri=${encodeURIComponent(APP_AUTH_REDIRECT_URI)}`,
+  );
+  const result = await WebBrowser.openAuthSessionAsync(url, APP_AUTH_REDIRECT_URI);
+  if (result.type !== "success") {
+    return { type: "cancel" };
+  }
+  const answer = new URL(result.url).searchParams;
+  if (answer.get("playlists") === "granted") {
+    return { type: "granted" };
+  }
+  return {
+    type: "error",
+    message: answer.get("error_description") ?? "Google did not allow it.",
+  };
 }
 
 /** Remove a playlist made in Mimic. */
