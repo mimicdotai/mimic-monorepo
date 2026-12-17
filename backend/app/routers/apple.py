@@ -154,7 +154,12 @@ async def apple_callback(
     )
     logger.info("Sign in with Apple complete for user %s", account.id)
 
-    if await has_apple_music(session, account.id):
+    # An account connected before Mimic kept the explicit-songs setting goes through the
+    # Apple Music step once more: that step is the only place the setting can be read.
+    setting_known = await session.scalar(
+        select(AppleMusicCredential.explicit_allowed).where(AppleMusicCredential.user_id == account.id)
+    )
+    if await has_apple_music(session, account.id) and setting_known is not None:
         background_tasks.add_task(sync_user_playlists_task, account.id)
         return _finish(account, redirect_uri)
 
