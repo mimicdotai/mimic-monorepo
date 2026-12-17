@@ -32,7 +32,7 @@ import {
   fetchFlashcardSettings,
   getCachedFlashcardSettings,
 } from "../../lib/api/account";
-import { speakText, stopActiveAudio } from "../../lib/flashcards/audio";
+import { reportSpeechFailure, speakText, stopActiveAudio } from "../../lib/flashcards/audio";
 import {
   readyCards,
   formatRatingLabel,
@@ -313,7 +313,7 @@ export default function ReviewSessionScreen() {
     try {
       await speakText(text, currentCard.language);
     } catch {
-      Alert.alert("Playback failed", "Your phone has no voice for this language.");
+      reportSpeechFailure();
     }
   }, [currentCard, phase]);
 

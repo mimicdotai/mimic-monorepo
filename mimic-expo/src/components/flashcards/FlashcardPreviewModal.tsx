@@ -2,7 +2,7 @@ import { FontAwesome5 } from "@expo/vector-icons";
 import { Alert, Modal, Pressable, Text, View } from "react-native";
 
 import type { Flashcard } from "../../lib/api/flashcards";
-import { speakText } from "../../lib/flashcards/audio";
+import { reportSpeechFailure, speakText } from "../../lib/flashcards/audio";
 import { useCardMoment, useLineEnd } from "../../lib/lyrics/useLyricTimings";
 import { LineClipControls } from "../track/LineClipControls";
 
@@ -32,7 +32,7 @@ export function FlashcardPreviewModal({
   // Read aloud with the phone's voice for the card's language.
   const speak = (text: string) => {
     speakText(text, card.language).catch(() => {
-      Alert.alert("No voice", "Your phone has no voice installed for this language.");
+      reportSpeechFailure();
     });
   };
 

@@ -25,7 +25,7 @@ import {
   updateFlashcard,
   type UserDeck,
 } from "../../../lib/api/flashcards";
-import { speakText, stopActiveAudio } from "../../../lib/flashcards/audio";
+import { reportSpeechFailure, speakText, stopActiveAudio } from "../../../lib/flashcards/audio";
 import { useCardMoment, useLineEnd } from "../../../lib/lyrics/useLyricTimings";
 import { formatTimestamp, playLineClip } from "../../../lib/spotify/playMoment";
 import {
@@ -245,7 +245,7 @@ export default function EditCardScreen() {
       setIsPlayingSnippet(true);
       await speakText(draft.exampleLyric, draft.language);
     } catch {
-      Alert.alert("Playback failed", "Your phone has no voice for this language.");
+      reportSpeechFailure();
     } finally {
       setIsPlayingSnippet(false);
     }
@@ -259,7 +259,7 @@ export default function EditCardScreen() {
     try {
       await speakText(draft.exampleLyric, draft.language);
     } catch {
-      Alert.alert("Playback failed", "Your phone has no voice for this language.");
+      reportSpeechFailure();
     }
   }, [draft]);
 
@@ -271,7 +271,7 @@ export default function EditCardScreen() {
     try {
       await speakText(draft.frontWord, draft.language);
     } catch {
-      Alert.alert("Playback failed", "Your phone has no voice for this language.");
+      reportSpeechFailure();
     }
   }, [draft]);
 
