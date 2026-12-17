@@ -61,15 +61,12 @@ export default function StarterPlaylistScreen() {
         }
         if (data.available) {
           setPlaylist(data);
-        } else if (isManual) {
-          Alert.alert(
-            "No starter playlist yet",
-            "There is no starter playlist for the language you are studying. Switch language in Settings to see another one.",
-          );
-          router.back();
         } else {
-          // Nothing to suggest for this language: carry on to the app.
-          goHome();
+          // No playlist for this language: let Mimic build one instead.
+          router.replace({
+            pathname: "/generate-playlist",
+            params: isOnboarding ? { onboarding: "1" } : {},
+          });
         }
       })
       .catch((error) => {
@@ -91,7 +88,7 @@ export default function StarterPlaylistScreen() {
     return () => {
       cancelled = true;
     };
-  }, [isManual]);
+  }, [isManual, isOnboarding]);
 
   const handleSave = useCallback(async () => {
     if (isSaving) {
