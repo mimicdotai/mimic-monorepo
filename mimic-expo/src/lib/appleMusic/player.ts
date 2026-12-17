@@ -23,6 +23,15 @@ export function appleMusicSongId(trackId: string): string {
 /** Why a song could not start, in words for the person using the app. */
 export class AppleMusicPlaybackError extends Error {}
 
+/**
+ * Apple refused a song marked explicit. Mimic plays through Apple's web player, which follows
+ * the setting on the Apple account's web page and not the one in the Apple Music app.
+ */
+export class AppleMusicExplicitError extends AppleMusicPlaybackError {}
+
+/** Where an Apple account's Content Restrictions are changed. */
+export const APPLE_MUSIC_SETTINGS_URL = "https://music.apple.com/account/settings";
+
 type Bridge = { run: (script: string) => void };
 type Tokens = {
   developer_token: string;
@@ -135,14 +144,24 @@ export function handleAppleMusicMessage(raw: string): void {
     return;
   }
   if (message.type === "error" && pending && (message.nonce === undefined || message.nonce === pending.nonce)) {
+    const known = REASONS[message.reason ?? ""];
+    if (!known && message.detail?.startsWith("CONTENT_RESTRICTED")) {
+      settle(
+        new AppleMusicExplicitError(
+          "Apple Music is holding back songs marked explicit.\n\n" +
+            "1. Open your Apple Music account settings on the web and sign in.\n" +
+            "2. Under Content Restrictions, set Music and Podcasts to Explicit.\n" +
+            "3. Come back to Mimic and play the line again.",
+        ),
+      );
+      return;
+    }
     settle(
       new AppleMusicPlaybackError(
-        REASONS[message.reason ?? ""] ??
+        known ??
           (message.detail === "NOT_FOUND"
             ? "This song is not on Apple Music in your country."
-            : message.detail === "CONTENT_RESTRICTED"
-              ? "Apple Music is holding back songs marked explicit. Sign out of Mimic and sign in again so Mimic can read your Apple Music setting. If it still happens, allow explicit content in your Apple Music settings."
-              : `Apple Music could not play this song${message.detail ? ` (${message.detail})` : ""}.`),
+            : `Apple Music could not play this song${message.detail ? ` (${message.detail})` : ""}.`),
       ),
     );
   }
