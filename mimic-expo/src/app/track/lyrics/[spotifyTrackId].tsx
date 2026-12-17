@@ -39,7 +39,7 @@ import { AddKeyWordsButton } from "../../../components/track/AddKeyWordsButton";
 import { useFollowAlong } from "../../../lib/lyrics/useFollowAlong";
 import { useLineLoop } from "../../../lib/spotify/useLineLoop";
 import { pausePlayback } from "../../../lib/api/tracks";
-import { speakText } from "../../../lib/flashcards/audio";
+import { reportSpeechFailure, speakText } from "../../../lib/flashcards/audio";
 import { cancelClipPause, playLineClip } from "../../../lib/spotify/playMoment";
 import { useLyricWordTools } from "../../../lib/lyrics/useLyricWordTools";
 import { useLyricsTranslation } from "../../../lib/lyrics/useLyricsTranslation";
@@ -334,7 +334,7 @@ export default function TrackLyricsScreen() {
               cancelClipPause();
               pausePlayback().catch(() => {});
               speakText(selection.text, lyrics?.lyrics_language).catch(() => {
-                Alert.alert("Could not say it", "This phone has no voice for this language.");
+                reportSpeechFailure();
               });
             }}
           />
