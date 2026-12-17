@@ -186,9 +186,9 @@ export default function GeneratePlaylistScreen() {
       Alert.alert(
         "Could not make the playlist",
         error instanceof ApiError && error.status === 404
-          ? error.message === "Still looking for songs"
-            ? "Mimic is still looking for songs in this language. Please try again in a minute."
-            : "Mimic could not find songs with lyrics in this language."
+          ? error.message.startsWith("Still looking")
+            ? `Mimic is still looking for songs in this language. Please try again in a minute.\n\n${error.message}`
+            : `Mimic could not find songs with lyrics in this language.\n\n${error.message}`
           : "Something went wrong. Please try again.",
       );
     } finally {
