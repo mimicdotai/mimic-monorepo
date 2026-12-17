@@ -17,7 +17,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.data.supported_languages import SUPPORTED_LANGUAGES
-from app.db.models import Playlist, PlaylistTrack, TrackLink, TrackLyrics, TrackTags, User
+from app.db.models import DiscoveredSong, Playlist, PlaylistTrack, TrackLink, TrackLyrics, TrackTags, User
 from app.services.openai_client import OpenAIError, generate_song_tags
 from app.services.song_knowledge import song_words
 
@@ -94,11 +94,12 @@ class PoolSong:
     # How many different meaningful words the lyrics have.
     words: int
     tags: set[str] = field(default_factory=set)
+    # Already in one of the learner's own playlists: used only when new songs run out.
+    owned: bool = False
 
 
-def _playable(user: User):
+def _playable(user: User, track_id=PlaylistTrack.spotify_track_id):
     """Which stored songs the account's music service can play."""
-    track_id = PlaylistTrack.spotify_track_id
     if user.music_service == "youtube_music":
         return track_id.like("yt.%")
     plain = and_(not_(track_id.like("yt.%")), not_(track_id.like("am.%")))
@@ -128,25 +129,25 @@ async def load_pool(session: AsyncSession, user: User, language: str) -> list[Po
         .limit(POOL_LIMIT * 2)
     )
     counts = {track_id: count for track_id, count in (await session.execute(ranked)).all()}
-    if not counts:
-        return []
     rows = await session.execute(
-        select(PlaylistTrack, TrackLyrics.lyrics_body)
+        select(PlaylistTrack, TrackLyrics.lyrics_body, TrackLyrics.provider_track_id)
         .join(TrackLyrics, TrackLyrics.spotify_track_id == PlaylistTrack.spotify_track_id)
         .where(PlaylistTrack.spotify_track_id.in_(counts))
         .distinct(PlaylistTrack.spotify_track_id)
         .order_by(PlaylistTrack.spotify_track_id)
     )
     songs: dict[tuple[str, str], PoolSong] = {}
-    for track, lyrics_body in rows.all():
+    # The same recording under two names ("Nozomi" and 望み) shares one set of lyrics.
+    by_lyrics: dict[int, PoolSong] = {}
+
+    def add(track, lyrics_body: str | None, lyrics_id: int | None, count: int) -> None:
         # The same song is often stored under several ids (a single and its album); keep one.
         key = _song_key(track.name, track.artists)
-        count = counts[track.spotify_track_id]
-        known = songs.get(key)
+        known = songs.get(key) or (by_lyrics.get(lyrics_id) if lyrics_id is not None else None)
         if known is not None:
             known.popularity += count
-            continue
-        songs[key] = PoolSong(
+            return
+        song = PoolSong(
             spotify_track_id=track.spotify_track_id,
             name=track.name,
             artists=list(track.artists or []),
@@ -155,7 +156,45 @@ async def load_pool(session: AsyncSession, user: User, language: str) -> list[Po
             popularity=count,
             words=len(song_words(lyrics_body or "", language)),
         )
-    pool = sorted(songs.values(), key=lambda song: (-song.popularity, song.spotify_track_id))
+        songs[key] = song
+        if lyrics_id is not None:
+            by_lyrics[lyrics_id] = song
+
+    for track, lyrics_body, lyrics_id in rows.all():
+        add(track, lyrics_body, lyrics_id, counts[track.spotify_track_id])
+
+    # Songs found on the music service's charts that nobody has in a playlist yet. Being on
+    # a chart, each counts as widely held.
+    found = await session.execute(
+        select(DiscoveredSong, TrackLyrics.lyrics_body, TrackLyrics.provider_track_id)
+        .join(TrackLyrics, TrackLyrics.spotify_track_id == DiscoveredSong.spotify_track_id)
+        .where(
+            TrackLyrics.status == "found",
+            TrackLyrics.lyrics_body.is_not(None),
+            func.lower(TrackLyrics.lyrics_language) == language,
+            _playable(user, DiscoveredSong.spotify_track_id),
+        )
+        .order_by(DiscoveredSong.discovered_at, DiscoveredSong.spotify_track_id)
+        .limit(POOL_LIMIT)
+    )
+    for track, lyrics_body, lyrics_id in found.all():
+        add(track, lyrics_body, lyrics_id, 2)
+
+    own_rows = await session.execute(
+        select(PlaylistTrack.spotify_track_id, PlaylistTrack.name, PlaylistTrack.artists)
+        .join(Playlist, Playlist.id == PlaylistTrack.playlist_id)
+        .where(Playlist.user_id == user.id)
+    )
+    own_ids: set[str] = set()
+    own_keys: set[tuple[str, str]] = set()
+    for track_id, name, artists in own_rows.all():
+        own_ids.add(track_id)
+        own_keys.add(_song_key(name, artists))
+    for key, song in songs.items():
+        song.owned = song.spotify_track_id in own_ids or key in own_keys
+
+    # New songs first, so a full pool never crowds them out.
+    pool = sorted(songs.values(), key=lambda song: (song.owned, -song.popularity, song.spotify_track_id))
     return [song for song in pool if song.words > 0][:POOL_LIMIT]
 
 
@@ -245,7 +284,8 @@ def choose_songs(
         level_fit = 1 - abs(place[song.spotify_track_id] - target)
         return _matches(song, wanted) * 3 + level_fit * 2 + chance.random()
 
-    ranked = sorted(pool, key=score, reverse=True)
+    # A playlist of songs the learner already has teaches nothing new: those only fill gaps.
+    ranked = sorted(pool, key=lambda song: (song.owned, -score(song)))
     chosen: list[PoolSong] = []
     per_artist: dict[str, int] = {}
     for song in ranked:
@@ -316,6 +356,14 @@ async def store_generated_playlist(
         .order_by(PlaylistTrack.spotify_track_id)
     )
     sources = {track.spotify_track_id: track for track in rows.scalars().all()}
+    found = await session.execute(
+        select(DiscoveredSong).where(
+            DiscoveredSong.spotify_track_id.in_(track_ids),
+            DiscoveredSong.spotify_track_id.not_in(list(sources) or [""]),
+            _playable(user, DiscoveredSong.spotify_track_id),
+        )
+    )
+    sources.update({song.spotify_track_id: song for song in found.scalars().all()})
     ordered = [sources[track_id] for track_id in dict.fromkeys(track_ids) if track_id in sources]
     if not ordered:
         return None

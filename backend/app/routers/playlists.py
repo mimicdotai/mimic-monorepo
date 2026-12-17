@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import binascii
 import logging
@@ -26,7 +27,7 @@ from app.services.playlists import (
 )
 from app.services.spotify_tokens import get_valid_spotify_access_token
 from app.services.song_knowledge import count_known, learner_card_words, song_words
-from app.services import playlist_export
+from app.services import playlist_export, song_discovery
 from app.services import playlist_generator as generator
 from app.services.starter_playlists import (
     public_image_url,
@@ -445,6 +446,8 @@ class CoverUploadResponse(BaseModel):
     image_url: str
 
 
+# How long building a playlist may wait for new songs to be found.
+DISCOVERY_WAIT_SECONDS = 20.0
 MAX_COVER_BYTES = 600_000
 MAX_COVERS_PER_USER = 30
 
@@ -463,12 +466,16 @@ def _small_image(song: generator.PoolSong) -> str | None:
 
 @router.get("/generate/options", response_model=GeneratorOptionsResponse)
 async def generator_options(
+    background_tasks: BackgroundTasks,
     current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ):
     """What a learner can pick from when asking Mimic to build a playlist."""
     language = (current_user.preferred_language or "").strip().lower() or None
     pool = await generator.load_pool(session, current_user, language) if language else []
+    if language:
+        # Look for new songs while the learner makes their choices.
+        background_tasks.add_task(song_discovery.discover_task, current_user.id, language)
     covers = starter_cover_languages()
     # The cover of the language being studied goes first.
     covers.sort(key=lambda code: code != language)
@@ -488,12 +495,34 @@ async def generator_options(
 @router.post("/generate", response_model=GenerateResponse)
 async def generate_playlist(
     payload: GenerateRequest,
+    background_tasks: BackgroundTasks,
     current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ):
     """Pick songs for the learner's tags, level and length. Nothing is saved yet."""
     language = _study_language(current_user)
+    count = generator.clamp_count(payload.count)
     pool = await generator.load_pool(session, current_user, language)
+    # Too few songs the learner does not have yet: give the search for new ones a moment.
+    service = current_user.music_service
+
+    def too_few_new(songs: list) -> bool:
+        return sum(1 for song in songs if not song.owned) < count * 2
+
+    if too_few_new(pool):
+        if song_discovery.is_searching(service, language):
+            waited = 0.0
+            while waited < DISCOVERY_WAIT_SECONDS and song_discovery.is_searching(service, language):
+                await asyncio.sleep(2.0)
+                waited += 2.0
+                pool = await generator.load_pool(session, current_user, language)
+                if not too_few_new(pool):
+                    break
+        else:
+            await song_discovery.discover(session, current_user, language, max_seconds=DISCOVERY_WAIT_SECONDS)
+            pool = await generator.load_pool(session, current_user, language)
+            # Whatever was not reached in that time is looked up after answering.
+            background_tasks.add_task(song_discovery.discover_task, current_user.id, language)
     if not pool:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -506,7 +535,7 @@ async def generate_playlist(
         pool,
         tags=tags,
         level=payload.level,
-        count=generator.clamp_count(payload.count),
+        count=count,
         language=language,
         seed=payload.seed,
     )

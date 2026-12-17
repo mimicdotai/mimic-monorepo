@@ -66,3 +66,15 @@ def test_count_and_ids() -> None:
     assert is_generated("mimic.abc")
     assert not is_generated("yt.abc")
     assert choose_songs([], tags=["Pop"], level="new", count=5) == ([], 0)
+
+
+def test_songs_the_learner_has_only_fill_gaps() -> None:
+    pool = [_song(f"old{index}", words=50, tags={"Rock"}) for index in range(5)]
+    for song in pool:
+        song.owned = True
+    pool += [_song(f"new{index}", words=50) for index in range(3)]
+    songs, _ = choose_songs(pool, tags=["Rock"], level="new", count=5, seed=1)
+    ids = [song.spotify_track_id for song in songs]
+    assert ids[:3] == sorted(ids[:3]) or set(ids[:3]) == {"new0", "new1", "new2"}
+    assert set(ids[:3]) == {"new0", "new1", "new2"}
+    assert all(track_id.startswith("old") for track_id in ids[3:])
