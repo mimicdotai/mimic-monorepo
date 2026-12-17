@@ -67,6 +67,15 @@ function goHome() {
   router.replace("/(home)");
 }
 
+/** Back to where the person came from; home when this screen was opened in place of another. */
+function leave() {
+  if (router.canGoBack()) {
+    router.back();
+  } else {
+    goHome();
+  }
+}
+
 function newSeed(): number {
   return Math.floor(Math.random() * 1_000_000_000);
 }
@@ -153,7 +162,7 @@ export default function GeneratePlaylistScreen() {
           "Could not load",
           "Making a playlist is not available right now. Please try again later.",
         );
-        router.back();
+        leave();
       });
     return () => {
       cancelled = true;
@@ -459,7 +468,7 @@ export default function GeneratePlaylistScreen() {
         {isOnboarding ? <OnboardingProgress step={3} /> : null}
         <Pressable
           className={`flex-row items-center py-2 active:opacity-70 ${isOnboarding ? "mt-3" : ""}`}
-          onPress={() => router.back()}
+          onPress={leave}
           accessibilityRole="button"
         >
           <FontAwesome5 name="chevron-left" size={13} color="#cccccc" />
