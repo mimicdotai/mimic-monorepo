@@ -17,3 +17,10 @@ export function asksForWordInfo(language: string | null | undefined): boolean {
   const code = (language ?? "").trim().toLowerCase();
   return code.length > 0 && code !== "zh";
 }
+
+/** Languages written in another script, whose lines the server also gives in Latin letters. */
+const ROMANIZED_LANGUAGES = new Set(["ja", "zh", "ko", "ru", "uk", "ne"]);
+
+export function hasRomanization(language: string | null | undefined): boolean {
+  return ROMANIZED_LANGUAGES.has((language ?? "").trim().toLowerCase());
+}

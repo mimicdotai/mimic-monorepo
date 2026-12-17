@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import {
+  fetchLyricsRomanization,
   fetchLyricsTokens,
   matchWord,
   type LyricWordToken,
@@ -13,12 +14,13 @@ import {
   verseSelectionId,
   type LyricsSelection,
 } from "./formatLyrics";
-import { hasServerWords } from "./serverWords";
+import { hasRomanization, hasServerWords } from "./serverWords";
 
 type LineTokens = ReadonlyMap<string, LyricWordToken[]>;
 
 // Word splits never change for a track, so they are kept for the app session.
 const tokenCache = new Map<string, LineTokens>();
+const romanizationCache = new Map<string, ReadonlyMap<string, string>>();
 
 // Looking the same word up again costs a dictionary and a translator request each time.
 const matchCache = new Map<string, WordMatch>();
@@ -66,6 +68,39 @@ export function useLyricWordTools({
 
   const normalizedLanguage = (language ?? "").trim().toLowerCase();
   const hasLyrics = stanzas.length > 0;
+
+  const [romanizations, setRomanizations] = useState<ReadonlyMap<string, string> | null>(
+    spotifyTrackId ? (romanizationCache.get(spotifyTrackId) ?? null) : null,
+  );
+  useEffect(() => {
+    if (!spotifyTrackId || !hasLyrics || !hasRomanization(normalizedLanguage)) {
+      setRomanizations(null);
+      return;
+    }
+    const cached = romanizationCache.get(spotifyTrackId);
+    if (cached) {
+      setRomanizations(cached);
+      return;
+    }
+    let cancelled = false;
+    fetchLyricsRomanization(spotifyTrackId)
+      .then((response) => {
+        const map = new Map<string, string>();
+        for (const line of response.lines) {
+          map.set(line.source, line.text);
+        }
+        romanizationCache.set(spotifyTrackId, map);
+        if (!cancelled) {
+          setRomanizations(map);
+        }
+      })
+      .catch(() => {
+        // An older server, or no connection: the lyrics are shown without it.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [spotifyTrackId, hasLyrics, normalizedLanguage]);
 
   useEffect(() => {
     if (!spotifyTrackId || !hasLyrics || !hasServerWords(normalizedLanguage)) {
@@ -212,5 +247,5 @@ export function useLyricWordTools({
       ? { lineId: selected.lineId, ranges: current.result.highlights }
       : null;
 
-  return { lineTokens, wordInfo, highlight };
+  return { lineTokens, wordInfo, highlight, romanizations };
 }

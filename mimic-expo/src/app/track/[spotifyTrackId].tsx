@@ -332,6 +332,7 @@ export default function TrackDetailScreen() {
                   knownWords={knownWords}
                   translations={translation.translations}
                   lineTokens={wordTools.lineTokens}
+                  romanizations={wordTools.romanizations}
                   wordKinds={wordKinds}
                 wordEase={wordEase}
                   highlight={wordTools.highlight}

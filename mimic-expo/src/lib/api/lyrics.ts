@@ -83,6 +83,19 @@ export function fetchLyricsTokens(spotifyTrackId: string): Promise<LyricsTokens>
   );
 }
 
+export type LyricsRomanization = {
+  spotify_track_id: string;
+  language: string | null;
+  lines: { source: string; text: string }[];
+};
+
+/** Each lyric line in Latin letters (romaji, pinyin, ...). Empty for Latin-script languages. */
+export function fetchLyricsRomanization(spotifyTrackId: string): Promise<LyricsRomanization> {
+  return apiFetch<LyricsRomanization>(
+    `/lyrics/${encodeURIComponent(spotifyTrackId)}/romanization`,
+  );
+}
+
 export type TextRange = { start: number; end: number };
 
 export type WordMatch = {
