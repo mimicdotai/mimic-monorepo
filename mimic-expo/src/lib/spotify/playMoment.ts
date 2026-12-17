@@ -3,7 +3,11 @@ import { Alert, Linking } from "react-native";
 
 import { ApiError } from "../api/client";
 import { pausePlayback, playsOnAppleMusic, playTrackFrom } from "../api/tracks";
-import { AppleMusicPlaybackError } from "../appleMusic/player";
+import {
+  APPLE_MUSIC_SETTINGS_URL,
+  AppleMusicExplicitError,
+  AppleMusicPlaybackError,
+} from "../appleMusic/player";
 import { isYouTubeTrack, YouTubePlaybackError } from "../youtube/player";
 
 export function formatTimestamp(ms: number): string {
@@ -32,7 +36,17 @@ export async function playSongMoment(spotifyTrackId: string, positionMs: number)
       const known = error instanceof YouTubePlaybackError || error instanceof AppleMusicPlaybackError;
       // A newer tap or the close button ended this one: nothing to explain.
       const silent = known && /Another line was started|player was closed/.test(error.message);
-      if (!silent) {
+      if (error instanceof AppleMusicExplicitError) {
+        Alert.alert("Allow explicit songs", error.message, [
+          { text: "Not now", style: "cancel" },
+          {
+            text: "Open settings",
+            onPress: () => {
+              Linking.openURL(APPLE_MUSIC_SETTINGS_URL).catch(() => {});
+            },
+          },
+        ]);
+      } else if (!silent) {
         Alert.alert(
           "Can't play this line",
           known ? error.message : "The song could not be played. Please try again.",
