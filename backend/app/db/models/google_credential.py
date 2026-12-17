@@ -28,5 +28,8 @@ class GoogleCredential(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     access_token: Mapped[str] = mapped_column(Text, nullable=False)
     refresh_token: Mapped[str | None] = mapped_column(Text)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # What the person allowed on Google's consent screen, space separated. NULL for sign-ins
+    # from before this was kept, which could only read.
+    scopes: Mapped[str | None] = mapped_column(Text)
 
     user: Mapped[User] = relationship(back_populates="google_credentials")

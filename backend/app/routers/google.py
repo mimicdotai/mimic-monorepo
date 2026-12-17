@@ -10,14 +10,19 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pydantic import BaseModel
+
+from app.auth.deps import get_current_user
 from app.auth.exchange_codes import create_exchange_code
 from app.auth.google import (
     GoogleNotConfiguredError,
     build_google_authorization_url,
     exchange_google_code,
     fetch_google_profile,
+    granted_playlist_access,
     granted_youtube_access,
     parse_google_state,
+    playlist_access_user_id,
 )
 from app.auth.redirects import build_app_redirect, validate_redirect_uri
 from app.auth.spotify import create_user_access_token
@@ -50,6 +55,29 @@ def google_login(redirect_uri: Annotated[str | None, Query()] = None):
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     return RedirectResponse(url=url, status_code=status.HTTP_307_TEMPORARY_REDIRECT)
+
+
+class PlaylistAccessResponse(BaseModel):
+    url: str
+
+
+@router.get("/google/playlist-access", response_model=PlaylistAccessResponse)
+def google_playlist_access(
+    current_user: Annotated[User, Depends(get_current_user)],
+    redirect_uri: Annotated[str, Query()],
+):
+    """Where to send a signed-in learner so Google lets Mimic add playlists to YouTube Music."""
+    if not current_user.google_id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This account does not use Google")
+    try:
+        url = build_google_authorization_url(
+            redirect_uri=redirect_uri,
+            playlist_access_for=str(current_user.id),
+            login_hint=current_user.email,
+        )
+    except (GoogleNotConfiguredError, ValueError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return PlaylistAccessResponse(url=url)
 
 
 async def _upsert_google_user(session: AsyncSession, profile: dict) -> User:
@@ -94,6 +122,23 @@ async def google_callback(
     except Exception as exc:  # an expired or forged state token
         logger.warning("Google sign-in rejected: %s", exc)
         return _fail(redirect_uri, "This sign-in link has expired. Please try again.")
+
+    access_for = playlist_access_user_id(state)
+    if access_for is not None:
+        # A signed-in learner asked to let Mimic add playlists; nobody is signed in or out here.
+        account = await session.scalar(select(User).where(User.google_id == profile["sub"]))
+        if account is None or str(account.id) != access_for:
+            return _fail(redirect_uri, "Please choose the same Google account you use in Mimic.")
+        if not granted_playlist_access(token_data):
+            return _fail(redirect_uri, "Mimic was not allowed to add playlists. Nothing was changed.")
+        await save_google_tokens(session, account.id, token_data)
+        logger.info("Google playlist access granted for user %s", account.id)
+        if redirect_uri:
+            return RedirectResponse(
+                url=build_app_redirect(redirect_uri, playlists="granted"),
+                status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+            )
+        return {"playlists": "granted"}
 
     if not granted_youtube_access(token_data):
         # Google lets people untick single permissions; without this one there are no songs.

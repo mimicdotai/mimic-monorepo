@@ -79,6 +79,8 @@ tokens are stored encrypted.</li>
 history, streak, daily settings and chosen study language.</li>
 <li>Feedback you send from Settings.</li>
 <li>Playlists you make in Mimic, and a cover picture if you upload one for them.</li>
+<li>If you tick the box for it, Mimic adds a playlist you made to your own Spotify, Apple Music
+or YouTube Music library. Mimic never changes or removes anything else there.</li>
 <li>The days on which you open the app, used to unlock rewards.</li>
 </ul>
 <p>We do not collect your location, contacts, photos, microphone audio or advertising

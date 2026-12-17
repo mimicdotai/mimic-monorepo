@@ -243,6 +243,12 @@ async def sync_user_playlists(session: AsyncSession, user_id: uuid.UUID) -> dict
         )
     )
     logger.info("Fetched %d playlists from Spotify for user %s", len(spotify_playlists), user_id)
+    # A copy of a playlist made in Mimic is already shown as that playlist.
+    exported_rows = await session.execute(
+        select(Playlist.exported_id).where(Playlist.user_id == user_id, Playlist.exported_id.is_not(None))
+    )
+    exported_ids = set(exported_rows.scalars().all())
+    spotify_playlists = [playlist for playlist in spotify_playlists if playlist["id"] not in exported_ids]
     spotify_ids = {playlist["id"] for playlist in spotify_playlists}
 
     existing_result = await session.execute(select(Playlist.spotify_id).where(Playlist.user_id == user_id))
