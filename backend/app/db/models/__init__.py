@@ -10,6 +10,7 @@ from app.db.models.track_link import TrackLink
 from app.db.models.track_lyric_translation import TrackLyricTranslation
 from app.db.models.track_lyrics import TrackLyrics
 from app.db.models.track_meaning import TrackMeaning
+from app.db.models.discovered_song import DiscoveredSong, DiscoveryRun
 from app.db.models.track_tags import PlaylistCover, TrackTags
 from app.db.models.user import User
 from app.db.models.word_type import WordType
@@ -28,6 +29,8 @@ __all__ = [
     "TrackMeaning",
     "TrackTags",
     "PlaylistCover",
+    "DiscoveredSong",
+    "DiscoveryRun",
     "Flashcard",
     "FlashcardDeck",
     "FlashcardReview",
