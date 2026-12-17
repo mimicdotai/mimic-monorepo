@@ -24,6 +24,9 @@ class FlashcardSettings(BaseModel):
     highlight_known_words: bool = False
     # Play line and Say it buttons on the lyrics screen.
     show_line_buttons: bool = True
+    # Under each lyric line, the line in Latin letters (romaji, pinyin, ...), for languages
+    # written in another script.
+    show_romanization: bool = True
 
 
 def load_settings(raw: object) -> FlashcardSettings:

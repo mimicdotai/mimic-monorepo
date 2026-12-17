@@ -217,6 +217,8 @@ type TappableLyricsProps = {
   translations?: ReadonlyMap<string, string> | null;
   /** Real word boundaries per lyric line key (Japanese); other lines split on spaces. */
   lineTokens?: ReadonlyMap<string, LyricWordToken[]> | null;
+  /** Each line in Latin letters, by line, for languages written in another script. */
+  romanizations?: ReadonlyMap<string, string> | null;
   /** Part of one line's translation to mark as the selected word. */
   highlight?: TranslationHighlight | null;
   onWordPress: (
@@ -254,6 +256,7 @@ export function TappableLyrics({
   knownWords,
   translations,
   lineTokens,
+  romanizations,
   highlight,
   onWordPress,
   onVersePress,
@@ -303,6 +306,8 @@ export function TappableLyrics({
   const hasWordEase = tokenizedWithEase || (wordEase?.size ?? 0) > 0;
   const showWordEase = hasWordEase && settings.show_word_ease === true;
   const showWordTypes = hasWordTypes && settings.show_word_types && !showWordEase;
+  const hasRomanizations = (romanizations?.size ?? 0) > 0;
+  const showRomanization = hasRomanizations && settings.show_romanization !== false;
 
   return (
     <View
@@ -332,6 +337,20 @@ export function TappableLyrics({
             {follow.playing ? "Stop" : "Play and follow along"}
           </Text>
         </Pressable>
+      ) : null}
+      {hasRomanizations ? (
+        <View className="mb-5 flex-row items-center justify-between border border-[#333333] px-3 py-2">
+          <Text className="text-[13px] font-bold text-white">Show romanisation</Text>
+          <Switch
+            value={showRomanization}
+            onValueChange={(next) => {
+              updateFlashcardSettings({ ...settings, show_romanization: next }).catch(() => {});
+            }}
+            trackColor={{ false: "#333333", true: "#1DB954" }}
+            thumbColor="#ffffff"
+            accessibilityLabel="Show romanisation"
+          />
+        </View>
       ) : null}
       {hasWordTypes ? (
         <View className="mb-5 border border-[#333333] px-3 py-2">
@@ -436,6 +455,7 @@ export function TappableLyrics({
               );
             const highlightRanges =
               highlight && highlight.lineId === verseId ? highlight.ranges : null;
+            const romanization = showRomanization ? (romanizations?.get(lineKey) ?? null) : null;
             const candidate = translations?.get(lineKey);
             // A translation identical to the line adds nothing.
             const translation =
@@ -450,7 +470,7 @@ export function TappableLyrics({
                   translation ? `${line}. Translation: ${translation}` : undefined
                 }
                 className={`rounded-sm px-0.5 active:opacity-90 ${
-                  translations ? "mb-4" : "mb-2"
+                  translations || romanization ? "mb-4" : "mb-2"
                 } ${isVerseSelected ? "bg-white/20" : ""}`}
                 style={
                   activeLineId === verseId && !isVerseSelected
@@ -483,6 +503,16 @@ export function TappableLyrics({
                   showWordTypes={showWordTypes}
                   showWordEase={showWordEase}
                 />
+                {romanization ? (
+                  <Text
+                    className={`px-0.5 text-left text-[14px] italic leading-5 ${
+                      isVerseSelected ? "text-[#dddddd]" : "text-[#aaaaaa]"
+                    }`}
+                    style={{ writingDirection: "ltr" }}
+                  >
+                    {romanization}
+                  </Text>
+                ) : null}
                 {translation ? (
                   <Text
                     className={`mt-0.5 px-0.5 text-left text-[15px] leading-[22px] ${

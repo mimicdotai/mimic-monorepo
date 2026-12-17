@@ -3,6 +3,7 @@ import logging
 from datetime import datetime
 from typing import Annotated, Literal
 
+from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -23,6 +24,7 @@ from app.services.lyric_tokens import tokenize_lyrics
 from app.services.lyrics import sync_user_lyrics, sync_user_lyrics_task
 from app.services.openai_client import OpenAIError
 from app.services.readings import japanese_reading
+from app.services.romanization import romanize_lyrics
 from app.services.translation import translate_word
 from app.services.word_alignment import (
     MarkedTranslation,
@@ -240,6 +242,38 @@ async def get_track_lyrics_tokens(
         spotify_track_id=lyrics.spotify_track_id,
         language=lyrics.lyrics_language,
         lines=[LyricLineTokens(**line) for line in tokenize_lyrics(lyrics.lyrics_body, lyrics.lyrics_language)],
+    )
+
+
+class LyricLineRomanization(BaseModel):
+    source: str
+    text: str
+
+
+class LyricsRomanizationResponse(BaseModel):
+    spotify_track_id: str
+    language: str | None = None
+    lines: list[LyricLineRomanization]
+
+
+@router.get("/{spotify_track_id}/romanization", response_model=LyricsRomanizationResponse)
+async def get_track_lyrics_romanization(
+    spotify_track_id: str,
+    session: Annotated[AsyncSession, Depends(get_session)],
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    """Each lyric line in Latin letters. Empty for languages already written that way."""
+    result = await session.execute(
+        select(TrackLyrics).where(TrackLyrics.spotify_track_id == spotify_track_id.strip())
+    )
+    lyrics = result.scalar_one_or_none()
+    if lyrics is None or not lyrics.lyrics_body:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lyrics not found")
+    lines = await run_in_threadpool(romanize_lyrics, lyrics.lyrics_body, lyrics.lyrics_language)
+    return LyricsRomanizationResponse(
+        spotify_track_id=lyrics.spotify_track_id,
+        language=lyrics.lyrics_language,
+        lines=[LyricLineRomanization(**line) for line in lines],
     )
 
 
