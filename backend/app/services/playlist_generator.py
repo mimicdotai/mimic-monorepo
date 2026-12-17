@@ -195,7 +195,21 @@ async def load_pool(session: AsyncSession, user: User, language: str) -> list[Po
 
     # New songs first, so a full pool never crowds them out.
     pool = sorted(songs.values(), key=lambda song: (song.owned, -song.popularity, song.spotify_track_id))
-    return [song for song in pool if song.words > 0][:POOL_LIMIT]
+    pool = [song for song in pool if song.words > 0][:POOL_LIMIT]
+    if user.music_service == "apple_music":
+        # A song from another country's charts is not always on Apple Music where the learner lives.
+        from app.db.models import AppleMusicCredential
+        from app.services.song_discovery import unplayable_on_apple_music
+
+        storefront = await session.scalar(
+            select(AppleMusicCredential.storefront).where(AppleMusicCredential.user_id == user.id)
+        )
+        if storefront:
+            missing = await unplayable_on_apple_music(
+                session, storefront, [song.spotify_track_id for song in pool if not song.owned]
+            )
+            pool = [song for song in pool if song.spotify_track_id not in missing]
+    return pool
 
 
 async def _tag_batch(songs: list[PoolSong], allowed: list[str], language: str) -> dict[str, list[str]]:

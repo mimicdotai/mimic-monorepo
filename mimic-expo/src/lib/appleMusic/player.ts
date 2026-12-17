@@ -133,7 +133,11 @@ export function handleAppleMusicMessage(raw: string): void {
     settle(
       new AppleMusicPlaybackError(
         REASONS[message.reason ?? ""] ??
-          `Apple Music could not play this song${message.detail ? ` (${message.detail})` : ""}.`,
+          (message.detail === "NOT_FOUND"
+            ? "This song is not on Apple Music in your country."
+            : message.detail === "CONTENT_RESTRICTED"
+              ? "Apple Music does not allow this song on your account or in your country."
+              : `Apple Music could not play this song${message.detail ? ` (${message.detail})` : ""}.`),
       ),
     );
   }

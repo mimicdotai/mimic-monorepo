@@ -17,7 +17,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.apple import developer_token
-from app.db.models import DiscoveredSong, DiscoveryRun, TrackLyrics, User
+from app.db.models import AppleSongAvailability, DiscoveredSong, DiscoveryRun, TrackLyrics, User
 from app.db.session import async_session_factory
 from app.services import apple_music, youtube_music
 from app.services.lrclib_api import (
@@ -232,6 +232,67 @@ async def _youtube_songs(session: AsyncSession, user: User, language: str, notes
                 if song:
                     songs.append(song)
     return songs
+
+
+# --- What a country's Apple Music can play ---
+
+APPLE_IDS_AT_ONCE = 100
+
+
+async def unplayable_on_apple_music(session: AsyncSession, storefront: str, track_ids: list[str]) -> set[str]:
+    """Which of these Apple Music songs cannot be played in the country (storefront).
+
+    A song from another country's charts may not be on Apple Music where the learner lives.
+    Answers are kept; when Apple cannot be asked, a song counts as playable.
+    """
+    song_ids = {
+        track_id.removeprefix(apple_music.ID_PREFIX): track_id
+        for track_id in track_ids
+        if track_id.startswith(apple_music.ID_PREFIX) and track_id.removeprefix(apple_music.ID_PREFIX).isdigit()
+    }
+    if not song_ids:
+        return set()
+    rows = await session.execute(
+        select(AppleSongAvailability.song_id, AppleSongAvailability.available).where(
+            AppleSongAvailability.storefront == storefront, AppleSongAvailability.song_id.in_(song_ids)
+        )
+    )
+    known = {song_id: available for song_id, available in rows.all()}
+    unknown = [song_id for song_id in song_ids if song_id not in known]
+    if unknown:
+        try:
+            headers = {"Authorization": f"Bearer {developer_token()}"}
+            async with httpx.AsyncClient(timeout=20.0) as client:
+                for start in range(0, len(unknown), APPLE_IDS_AT_ONCE):
+                    chunk = unknown[start : start + APPLE_IDS_AT_ONCE]
+                    response = await client.get(
+                        f"{apple_music.APPLE_MUSIC_API}/v1/catalog/{storefront}/songs",
+                        params={"ids": ",".join(chunk)},
+                        headers=headers,
+                    )
+                    if response.status_code == 404:
+                        playable: set[str] = set()  # none of them is in this country's catalogue
+                    elif response.is_error:
+                        logger.warning("Apple Music availability %s: %s", storefront, response.status_code)
+                        break
+                    else:
+                        # A song that is listed but cannot be streamed has no playParams.
+                        playable = {
+                            str(item.get("id"))
+                            for item in response.json().get("data") or []
+                            if (item.get("attributes") or {}).get("playParams")
+                        }
+                    for song_id in chunk:
+                        known[song_id] = song_id in playable
+                        await session.execute(
+                            insert(AppleSongAvailability)
+                            .values(storefront=storefront, song_id=song_id, available=song_id in playable)
+                            .on_conflict_do_nothing(index_elements=["storefront", "song_id"])
+                        )
+            await session.commit()
+        except (httpx.HTTPError, RuntimeError) as exc:
+            logger.warning("Could not ask Apple Music what %s can play: %s", storefront, exc)
+    return {song_ids[song_id] for song_id, available in known.items() if not available}
 
 
 # --- Keeping it ---
