@@ -23,7 +23,7 @@ from app.services.flashcard_generation import (
     load_track_context,
 )
 from app.services.key_words import pick_key_words
-from app.services.lyric_timing import parse_synced_lyrics
+from app.services.lyric_timing import line_timings
 from app.services.lyric_tokens import SEGMENTED_LANGUAGES
 from app.services.song_knowledge import learner_card_words
 from app.services.word_types import known_word_classes, lyric_word_keys
@@ -804,7 +804,7 @@ async def add_key_words(
         select(TrackLyrics.synced_lyrics).where(TrackLyrics.spotify_track_id == track_id)
     )
     moments: dict[str, int] = {}
-    for start_ms, text in parse_synced_lyrics(synced.scalars().first()):
+    for start_ms, text in line_timings(track.lyrics_body, synced.scalars().first()):
         moments.setdefault(text.strip(), start_ms)
 
     gate = asyncio.Semaphore(4)

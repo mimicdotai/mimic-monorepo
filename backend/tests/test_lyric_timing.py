@@ -12,3 +12,24 @@ def test_a_line_with_two_stamps_is_listed_twice() -> None:
 
 def test_missing_synced_lyrics_give_no_timings() -> None:
     assert parse_synced_lyrics(None) == []
+
+
+def test_a_stamp_covering_two_shown_lines_is_shared_between_them() -> None:
+    from app.services.lyric_timing import line_timings
+
+    body = "Green, green\nfirst half of it\nsecond half\n\nGreen, green\nlast line"
+    synced = "[00:10.00] Green, green\n[00:12.00] first half of it, second half\n[00:20.00] Green, green\n[00:22.00] last line"
+    assert line_timings(body, synced) == [
+        (10_000, "Green, green"),
+        (12_000, "first half of it"),
+        (12_000 + 8_000 * 13 // 23, "second half"),
+        (20_000, "Green, green"),
+        (22_000, "last line"),
+    ]
+
+
+def test_lines_that_match_nothing_shown_are_left_as_they_are() -> None:
+    from app.services.lyric_timing import line_timings
+
+    assert line_timings("one\ntwo", "[00:01.00] something else") == [(1000, "something else")]
+    assert line_timings(None, "[00:01.00] one") == [(1000, "one")]
