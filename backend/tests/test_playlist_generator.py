@@ -22,10 +22,9 @@ def _song(track_id: str, *, words: int, tags: set[str] | None = None, artist: st
     )
 
 
-def test_language_tags_are_only_offered_for_their_language() -> None:
-    assert "K-pop" in all_tags("ko")
-    assert "K-pop" not in all_tags("it")
-    assert "Reggaeton" in dict(tag_groups("es"))["Where it is from"]
+def test_tags_offered() -> None:
+    assert "Where it is from" not in dict(tag_groups("ja"))
+    assert "Anime songs" not in all_tags("ja")
     assert POPULAR in all_tags(None)
 
 

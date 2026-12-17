@@ -300,8 +300,8 @@ async def generate_song_tags(
 
     system_prompt = (
         f"You label {language_name}-language songs for a music app. For every song pick the tags, "
-        "from the allowed list only, that clearly describe it: its style, mood, era (by first release) "
-        "and where it is from. 'Popular' means widely known hits; 'Classics' means long-loved songs; "
+        "from the allowed list only, that clearly describe it: its style, mood and era "
+        "(by first release). 'Popular' means widely known hits; 'Classics' means long-loved songs; "
         "'Clear vocals' and 'Easy to sing along' mean the words are sung clearly and at an easy pace. "
         "Use only what you know about the song; a song you do not recognise gets an empty list. "
         'Return ONLY valid JSON of the form {"tags": {"<id>": ["<tag>", ...]}} with one entry per song id.'

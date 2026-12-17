@@ -42,16 +42,8 @@ TAG_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
     ("Mood", ("Happy", "Sad", "Love songs", "Chill", "Party", "Workout")),
     ("Era", ("New releases", "2010s", "2000s", "90s", "Oldies")),
-    ("Where it is from", ("Film and TV songs", "Kids' songs", "Traditional")),
     ("Good for learning", ("Easy to sing along", "Clear vocals", SHORT_SONGS)),
 )
-# Tags that only make sense for one study language, shown under "Where it is from".
-LANGUAGE_TAGS: dict[str, tuple[str, ...]] = {
-    "ko": ("K-pop",),
-    "ja": ("Anime songs",),
-    "es": ("Reggaeton",),
-}
-
 LEVELS: tuple[tuple[str, str, str], ...] = (
     ("new", "New", "Songs with few different words."),
     ("some", "Some", "A mix of easy songs and a few that stretch you."),
@@ -72,13 +64,9 @@ TAG_TIMEOUT_SECONDS = 25.0
 MAX_GENERATED_PLAYLISTS = 20
 
 
-def tag_groups(language: str | None) -> list[tuple[str, list[str]]]:
-    """The tags offered for a study language, in the order they are shown."""
-    extra = LANGUAGE_TAGS.get((language or "").strip().lower(), ())
-    groups: list[tuple[str, list[str]]] = []
-    for name, tags in TAG_GROUPS:
-        groups.append((name, [*tags, *(extra if name == "Where it is from" else ())]))
-    return groups
+def tag_groups(language: str | None = None) -> list[tuple[str, list[str]]]:
+    """The tags offered, in the order they are shown."""
+    return [(name, list(tags)) for name, tags in TAG_GROUPS]
 
 
 def all_tags(language: str | None) -> set[str]:
