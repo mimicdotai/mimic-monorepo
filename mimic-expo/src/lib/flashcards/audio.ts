@@ -28,18 +28,23 @@ const SPEECH_LOCALES: Record<string, string> = {
 /** The phone has no voice for the language, so nothing sensible can be said. */
 export class MissingVoiceError extends Error {}
 
-/** Languages a voice was found for; a missing one is looked up again, as it may be added. */
-const languagesWithVoice = new Set<string>();
+/** The voice picked for each language; a missing one is looked up again, as it may be added. */
+const pickedVoices = new Map<string, Speech.Voice>();
 
 /**
- * Whether the phone lists a voice for the locale. Android reads a language it has no voice
- * for with the phone's own language instead of failing, so this is asked before speaking.
- * A phone that lists no voices at all is given the benefit of the doubt.
+ * The phone's voice for the locale: null when it lists voices but none for the language, and
+ * undefined when it lists no voices at all (it is then given the benefit of the doubt).
+ *
+ * Android reads a language it has no voice for with the phone's own language instead of
+ * failing, so this is asked before speaking. The voice is also named when speaking: some
+ * engines (Samsung's) do not understand a language given as "ja-JP" and would otherwise
+ * fall back to the phone's language.
  */
-async function hasVoiceFor(locale: string): Promise<boolean> {
-  const wanted = locale.split("-")[0].toLowerCase();
-  if (languagesWithVoice.has(wanted)) {
-    return true;
+async function voiceFor(locale: string): Promise<Speech.Voice | null | undefined> {
+  const [wanted, region = ""] = locale.toLowerCase().split("-");
+  const picked = pickedVoices.get(wanted);
+  if (picked) {
+    return picked;
   }
   // Norwegian voices go by "nb" or "no" depending on the phone.
   const accepted = wanted === "nb" || wanted === "no" ? ["nb", "no"] : [wanted];
@@ -47,18 +52,24 @@ async function hasVoiceFor(locale: string): Promise<boolean> {
   try {
     voices = await Speech.getAvailableVoicesAsync();
   } catch {
-    return true;
+    return undefined;
   }
   if (voices.length === 0) {
-    return true;
+    return undefined;
   }
-  const found = voices.some((voice) =>
-    accepted.includes(voice.language.split(/[-_]/)[0].toLowerCase()),
-  );
-  if (found) {
-    languagesWithVoice.add(wanted);
+  const parts = (voice: Speech.Voice) => voice.language.toLowerCase().split(/[-_]/);
+  const fitting = voices.filter((voice) => accepted.includes(parts(voice)[0]));
+  if (fitting.length === 0) {
+    return null;
   }
-  return found;
+  // Best first: the right country, then a voice kept on the phone over one fetched online.
+  const score = (voice: Speech.Voice) =>
+    (parts(voice)[1] === region ? 4 : 0) +
+    (/network/i.test(voice.identifier) ? 0 : 2) +
+    (/local/i.test(voice.identifier) ? 1 : 0);
+  const best = fitting.reduce((a, b) => (score(b) > score(a) ? b : a));
+  pickedVoices.set(wanted, best);
+  return best;
 }
 
 /** Tell the person why nothing was said, with a way to the phone's voice settings. */
@@ -101,14 +112,18 @@ export function speakText(text: string, language?: string | null): Promise<void>
     // Speech queues by default; stop first so a new tap replaces what is playing.
     Speech.stop()
       .catch(() => undefined)
-      .then(() => (locale ? hasVoiceFor(locale) : true))
-      .then((hasVoice) => {
-        if (!hasVoice) {
+      .then(() => (locale ? voiceFor(locale) : undefined))
+      .then((voice) => {
+        if (voice === null) {
           reject(new MissingVoiceError("No voice for this language"));
           return;
         }
+        // Android builds its language from the whole text given, so "ja-JP" is not a
+        // language it knows. The bare code is, and the voice carries the country.
+        const android = Platform.OS === "android";
         Speech.speak(trimmed, {
-          language: locale,
+          language: android && locale ? (voice?.language ?? locale).split(/[-_]/)[0] : locale,
+          voice: android ? voice?.identifier : undefined,
           onDone: () => resolve(),
           onStopped: () => resolve(),
           onError: (error) => reject(error),
