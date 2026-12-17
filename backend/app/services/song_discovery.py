@@ -253,16 +253,22 @@ async def _look_up(client: httpx.AsyncClient, song: DiscoveredSong) -> FetchedLy
         return FetchedLyrics(status="error")
 
 
-async def find_lyrics(session: AsyncSession, service: str, language: str, *, max_seconds: float) -> int:
-    """Look up lyrics for discovered songs that have none yet. Returns how many were found."""
+async def find_lyrics(
+    session: AsyncSession, service: str, language: str, *, max_seconds: float, enough: int | None = None
+) -> int:
+    """Look up lyrics for discovered songs that have none yet. Returns how many were found.
+
+    Stops early once ``enough`` songs with lyrics in the language have turned up.
+    """
     from app.services.lyrics import _apply_fetched_lyrics, _primary_artist
 
     waiting = await songs_waiting_for_lyrics(session, service, language)
     started = time.monotonic()
     found = 0
+    usable = 0
     async with create_lrclib_client() as client:
         for start in range(0, len(waiting), LYRICS_AT_ONCE):
-            if time.monotonic() - started > max_seconds:
+            if time.monotonic() - started > max_seconds or (enough is not None and usable >= enough):
                 break
             batch = waiting[start : start + LYRICS_AT_ONCE]
             answers = await asyncio.gather(*(_look_up(client, song) for song in batch))
@@ -282,6 +288,7 @@ async def find_lyrics(session: AsyncSession, service: str, language: str, *, max
                     synced_at=synced_at,
                 )
                 found += status == "found"
+                usable += status == "found" and (fetched.lyrics_language or "").lower() == language
             await session.commit()
     return found
 
@@ -311,7 +318,9 @@ def is_searching(service: str, language: str) -> bool:
     return (service, language) in _in_progress
 
 
-async def discover(session: AsyncSession, user: User, language: str, *, max_seconds: float) -> None:
+async def discover(
+    session: AsyncSession, user: User, language: str, *, max_seconds: float, enough: int | None = None
+) -> None:
     """Read the charts if it is time to, then look up lyrics for what is still waiting."""
     key = (user.music_service, language)
     if key in _in_progress:
@@ -319,7 +328,7 @@ async def discover(session: AsyncSession, user: User, language: str, *, max_seco
     _in_progress.add(key)
     try:
         await read_charts(session, user, language)
-        await find_lyrics(session, key[0], language, max_seconds=max_seconds)
+        await find_lyrics(session, key[0], language, max_seconds=max_seconds, enough=enough)
     finally:
         _in_progress.discard(key)
 
