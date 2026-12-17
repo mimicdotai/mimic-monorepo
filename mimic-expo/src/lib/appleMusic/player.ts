@@ -24,7 +24,12 @@ export function appleMusicSongId(trackId: string): string {
 export class AppleMusicPlaybackError extends Error {}
 
 type Bridge = { run: (script: string) => void };
-type Tokens = { developer_token: string; music_user_token: string };
+type Tokens = {
+  developer_token: string;
+  music_user_token: string;
+  /** The account's own setting for songs marked explicit; null when not known. */
+  explicit_allowed?: boolean | null;
+};
 type PendingStart = {
   nonce: number;
   resolve: () => void;
@@ -83,7 +88,7 @@ function flush(): void {
   const request = queued;
   queued = null;
   bridge.run(
-    `window.mimicConfigure(${JSON.stringify(tokens.developer_token)}, ${JSON.stringify(tokens.music_user_token)});` +
+    `window.mimicConfigure(${JSON.stringify(tokens.developer_token)}, ${JSON.stringify(tokens.music_user_token)}, ${JSON.stringify(tokens.explicit_allowed ?? null)});` +
       `window.mimicPlay(${JSON.stringify(request.songId)}, ${request.seconds}, ${request.nonce}); true;`,
   );
 }
@@ -136,7 +141,7 @@ export function handleAppleMusicMessage(raw: string): void {
           (message.detail === "NOT_FOUND"
             ? "This song is not on Apple Music in your country."
             : message.detail === "CONTENT_RESTRICTED"
-              ? "Apple Music does not allow this song on your account or in your country."
+              ? "Apple Music is holding back songs marked explicit. Sign out of Mimic and sign in again so Mimic can read your Apple Music setting. If it still happens, allow explicit content in your Apple Music settings."
               : `Apple Music could not play this song${message.detail ? ` (${message.detail})` : ""}.`),
       ),
     );
