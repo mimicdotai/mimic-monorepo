@@ -150,3 +150,20 @@ def test_the_note_does_not_repeat_its_own_label() -> None:
     assert clean_line_note("In this line, '도가니' means a state of chaos.") == "'도가니' means a state of chaos."
     assert clean_line_note("in this line:  slang for a mess.") == "Slang for a mess."
     assert clean_line_note("Slang for a mess.") == "Slang for a mess."
+
+
+def test_scattered_small_words_are_not_what_the_line_says(monkeypatch) -> None:
+    from app.services import flashcard_generation
+    from app.services.flashcard_generation import word_in_line
+
+    def marked(text, spans):
+        async def fake_align(line, start, end, language):
+            return SimpleNamespace(text=text, spans=spans)
+
+        return fake_align
+
+    monkeypatch.setattr(flashcard_generation, "align_selection", marked("A Melody from Long Ago", [(0, 1), (14, 18)]))
+    assert asyncio.run(word_in_line("いつ", "いつかのメロディー", "ja")) is None
+
+    monkeypatch.setattr(flashcard_generation, "align_selection", marked("A Melody from Long Ago", [(2, 8)]))
+    assert asyncio.run(word_in_line("メロディー", "いつかのメロディー", "ja")) == "Melody"
