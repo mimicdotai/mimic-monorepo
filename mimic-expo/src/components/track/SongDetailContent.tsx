@@ -86,7 +86,7 @@ function TrackFlashcardItem({
   const typeLabel = card.selection_type === "word" ? "Word" : "Line";
   const readingLabel = card.reading ? `(${card.reading})` : "";
   const settings = useFlashcardSettings();
-  const romanization = settings.show_romanization !== false ? (card.romanization ?? null) : null;
+  const romanization = settings.show_card_romanization !== false ? (card.romanization ?? null) : null;
 
   const content = (
     <>
@@ -312,7 +312,7 @@ export function TappableLyrics({
   const showWordEase = hasWordEase && settings.show_word_ease === true;
   const showWordTypes = hasWordTypes && settings.show_word_types && !showWordEase;
   const hasRomanizations = (romanizations?.size ?? 0) > 0;
-  const showRomanization = hasRomanizations && settings.show_romanization !== false;
+  const showRomanization = hasRomanizations && settings.show_lyric_romanization === true;
 
   return (
     <View
@@ -349,7 +349,7 @@ export function TappableLyrics({
           <Switch
             value={showRomanization}
             onValueChange={(next) => {
-              updateFlashcardSettings({ ...settings, show_romanization: next }).catch(() => {});
+              updateFlashcardSettings({ ...settings, show_lyric_romanization: next }).catch(() => {});
             }}
             trackColor={{ false: "#333333", true: "#1DB954" }}
             thumbColor="#ffffff"

@@ -39,7 +39,7 @@ export function FlashcardPreviewModal({
   };
 
   const readingLabel = card.reading ? `(${card.reading})` : "";
-  const romanization = settings.show_romanization !== false ? (card.romanization ?? null) : null;
+  const romanization = settings.show_card_romanization !== false ? (card.romanization ?? null) : null;
   const isPhrase = card.selection_type === "verse";
 
   return (

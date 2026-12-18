@@ -20,8 +20,10 @@ export type FlashcardSettings = {
   highlight_known_words?: boolean;
   /** Play line and Say it buttons above the card button when a lyric is picked. */
   show_line_buttons?: boolean;
-  /** The line in Latin letters under each lyric line. Missing on older servers (shown). */
-  show_romanization?: boolean;
+  /** The word in Latin letters on cards. Missing on older servers (shown). */
+  show_card_romanization?: boolean;
+  /** The line in Latin letters under each lyric line. Missing on older servers (hidden). */
+  show_lyric_romanization?: boolean;
 };
 
 export const DEFAULT_FLASHCARD_SETTINGS: FlashcardSettings = {
@@ -36,7 +38,8 @@ export const DEFAULT_FLASHCARD_SETTINGS: FlashcardSettings = {
   show_lyrics_help: true,
   highlight_known_words: false,
   show_line_buttons: true,
-  show_romanization: true,
+  show_card_romanization: true,
+  show_lyric_romanization: false,
 };
 
 // Kept for the app session so the review screen does not wait for it on every card.
