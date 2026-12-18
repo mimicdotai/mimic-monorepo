@@ -127,6 +127,7 @@ async def generate_line_note(
         "or means something else here than the card says. The note is one short plain-English "
         "sentence, at most 25 words, saying what the word means in this line; name the whole "
         "expression when the word is part of one. "
+        "If the meaning on the card is only the word spelled in Latin letters, say what the word means. "
         'When the word simply means what the card says, return {"note": ""}. '
         "Never repeat the card's meaning, never translate the whole line, never quote more of the "
         "song than the line given, and do not guess: if you are not sure, return an empty note."

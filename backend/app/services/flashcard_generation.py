@@ -117,6 +117,21 @@ def sense_in_translation(glosses: tuple[str, ...], first: str, translation: str)
     return first
 
 
+def is_transliteration(meaning: str, word: str, language: str) -> bool:
+    """Whether the "meaning" is only the word written in Latin letters ("Dogani" for 도가니),
+    which is what a translator gives back for a word it does not know."""
+    from app.services.romanization import romanize_card
+
+    romanized = romanize_card(word, None, language)
+    if not romanized:
+        return False
+
+    def letters(text: str) -> str:
+        return "".join(char for char in text.lower() if char.isalpha())
+
+    return bool(letters(meaning)) and letters(meaning) == letters(romanized)
+
+
 LINE_NOTE_LABEL = "In this line: "
 
 
@@ -362,6 +377,12 @@ async def generate_flashcard_draft(
 
     if use_ai and (not meaning or not example_translation):
         raise OpenAIError(status_code=503, message="OpenAI returned incomplete flashcard content")
+
+    if selection_type == "word" and is_transliteration(meaning, front_word, language):
+        # The word spelled out in Latin letters is no meaning: the dictionary is asked instead.
+        entry = await lookup_word(front_word, language)
+        if entry is not None and entry.meaning:
+            meaning = entry.meaning
 
     if selection_type == "word" and meaning and get_settings().ai_enabled_for("notes"):
         # Slang and idioms: what the word means in this line, beside its dictionary meaning.
