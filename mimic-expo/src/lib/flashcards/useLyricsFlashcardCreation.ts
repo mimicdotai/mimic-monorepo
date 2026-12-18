@@ -21,6 +21,7 @@ import {
   buildWordSelection,
   getContextLineFromSelection,
   type LyricsSelection,
+  tokenizeLyricLine,
 } from "../lyrics/formatLyrics";
 
 const CARD_LANGUAGES = new Set([
@@ -51,11 +52,28 @@ const KOREAN_PARTICLES = [
   "보다", "마다", "라고", "은", "는", "이", "가", "을", "를", "의", "에", "도", "로", "와", "과", "만", "랑", "야",
 ];
 
-/** The forms a word card's word can take in lyrics: itself, and in Korean with a particle. */
+// Nepali, Turkish and Finnish cards are also titled with the word alone (ev for "evde"), and
+// their endings cannot be listed. The sung form is found in the card's own lyric line.
+const ENDING_LANGUAGES = new Set(["ne", "tr", "fi"]);
+
+/**
+ * The forms a word card's word can take in lyrics: itself; in Korean with a particle; and in
+ * the other languages with endings, the word of the card's lyric line that begins like it
+ * (all but the last letter, which an ending can change: sydän, sydämeni).
+ */
 function sungForms(card: Flashcard): string[] {
-  return card.language === "ko"
-    ? [card.front_word, ...KOREAN_PARTICLES.map((particle) => card.front_word + particle)]
-    : [card.front_word];
+  const front = card.front_word;
+  if (card.language === "ko") {
+    return [front, ...KOREAN_PARTICLES.map((particle) => front + particle)];
+  }
+  if (!ENDING_LANGUAGES.has(card.language)) {
+    return [front];
+  }
+  const start = front.slice(0, Math.max(2, front.length - 1)).toLowerCase();
+  const sung = tokenizeLyricLine(card.example_lyric)
+    .filter((token) => token.tappable && token.text.toLowerCase().startsWith(start))
+    .map((token) => token.text);
+  return [front, ...sung];
 }
 
 export function findFlashcardForWord(
