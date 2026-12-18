@@ -306,7 +306,7 @@ export default function EditCardScreen() {
   const readingPreview = draft.reading ? `(${draft.reading})` : "";
   // The romanisation came with the card; it no longer fits once the word or reading changes.
   const romanization =
-    settings.show_romanization !== false &&
+    settings.show_card_romanization !== false &&
     draft.romanization &&
     draft.romanizedFrom === `${draft.frontWord}|${draft.reading}`
       ? draft.romanization

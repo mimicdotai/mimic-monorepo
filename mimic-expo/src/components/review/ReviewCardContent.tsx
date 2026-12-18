@@ -59,7 +59,7 @@ export function ReviewCardContent({
 }: ReviewCardContentProps) {
   const readingLabel = card.reading ? `(${card.reading})` : "";
   const settings = useFlashcardSettings();
-  const romanization = settings.show_romanization !== false ? (card.romanization ?? null) : null;
+  const romanization = settings.show_card_romanization !== false ? (card.romanization ?? null) : null;
   const isWord = selectionType === "word";
   const startMs = useCardMoment({
     spotifyTrackId: card.source?.spotify_track_id,

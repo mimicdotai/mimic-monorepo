@@ -24,9 +24,11 @@ class FlashcardSettings(BaseModel):
     highlight_known_words: bool = False
     # Play line and Say it buttons on the lyrics screen.
     show_line_buttons: bool = True
-    # Under each lyric line, the line in Latin letters (romaji, pinyin, ...), for languages
+    # On cards, the word in Latin letters (romaji, ...) under its reading, for languages
     # written in another script.
-    show_romanization: bool = True
+    show_card_romanization: bool = True
+    # The same under each line of a song's lyrics. Off unless the learner turns it on.
+    show_lyric_romanization: bool = False
 
 
 def load_settings(raw: object) -> FlashcardSettings:
