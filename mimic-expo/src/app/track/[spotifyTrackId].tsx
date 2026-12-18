@@ -36,7 +36,11 @@ import {
   syncLyrics,
   type Lyrics,
 } from "../../lib/api/lyrics";
-import { splitLyricsStanzas } from "../../lib/lyrics/formatLyrics";
+import {
+  lyricLineKey,
+  splitLyricsStanzas,
+  verseSelectionId,
+} from "../../lib/lyrics/formatLyrics";
 import { asksForWordInfo } from "../../lib/lyrics/serverWords";
 import { useScrollLock } from "../../lib/lyrics/useScrollLock";
 import { useLyricTimings } from "../../lib/lyrics/useLyricTimings";
@@ -63,6 +67,9 @@ export default function TrackDetailScreen() {
     spotifyTrackId: string;
     trackName?: string;
     artistName?: string;
+    /** From the dictionary: the lyric line to open at and the word to select in it. */
+    focusLine?: string;
+    focusWord?: string;
   }>();
 
   const spotifyTrackId = params.spotifyTrackId;
@@ -166,6 +173,25 @@ export default function TrackDetailScreen() {
     () => (lyrics?.lyrics_body ? splitLyricsStanzas(lyrics.lyrics_body) : []),
     [lyrics?.lyrics_body],
   );
+
+  const focus = useMemo(() => {
+    const wanted = params.focusLine ? lyricLineKey(params.focusLine) : "";
+    if (!wanted) {
+      return null;
+    }
+    for (let stanzaIndex = 0; stanzaIndex < stanzas.length; stanzaIndex += 1) {
+      const lineIndex = stanzas[stanzaIndex]
+        .split("\n")
+        .findIndex((line) => lyricLineKey(line) === wanted);
+      if (lineIndex >= 0) {
+        return {
+          lineId: verseSelectionId(stanzaIndex, lineIndex),
+          word: params.focusWord ?? "",
+        };
+      }
+    }
+    return null;
+  }, [params.focusLine, params.focusWord, stanzas]);
 
   // Dragging across words must not scroll the page underneath.
   const scrollLock = useScrollLock();
@@ -341,6 +367,7 @@ export default function TrackDetailScreen() {
                   onRangeSelect={handleRangeSelect}
                   onDragActiveChange={scrollLock.setScrollLocked}
                   follow={follow}
+                  focus={focus}
                   title={trackName === "Song" ? null : trackName}
                   titleTranslation={translation.titleTranslation}
                 />

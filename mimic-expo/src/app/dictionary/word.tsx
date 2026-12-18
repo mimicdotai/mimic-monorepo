@@ -1,7 +1,7 @@
 import { FontAwesome5 } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -137,13 +137,19 @@ export default function DictionaryWordScreen() {
     [page],
   );
 
-  const openSong = useCallback((song: DictionarySong) => {
+  const wordRef = useRef(word);
+  wordRef.current = page?.word ?? word;
+
+  const openSong = useCallback((song: DictionarySong, line?: string) => {
     router.push({
       pathname: "/track/[spotifyTrackId]",
       params: {
         spotifyTrackId: song.spotify_track_id,
         trackName: song.name,
         artistName: song.artists.join(", "),
+        // The song opens at the line the word is sung in, with the word selected.
+        focusLine: line ?? song.lines[0] ?? "",
+        focusWord: wordRef.current,
       },
     });
   }, []);
