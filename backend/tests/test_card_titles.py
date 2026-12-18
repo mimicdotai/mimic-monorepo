@@ -67,3 +67,26 @@ def test_the_line_note_is_added_beside_other_notes_and_replaces_an_older_one() -
         "Dictionary form: 置く\nIn this line: Here it means to leave behind."
     )
     assert with_line_note("In this line: old", "new") == "In this line: new"
+
+
+def test_a_word_spelled_in_latin_letters_is_no_meaning(monkeypatch) -> None:
+    from app.services.card_titles import repair_spelled_out_meanings
+    from app.services.flashcard_generation import is_transliteration
+
+    assert is_transliteration("Dogani", "도가니", "ko")
+    assert is_transliteration("do-ga-ni", "도가니", "ko")
+    assert not is_transliteration("crucible", "도가니", "ko")
+    assert not is_transliteration("casa", "casa", "es")  # no other script to spell out
+
+    async def fake_lookup(word, language):
+        return SimpleNamespace(meaning="crucible") if word == "도가니" else None
+
+    monkeypatch.setattr(card_titles, "lookup_word", fake_lookup)
+    cards = [
+        SimpleNamespace(front_word="도가니", meaning="Dogani", language="ko"),
+        SimpleNamespace(front_word="신호등", meaning="The traffic light", language="ko"),
+        SimpleNamespace(front_word="낭만", meaning="nangman", language="ko"),
+    ]
+    session = FakeSession(cards)
+    assert asyncio.run(repair_spelled_out_meanings(session)) == 1
+    assert [c.meaning for c in cards] == ["crucible", "The traffic light", "nangman"]
