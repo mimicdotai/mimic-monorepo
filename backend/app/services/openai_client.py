@@ -98,6 +98,47 @@ async def generate_flashcard_content(
     return data
 
 
+async def generate_word_meaning(*, word: str, line: str, language: str) -> str | None:
+    """A short English meaning of one word, for when no dictionary could be asked and the
+    translator only spelled the word out. None when the model cannot say."""
+    settings = get_settings()
+    if not settings.openai_compatible_key:
+        return None
+    system_prompt = (
+        "You are a bilingual dictionary for language learners. You get one word and the song "
+        'line it was sung in. Return ONLY valid JSON of the form {"meaning": "<text>"}: the '
+        "word's dictionary meaning in English, in at most six words, lower case, the sense that "
+        "fits the line. Never answer with the word itself spelled in Latin letters. "
+        'If you do not know the word, return {"meaning": ""}.'
+    )
+    payload = {
+        "model": settings.model_name,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {
+                "role": "user",
+                "content": json.dumps({"word": word, "line": line, "language_code": language}, ensure_ascii=False),
+            },
+        ],
+        "response_format": {"type": "json_object"},
+    }
+    try:
+        async with httpx.AsyncClient(timeout=LINE_NOTE_TIMEOUT_SECONDS) as client:
+            response = await client.post(f"{_base_url()}/chat/completions", headers=_headers(), json=payload)
+        if response.is_error:
+            logger.warning("Word meaning request failed (%s)", response.status_code)
+            return None
+        data = json.loads(response.json()["choices"][0]["message"]["content"])
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
+        logger.warning("Word meaning could not be made", exc_info=True)
+        return None
+    meaning = data.get("meaning") if isinstance(data, dict) else None
+    if not isinstance(meaning, str):
+        return None
+    meaning = " ".join(meaning.split()).strip(" .")
+    return meaning if meaning and len(meaning) <= 80 else None
+
+
 LINE_NOTE_TIMEOUT_SECONDS = 12
 MAX_LINE_NOTE_LENGTH = 200
 

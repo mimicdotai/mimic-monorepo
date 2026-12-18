@@ -13,7 +13,7 @@ from app.services.dictionary_forms import BASE_FORM_LANGUAGES, base_form
 from app.db.models import Playlist, PlaylistTrack, TrackLyrics
 from app.services.dictionary import first_sense, lookup_word
 from app.services.lyric_tokens import tokenize_japanese_line
-from app.services.openai_client import OpenAIError, generate_flashcard_content, generate_line_note
+from app.services.openai_client import OpenAIError, generate_flashcard_content, generate_line_note, generate_word_meaning
 from app.services.readings import japanese_reading
 from app.services.translation import translate_text, translate_word
 from app.services.word_alignment import align_selection, locate_span
@@ -83,6 +83,8 @@ async def word_in_line(word: str, line: str, language: str) -> str | None:
     if marked is None:
         return None
     said = " … ".join(marked.text[start:end].strip() for start, end in marked.spans).strip(" .,!?;:\"'")
+    if is_transliteration(said, word, language):
+        return None  # the translator only spelled the word out ("Dogani"): that says nothing
     return said if has_content_word(said) else None
 
 
@@ -130,6 +132,29 @@ def is_transliteration(meaning: str, word: str, language: str) -> bool:
         return "".join(char for char in text.lower() if char.isalpha())
 
     return bool(letters(meaning)) and letters(meaning) == letters(romanized)
+
+
+_rescued: dict[tuple[str, str], str] = {}
+
+
+async def meaning_beyond_spelling(meaning: str, word: str, line: str, language: str) -> str:
+    """The meaning, unless it is only the word spelled out: then the dictionary is asked, and
+    after it the AI model when one is set up. Given back as it was when neither knows better."""
+    if not is_transliteration(meaning, word, language):
+        return meaning
+    key = (language, word)
+    if key in _rescued:
+        return _rescued[key]
+    entry = await lookup_word(word, language)
+    better = entry.meaning if entry is not None else None
+    if (not better or is_transliteration(better, word, language)) and get_settings().ai_enabled_for("notes"):
+        better = await generate_word_meaning(word=word, line=line, language=language)
+    if not better or is_transliteration(better, word, language):
+        return meaning  # not remembered: the dictionary may answer next time
+    if len(_rescued) >= 5000:
+        _rescued.clear()
+    _rescued[key] = better
+    return better
 
 
 LINE_NOTE_LABEL = "In this line: "
@@ -380,9 +405,7 @@ async def generate_flashcard_draft(
 
     if selection_type == "word" and is_transliteration(meaning, front_word, language):
         # The word spelled out in Latin letters is no meaning: the dictionary is asked instead.
-        entry = await lookup_word(front_word, language)
-        if entry is not None and entry.meaning:
-            meaning = entry.meaning
+        meaning = await meaning_beyond_spelling(meaning, front_word, context_line, language)
 
     if selection_type == "word" and meaning and get_settings().ai_enabled_for("notes"):
         # Slang and idioms: what the word means in this line, beside its dictionary meaning.

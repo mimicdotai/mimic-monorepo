@@ -161,8 +161,8 @@ async def _lookup_wiktionary(client: httpx.AsyncClient, word: str, language: str
         response = await client.get(url, headers=_headers())
         if response.status_code == 404:
             continue
-        if response.is_error:
-            return None
+        # "Too many requests" is no answer: raised, so it is not remembered as "no such word".
+        response.raise_for_status()
         entry = parse_wiktionary(response.json(), language)
         if entry is not None:
             return entry

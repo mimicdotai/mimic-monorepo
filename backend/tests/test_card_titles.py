@@ -78,18 +78,70 @@ def test_a_word_spelled_in_latin_letters_is_no_meaning(monkeypatch) -> None:
     assert not is_transliteration("crucible", "도가니", "ko")
     assert not is_transliteration("casa", "casa", "es")  # no other script to spell out
 
+    from app.services import flashcard_generation
+
     async def fake_lookup(word, language):
         return SimpleNamespace(meaning="crucible") if word == "도가니" else None
 
-    monkeypatch.setattr(card_titles, "lookup_word", fake_lookup)
+    async def no_model(**_):
+        return None
+
+    monkeypatch.setattr(flashcard_generation, "lookup_word", fake_lookup)
+    monkeypatch.setattr(flashcard_generation, "generate_word_meaning", no_model)
+    flashcard_generation._rescued.clear()
     cards = [
-        SimpleNamespace(front_word="도가니", meaning="Dogani", language="ko"),
-        SimpleNamespace(front_word="신호등", meaning="The traffic light", language="ko"),
-        SimpleNamespace(front_word="낭만", meaning="nangman", language="ko"),
+        SimpleNamespace(front_word="도가니", meaning="Dogani", language="ko", example_lyric="도가니 사리기"),
+        SimpleNamespace(front_word="신호등", meaning="The traffic light", language="ko", example_lyric="신호등"),
+        SimpleNamespace(front_word="낭만", meaning="nangman", language="ko", example_lyric="낭만을"),
     ]
     session = FakeSession(cards)
     assert asyncio.run(repair_spelled_out_meanings(session)) == 1
     assert [c.meaning for c in cards] == ["crucible", "The traffic light", "nangman"]
+
+
+def test_the_model_is_asked_when_the_dictionary_cannot_be(monkeypatch) -> None:
+    from app.services import flashcard_generation
+    from app.services.flashcard_generation import meaning_beyond_spelling
+
+    asked: list[str] = []
+
+    async def no_dictionary(word, language):
+        return None
+
+    async def model(*, word, line, language):
+        asked.append(word)
+        return "crucible"
+
+    monkeypatch.setattr(flashcard_generation, "lookup_word", no_dictionary)
+    monkeypatch.setattr(flashcard_generation, "generate_word_meaning", model)
+    monkeypatch.setattr(
+        flashcard_generation, "get_settings", lambda: SimpleNamespace(ai_enabled_for=lambda feature: True)
+    )
+    flashcard_generation._rescued.clear()
+
+    assert asyncio.run(meaning_beyond_spelling("Dogani", "도가니", "도가니 사리기", "ko")) == "crucible"
+    assert asyncio.run(meaning_beyond_spelling("Dogani", "도가니", "도가니 사리기", "ko")) == "crucible"
+    assert asked == ["도가니"]  # remembered
+    assert asyncio.run(meaning_beyond_spelling("traffic light", "신호등", "신호등", "ko")) == "traffic light"
+
+
+def test_a_refused_dictionary_request_is_not_remembered_as_no_such_word(monkeypatch) -> None:
+    import httpx
+
+    from app.services import dictionary
+
+    answers = [httpx.Response(429, request=httpx.Request("GET", "https://x")),
+               httpx.Response(200, json={"ko": [{"definitions": [{"definition": "crucible"}]}]},
+                              request=httpx.Request("GET", "https://x"))]
+
+    async def fake_get(self, url, **_):
+        return answers.pop(0)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
+    dictionary._cache.pop(("ko", "도가니"), None)
+    assert asyncio.run(dictionary.lookup_word("도가니", "ko")) is None
+    assert asyncio.run(dictionary.lookup_word("도가니", "ko")).meaning == "crucible"
+    dictionary._cache.pop(("ko", "도가니"), None)
 
 
 def test_the_note_does_not_repeat_its_own_label() -> None:
