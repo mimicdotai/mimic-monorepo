@@ -392,7 +392,10 @@ export default function TrackDetailScreen() {
             onPlayFrom={(ms) => {
               if (spotifyTrackId) {
                 lineLoop.stopLoop();
-                void playLineClip(spotifyTrackId, ms, timings.endMsFor(ms));
+                void playLineClip(spotifyTrackId, ms, timings.endMsFor(ms), {
+                  text: selection.text,
+                  language: lyrics?.lyrics_language,
+                });
               }
             }}
             onSay={() => {

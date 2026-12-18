@@ -1,7 +1,12 @@
 import { FontAwesome5 } from "@expo/vector-icons";
 import { Pressable, Text, View } from "react-native";
 
-import { formatTimestamp, pauseSpotify, playLineClip } from "../../lib/spotify/playMoment";
+import {
+  formatTimestamp,
+  pauseSpotify,
+  playLineClip,
+  type SpokenLine,
+} from "../../lib/spotify/playMoment";
 import { useLineLoop } from "../../lib/spotify/useLineLoop";
 
 type LineClipControlsProps = {
@@ -9,13 +14,15 @@ type LineClipControlsProps = {
   /** When the lyric line starts and (if known) ends, in ms. */
   startMs: number;
   endMs: number | null;
+  /** The line itself, read aloud when the song cannot be played inside the app. */
+  spoken?: SpokenLine;
 };
 
 /**
  * Hear a card's lyric line in the real song: play it once or repeat it three times.
  * Each play stops by itself when the line is over.
  */
-export function LineClipControls({ spotifyTrackId, startMs, endMs }: LineClipControlsProps) {
+export function LineClipControls({ spotifyTrackId, startMs, endMs, spoken }: LineClipControlsProps) {
   const loop = useLineLoop(spotifyTrackId);
   const isLooping = loop.loopingStartMs === startMs;
   const button =
@@ -28,7 +35,7 @@ export function LineClipControls({ spotifyTrackId, startMs, endMs }: LineClipCon
           className={`${button} flex-1 border-[#1DB954]`}
           onPress={() => {
             loop.stopLoop();
-            void playLineClip(spotifyTrackId, startMs, endMs);
+            void playLineClip(spotifyTrackId, startMs, endMs, spoken);
           }}
           accessibilityRole="button"
           accessibilityLabel={`Play the line from ${formatTimestamp(startMs)}`}

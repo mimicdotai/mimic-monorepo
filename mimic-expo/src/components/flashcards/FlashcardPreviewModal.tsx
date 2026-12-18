@@ -115,6 +115,7 @@ export function FlashcardPreviewModal({
               spotifyTrackId={card.spotify_track_id}
               startMs={startMs}
               endMs={endMs}
+              spoken={{ text: card.example_lyric, language: card.language }}
             />
           ) : null}
 

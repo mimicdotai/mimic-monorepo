@@ -73,6 +73,7 @@ export function ReviewCardContent({
         spotifyTrackId={card.source.spotify_track_id}
         startMs={startMs}
         endMs={endMs}
+        spoken={{ text: card.example_lyric, language: card.language }}
       />
     ) : null;
 

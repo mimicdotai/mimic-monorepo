@@ -233,7 +233,10 @@ export default function EditCardScreen() {
     // With a known moment, play the real song there; otherwise read the line aloud.
     if (draft && snippetStartMs != null) {
       setIsPlayingSnippet(true);
-      await playLineClip(draft.spotifyTrackId, snippetStartMs, snippetEndMs);
+      await playLineClip(draft.spotifyTrackId, snippetStartMs, snippetEndMs, {
+        text: draft.exampleLyric,
+        language: draft.language,
+      });
       setIsPlayingSnippet(false);
       return;
     }
