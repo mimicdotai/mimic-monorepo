@@ -16,7 +16,7 @@ from app.db.models import User, WordType
 from app.db.models.flashcard import Flashcard
 from app.db.session import get_session
 from app.services.dictionary import _cache as _meaning_cache
-from app.services.dictionary import lookup_word
+from app.services.dictionary import all_senses, lookup_word
 from app.services.flashcard_generation import is_transliteration
 from app.services.romanization import romanize_card
 from app.services.song_dictionary import (
@@ -230,10 +230,9 @@ async def get_dictionary_word(
     if entry is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Word not found in your songs")
     cards = await _card_meanings(session, user, chosen)
-    meaning = _known_meaning(entry, chosen, cards)
-    if meaning is None:
-        looked_up = await lookup_word(entry.word, chosen)
-        meaning = looked_up.first_sense if looked_up is not None else None
+    # The word's own page has room for every sense, not only the first one the list shows.
+    looked_up = await lookup_word(entry.word, chosen)
+    meaning = all_senses(looked_up.meaning) if looked_up is not None else _known_meaning(entry, chosen, cards)
     found_in = [
         DictionarySong(spotify_track_id=track_id, name=songs[track_id].name, artists=songs[track_id].artists, lines=lines)
         for track_id, lines in list(entry.found.items())[:MAX_SONGS_PER_WORD]

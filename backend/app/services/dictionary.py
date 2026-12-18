@@ -85,8 +85,15 @@ def without_usage_remarks(sense: str) -> str:
     """A sense without its long bracketed usage remark: "to be (followed by substantives only)"
     -> "to be". Short brackets that tell senses apart ("bank (of a river)") stay."""
     trimmed = _REMARK.sub(lambda found: "" if len(found.group(1).split()) > 3 else found.group(0), sense)
+    # Jisho writes a gap to fill as "...": "appearing ..., looking ..." reads better without.
+    trimmed = re.sub(r"\s*(\.\.\.|…)", "", trimmed)
     trimmed = " ".join(trimmed.split()).strip(" ,;")
     return trimmed or sense
+
+
+def all_senses(meaning: str) -> str:
+    """Every sense of an entry, each tidied the way a card's first sense is."""
+    return "; ".join(without_usage_remarks(sense) for sense in meaning.split("; ") if sense.strip())
 
 
 def first_sense(meaning: str) -> str:
