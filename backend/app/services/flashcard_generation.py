@@ -13,7 +13,13 @@ from app.services.dictionary_forms import BASE_FORM_LANGUAGES, base_form
 from app.db.models import Playlist, PlaylistTrack, TrackLyrics
 from app.services.dictionary import first_sense, lookup_word
 from app.services.lyric_tokens import tokenize_japanese_line
-from app.services.openai_client import OpenAIError, generate_flashcard_content, generate_line_note, generate_word_meaning
+from app.services.openai_client import (
+    OpenAIError,
+    generate_flashcard_content,
+    generate_line_note,
+    generate_word_entry,
+    generate_word_meaning,
+)
 from app.services.readings import japanese_reading
 from app.services.translation import translate_text, translate_word
 from app.services.word_alignment import align_selection, locate_span
@@ -221,7 +227,37 @@ async def _dictionary_flashcard_content(
                 return sense_for_line(found.glosses, found.first_sense, said, trust_dictionary=own_entry)
             return sense_in_translation(found.glosses, found.first_sense, example_translation)
 
-        if language in BASE_FORM_LANGUAGES and base:
+        # Where the dictionary has nothing, only points at another form, or disagrees with the
+        # line (자라고 cut down to 자, "ruler"), the model says what the word is.
+        from app.services.word_meanings import ai_meanings_enabled, is_form_pointer, plausible_base
+
+        looked_up = base_entry or entry
+        from_model = None
+        if ai_meanings_enabled(language) and (
+            looked_up is None
+            or is_form_pointer(looked_up.meaning)
+            or (
+                said
+                and said.casefold() != looked_up.first_sense.casefold()
+                and sense_for_line(looked_up.glosses, looked_up.first_sense, said) == said
+            )
+        ):
+            from_model = await generate_word_entry(
+                word=selected_text,
+                line=context_line,
+                line_translation=example_translation,
+                language=language,
+                dictionary=looked_up.meaning if looked_up else None,
+            )
+
+        if from_model is not None:
+            meaning = from_model["meaning"]
+            model_base = plausible_base(selected_text, from_model["base"])
+            if model_base and language in BASE_FORM_LANGUAGES:
+                front_word = model_base
+            elif model_base:
+                notes = f"Dictionary form: {model_base}"
+        elif language in BASE_FORM_LANGUAGES and base:
             front_word = base
             found = base_entry or entry
             meaning = sense(found) if found else (

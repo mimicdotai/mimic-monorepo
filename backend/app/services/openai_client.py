@@ -466,3 +466,113 @@ async def generate_song_tags(
         for key, value in tags.items()
         if isinstance(value, list)
     }
+
+
+WORD_ENTRY_TIMEOUT_SECONDS = 25
+_ENTRY_RULES = (
+    "For each word give its dictionary form and its meaning in English. "
+    "\"base\" is the dictionary form in the word's own script: the infinitive or citation form of "
+    "a conjugated verb or adjective (Korean 있어 -> 있다, 자라고 -> 자라다), the noun without "
+    "particles or case endings; the word itself when it already is one. "
+    "\"meaning\" is the dictionary meaning of that base form, lower case, at most six words, "
+    "verbs as \"to ...\" (있다 -> \"to be, to exist, to have\"). Give the meaning of the word, "
+    "never a description of its grammar, and never the word spelled in Latin letters. "
+    "Leave both empty for a word you do not know: do not guess."
+)
+
+
+def _clean_entry(item: object) -> dict[str, str] | None:
+    if not isinstance(item, dict):
+        return None
+    meaning = item.get("meaning")
+    if not isinstance(meaning, str):
+        return None
+    meaning = " ".join(meaning.split()).strip(" .")
+    if not meaning or len(meaning) > 80:
+        return None
+    base = item.get("base")
+    base = " ".join(base.split()) if isinstance(base, str) else ""
+    return {"base": base, "meaning": meaning}
+
+
+async def _ask_json(system_prompt: str, user_prompt: dict, what: str) -> dict | None:
+    settings = get_settings()
+    if not settings.openai_compatible_key:
+        return None
+    payload = {
+        "model": settings.model_name,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": json.dumps(user_prompt, ensure_ascii=False)},
+        ],
+        "response_format": {"type": "json_object"},
+    }
+    try:
+        async with httpx.AsyncClient(timeout=WORD_ENTRY_TIMEOUT_SECONDS) as client:
+            response = await client.post(f"{_base_url()}/chat/completions", headers=_headers(), json=payload)
+        if response.is_error:
+            logger.warning("%s request failed (%s)", what, response.status_code)
+            return None
+        data = json.loads(response.json()["choices"][0]["message"]["content"])
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
+        logger.warning("%s could not be made", what, exc_info=True)
+        return None
+    return data if isinstance(data, dict) else None
+
+
+async def generate_word_entry(
+    *,
+    word: str,
+    line: str,
+    line_translation: str,
+    language: str,
+    dictionary: str | None,
+) -> dict[str, str] | None:
+    """The dictionary form and meaning of a word sung in a line, for when the dictionary has no
+    entry, only points at another form, or disagrees with the line. None when the model
+    cannot say."""
+    system_prompt = (
+        "You are a bilingual dictionary for language learners. You get one word, the song line "
+        "it was sung in, that line in English, and what a free dictionary says about the word "
+        "(which may be missing, about another word that is spelled alike, or only a pointer to "
+        'another form). Return ONLY valid JSON of the form {"base": "<text>", "meaning": "<text>"}. '
+        + _ENTRY_RULES
+        + " Choose the sense that fits the line."
+    )
+    data = await _ask_json(
+        system_prompt,
+        {
+            "word": word,
+            "lyric_line": line,
+            "line_translation": line_translation,
+            "language_code": language,
+            "dictionary_says": dictionary or "",
+        },
+        "Word entry",
+    )
+    return _clean_entry(data)
+
+
+async def generate_word_entries(words: list[str], language: str) -> dict[str, dict[str, str]]:
+    """Dictionary form and meaning for several words at once, for the dictionary list. Words the
+    model does not know are left out."""
+    if not words:
+        return {}
+    system_prompt = (
+        "You are a bilingual dictionary for language learners. You get a list of words from song "
+        'lyrics in one language. Return ONLY valid JSON of the form {"entries": [{"word": '
+        '"<the word as given>", "base": "<text>", "meaning": "<text>"}]}, one entry per word, in '
+        "the same order. " + _ENTRY_RULES + " Give the most common everyday sense."
+    )
+    data = await _ask_json(system_prompt, {"language_code": language, "words": words}, "Word entries")
+    entries = data.get("entries") if data else None
+    if not isinstance(entries, list):
+        return {}
+    wanted = set(words)
+    found: dict[str, dict[str, str]] = {}
+    for item in entries:
+        word = item.get("word") if isinstance(item, dict) else None
+        cleaned = _clean_entry(item)
+        if isinstance(word, str) and word in wanted and cleaned is not None:
+            found[word] = cleaned
+    return found
