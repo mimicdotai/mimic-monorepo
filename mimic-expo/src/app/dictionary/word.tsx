@@ -207,6 +207,11 @@ export default function DictionaryWordScreen() {
             <Text className="mt-4 text-[18px] leading-7 text-white">
               {page.meaning ?? "Meaning not looked up yet. Make a card to see it."}
             </Text>
+            {page.base ? (
+              <Text className="mt-2 text-[14px] text-[#aaaaaa]">
+                Dictionary form: <Text className="font-bold text-white">{page.base}</Text>
+              </Text>
+            ) : null}
             <Text className="mt-3 text-[13px] text-[#888888]">
               {[
                 page.kind,

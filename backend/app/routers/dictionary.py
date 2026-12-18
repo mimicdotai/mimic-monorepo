@@ -14,9 +14,9 @@ from app.auth.deps import get_current_user
 from app.data.supported_languages import validate_language_code
 from app.db.models import User, WordType
 from app.db.models.flashcard import Flashcard
-from app.db.session import get_session
+from app.db.session import async_session_factory, get_session
 from app.services.dictionary import _cache as _meaning_cache
-from app.services.dictionary import lookup_word
+from app.services.dictionary import all_senses, lookup_word
 from app.services.flashcard_generation import is_transliteration
 from app.services.romanization import romanize_card
 from app.services.song_dictionary import (
@@ -27,6 +27,7 @@ from app.services.song_dictionary import (
 )
 from app.services.tracks import list_user_tracks_with_lyrics
 from app.services.translation import translate_texts
+from app.services.word_meanings import ai_meanings_enabled, fill_meanings, is_form_pointer, stored_meanings
 
 router = APIRouter(prefix="/dictionary", tags=["dictionary"])
 logger = logging.getLogger(__name__)
@@ -77,6 +78,8 @@ class DictionaryWordPage(BaseModel):
     songs: int
     lines: int
     saved: bool = False
+    # The dictionary form, when the word is sung in another form (있다 for 있어).
+    base: str | None = None
     found_in: list[DictionarySong]
 
 
@@ -123,14 +126,33 @@ async def _card_meanings(session: AsyncSession, user: User, language: str) -> di
     return {front.strip().lower(): meaning for front, meaning in rows.all()}
 
 
-def _known_meaning(word: DictionaryWord, language: str, cards: dict[str, str]) -> str | None:
+def _known_meaning(
+    word: DictionaryWord, language: str, cards: dict[str, str], stored: dict | None = None
+) -> str | None:
     on_card = cards.get(word.word.lower()) or cards.get(word.key)
     if on_card:
         return on_card
+    kept = (stored or {}).get(word.word)
+    if kept is not None:
+        return kept.meaning
     entry = _meaning_cache.get((language, word.word))
-    if entry is not None:
+    if entry is not None and not is_form_pointer(entry.meaning):
         return entry.first_sense
     return _translated.get((language, word.word))
+
+
+_filling: set[str] = set()
+
+
+async def _fill_from_model(words: list[str], language: str) -> None:
+    """Ask the model, in the background, for the listed words it has not been asked about."""
+    try:
+        async with async_session_factory() as session:
+            await fill_meanings(session, language, words)
+    except Exception:  # noqa: BLE001 - the list works with translated meanings meanwhile
+        logger.warning("Filling word meanings failed (%s)", language, exc_info=True)
+    finally:
+        _filling.discard(language)
 
 
 # Quick translations of words no dictionary entry is known for yet, so every row has a meaning.
@@ -146,12 +168,14 @@ def usable_translation(translated: str | None, word: str, language: str) -> str 
     return text.rstrip(".").lower() if text.istitle() or text.islower() else text.rstrip(".")
 
 
-async def _translate_missing(words: list[DictionaryWord], language: str, cards: dict[str, str]) -> None:
+async def _translate_missing(
+    words: list[DictionaryWord], language: str, cards: dict[str, str], stored: dict | None = None
+) -> None:
     """Translate, in one request, the listed words that have no meaning yet."""
     missing = [
         w.word
         for w in words
-        if _known_meaning(w, language, cards) is None and (language, w.word) not in _translated
+        if _known_meaning(w, language, cards, stored) is None and (language, w.word) not in _translated
     ]
     if not missing:
         return
@@ -188,7 +212,13 @@ async def get_dictionary(
     words, songs = await _dictionary(session, user, chosen)
     cards = await _card_meanings(session, user, chosen)
     top = words[:limit]
-    await _translate_missing(top, chosen, cards)
+    stored = await stored_meanings(session, chosen, [w.word for w in top]) if ai_meanings_enabled(chosen) else {}
+    await _translate_missing(top, chosen, cards, stored)
+    if ai_meanings_enabled(chosen) and chosen not in _filling:
+        unasked = [w.word for w in top if w.word not in stored]
+        if unasked:
+            _filling.add(chosen)
+            asyncio.create_task(_fill_from_model(unasked, chosen))
 
     unknown = [w.word for w in top[:WARM_MEANINGS] if (chosen, w.word) not in _meaning_cache]
     if unknown and chosen not in _warming:
@@ -205,7 +235,7 @@ async def get_dictionary(
                 key=w.key,
                 romanization=romanize_card(w.word, None, chosen),
                 kind=w.kind,
-                meaning=_known_meaning(w, chosen, cards),
+                meaning=_known_meaning(w, chosen, cards, stored),
                 songs=w.songs,
                 lines=w.lines,
                 saved=w.word.lower() in cards or w.key in cards,
@@ -230,10 +260,15 @@ async def get_dictionary_word(
     if entry is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Word not found in your songs")
     cards = await _card_meanings(session, user, chosen)
-    meaning = _known_meaning(entry, chosen, cards)
-    if meaning is None:
+    kept = (await stored_meanings(session, chosen, [entry.word])).get(entry.word) if ai_meanings_enabled(chosen) else None
+    base = kept.base if kept is not None else None
+    if kept is not None:
+        meaning = kept.meaning
+    else:
+        # The word's own page has room for every sense, not only the first one the list shows.
         looked_up = await lookup_word(entry.word, chosen)
-        meaning = looked_up.first_sense if looked_up is not None else None
+        usable = looked_up is not None and not is_form_pointer(looked_up.meaning)
+        meaning = all_senses(looked_up.meaning) if usable else _known_meaning(entry, chosen, cards)
     found_in = [
         DictionarySong(spotify_track_id=track_id, name=songs[track_id].name, artists=songs[track_id].artists, lines=lines)
         for track_id, lines in list(entry.found.items())[:MAX_SONGS_PER_WORD]
@@ -246,6 +281,7 @@ async def get_dictionary_word(
         romanization=romanize_card(entry.word, None, chosen),
         kind=entry.kind,
         meaning=meaning,
+        base=base,
         songs=entry.songs,
         lines=entry.lines,
         saved=entry.word.lower() in cards or entry.key in cards,

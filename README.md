@@ -101,7 +101,7 @@ npx eas-cli build --profile development
 | `PUBLIC_API_URL` | No | Public API origin for production OAuth callbacks |
 | `LRCLIB_USER_AGENT` | No | How the API identifies itself to LRCLIB, e.g. `Mimic/0.1.0 (you@example.com)` |
 | `OPENAI_COMPATIBLE_KEY` | No | Key for any OpenAI-compatible AI service (set `OPENAI_COMPATIBLE_URL` and `MODEL_NAME` to match). Needed for song meanings; optional for cards and translations |
-| `AI_FEATURES` | No | Which features use the AI model: `all` (default) or a comma-separated list of `meaning`, `cards`, `translation`, `notes` (the "in this line" note on a word card). The rest use dictionaries and machine translation |
+| `AI_FEATURES` | No | Which features use the AI model: `all` (default) or a comma-separated list of `meaning`, `cards`, `translation`, `notes` (the "in this line" note on a word card, and meanings for words the free dictionaries do not explain). The rest use dictionaries and machine translation |
 | `S3_URL`, `S3_ACCESS_ID`, `S3_SECRET_ACCESS_KEY` | No | Cloudflare R2 (S3-compatible) for flashcard audio |
 | `R2_PUBLIC_BASE_URL` | No | Public CDN base URL for audio files |
 | `SPOTIFY_SERVICE_REFRESH_TOKEN` | No | Dedicated token for public playlist lookups |

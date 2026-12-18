@@ -215,3 +215,10 @@ def test_long_usage_remarks_are_left_off_a_cards_meaning() -> None:
     assert first_sense("(used to show that something is done for someone)") == (
         "(used to show that something is done for someone)"
     )
+
+
+def test_gaps_to_fill_are_left_out_of_a_meaning() -> None:
+    from app.services.dictionary import all_senses, first_sense
+
+    assert first_sense("appearing ..., looking ...; like, similar to") == "appearing, looking"
+    assert all_senses("appearing ..., looking ...; like, similar to") == "appearing, looking; like, similar to"

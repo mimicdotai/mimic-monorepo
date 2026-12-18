@@ -29,6 +29,8 @@ export type DictionarySong = {
 
 export type DictionaryWordPage = DictionaryWord & {
   language: string;
+  /** The dictionary form, when the word is sung in another form (있다 for 있어). */
+  base?: string | null;
   found_in: DictionarySong[];
 };
 
