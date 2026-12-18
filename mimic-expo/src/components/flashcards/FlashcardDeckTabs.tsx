@@ -1,6 +1,6 @@
 import { FontAwesome5 } from "@expo/vector-icons";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Alert, Pressable, ScrollView, Text, View } from "react-native";
 
 import { ApiError } from "../../lib/api/client";
@@ -82,8 +82,8 @@ function Tab({
 }
 
 /**
- * The row above a card list: the word cards, and one tab that drops down the other decks:
- * Phrases first, then the user's own decks, with "New deck" at the end.
+ * The row above a card list: the deck in view on the left, and on the right a tab that drops
+ * down the other decks (Words, Phrases, the user's own) with "New deck" at the end.
  */
 export function FlashcardDeckTabs({
   cards,
@@ -126,6 +126,13 @@ export function FlashcardDeckTabs({
     }, [loadDecks]),
   );
 
+  // A remembered deck that no longer exists (deleted, or from another language): back to Words.
+  useEffect(() => {
+    if (decks && active !== null && active !== PHRASES_TAB && !decks.some((deck) => deck.id === active)) {
+      onSelect(null);
+    }
+  }, [active, decks, onSelect]);
+
   const handleSave = useCallback(async () => {
     const name = form?.name.trim();
     if (!form || !name || isSaving) {
@@ -154,31 +161,27 @@ export function FlashcardDeckTabs({
   const hasDecks = decks !== null;
   const count = (tab: DeckTab) => cardsOfTab(cards, tab, hasDecks).length;
 
-  const activeDeck = hasDecks ? (decks.find((deck) => deck.id === active) ?? null) : null;
+  const nameOf = (tab: DeckTab) =>
+    tab === null
+      ? "Words"
+      : tab === PHRASES_TAB
+        ? "Phrases"
+        : (decks?.find((deck) => deck.id === tab)?.name ?? "Deck");
 
   return (
     <>
       <View className="mx-4 mt-4 flex-row border border-white">
+        {/* The deck in view sits on the left; the right tab opens the list of the others. */}
         <Tab
-          label={`Words ${count(null)}`}
-          active={active === null}
+          label={`${nameOf(active)} ${count(active)}`}
+          active
           first
-          onPress={() => {
-            setMenuOpen(false);
-            onSelect(null);
-          }}
+          onPress={() => setMenuOpen(false)}
         />
-        {/* Every other deck shares one tab: it names the deck in view and opens the list. */}
         <Tab
-          label={
-            activeDeck
-              ? `${activeDeck.name} ${count(activeDeck.id)}`
-              : active === PHRASES_TAB
-                ? `Phrases ${count(PHRASES_TAB)}`
-                : "My decks"
-          }
+          label="My decks"
           trailingIcon={menuOpen ? "chevron-up" : "chevron-down"}
-          active={active !== null}
+          active={false}
           first={false}
           onPress={() => setMenuOpen((open) => !open)}
         />
@@ -189,24 +192,27 @@ export function FlashcardDeckTabs({
           className="mx-4 flex-grow-0 border border-t-0 border-white"
           style={{ maxHeight: 260 }}
         >
-          <Pressable
-            className="flex-row items-center justify-between border-b border-[#333333] px-4 py-3 active:opacity-80"
-            onPress={() => {
-              setMenuOpen(false);
-              onSelect(PHRASES_TAB);
-            }}
-            accessibilityRole="button"
-            accessibilityState={{ selected: active === PHRASES_TAB }}
-          >
-            <Text className="flex-1 pr-3 text-[15px] font-bold text-white" numberOfLines={1}>
-              Phrases
-            </Text>
-            <Text className="text-[14px] text-[#888888]">{count(PHRASES_TAB)}</Text>
-            {active === PHRASES_TAB ? (
-              <FontAwesome5 name="check" size={12} color="#1DB954" style={{ marginLeft: 12 }} />
-            ) : null}
-          </Pressable>
-          {(decks ?? []).map((deck) => (
+          {([null, PHRASES_TAB] as DeckTab[])
+            .filter((tab) => tab !== active)
+            .map((tab) => (
+              <Pressable
+                key={tab ?? "words"}
+                className="flex-row items-center justify-between border-b border-[#333333] px-4 py-3 active:opacity-80"
+                onPress={() => {
+                  setMenuOpen(false);
+                  onSelect(tab);
+                }}
+                accessibilityRole="button"
+              >
+                <Text className="flex-1 pr-3 text-[15px] font-bold text-white" numberOfLines={1}>
+                  {nameOf(tab)}
+                </Text>
+                <Text className="text-[14px] text-[#888888]">{count(tab)}</Text>
+              </Pressable>
+            ))}
+          {(decks ?? [])
+            .filter((deck) => deck.id !== active)
+            .map((deck) => (
             <Pressable
               key={deck.id}
               className="flex-row items-center justify-between border-b border-[#333333] px-4 py-3 active:opacity-80"
@@ -221,9 +227,6 @@ export function FlashcardDeckTabs({
                 {deck.name}
               </Text>
               <Text className="text-[14px] text-[#888888]">{count(deck.id)}</Text>
-              {active === deck.id ? (
-                <FontAwesome5 name="check" size={12} color="#1DB954" style={{ marginLeft: 12 }} />
-              ) : null}
             </Pressable>
           ))}
           {hasDecks ? (

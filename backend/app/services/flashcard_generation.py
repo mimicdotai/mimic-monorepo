@@ -68,6 +68,8 @@ def sung_word_base(word: str, line: str) -> str | None:
 
 # Later dictionary senses are rare uses; the same cut-off the lyrics screen works with.
 SENSE_LIMIT = 10
+# Languages whose words are looked up by their dictionary form.
+LEMMA_LANGUAGES = frozenset({"ja", "zh"})
 
 
 async def word_in_line(word: str, line: str, language: str) -> str | None:
@@ -92,12 +94,18 @@ async def word_in_line(word: str, line: str, language: str) -> str | None:
     return said if has_content_word(said) else None
 
 
-def sense_for_line(glosses: tuple[str, ...], first: str, said: str | None) -> str:
+def sense_for_line(
+    glosses: tuple[str, ...], first: str, said: str | None, *, trust_dictionary: bool = False
+) -> str:
     """The meaning for a card: the dictionary sense this line uses, not simply the first one.
 
     A word can be two words in the dictionary: "laisse" is a leash, and also "leave" from
     "laisser". The translated line says which one was sung. When no dictionary sense agrees
     with the line, the line's own wording is the meaning.
+
+    ``trust_dictionary`` is for an entry known to be the word's own (looked up by its
+    dictionary form): then a line that agrees with no sense is a mark gone astray ("still" for
+    する in "you can still get hurt"), and the first sense stays.
     """
     if not said:
         return first
@@ -106,7 +114,7 @@ def sense_for_line(glosses: tuple[str, ...], first: str, said: str | None) -> st
     for gloss in glosses[:SENSE_LIMIT]:
         if find_translation_matches(said, [gloss]):
             return first_sense(gloss)
-    return said
+    return first if trust_dictionary else said
 
 
 def sense_in_translation(glosses: tuple[str, ...], first: str, translation: str) -> str:
@@ -204,9 +212,13 @@ async def _dictionary_flashcard_content(
         said = await word_in_line(selected_text, context_line, language)
         example_translation = await translate_text(context_line, language) or ""
 
+        # Japanese and Chinese words, and words reduced to their dictionary form, are looked up
+        # as the word itself, so the entry is trusted over a doubtful mark in the translation.
+        own_entry = language in LEMMA_LANGUAGES or base_entry is not None
+
         def sense(found) -> str:
             if said:
-                return sense_for_line(found.glosses, found.first_sense, said)
+                return sense_for_line(found.glosses, found.first_sense, said, trust_dictionary=own_entry)
             return sense_in_translation(found.glosses, found.first_sense, example_translation)
 
         if language in BASE_FORM_LANGUAGES and base:

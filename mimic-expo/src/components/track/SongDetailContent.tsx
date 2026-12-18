@@ -249,6 +249,8 @@ type TappableLyricsProps = {
   wordEase?: WordKinds | null;
   /** Playing the song with the line being sung lit up, where the song can be played. */
   follow?: FollowAlong;
+  /** A line to open the lyrics at, and the word in it to select (from the dictionary). */
+  focus?: { lineId: string; word: string } | null;
   /** The song's title, shown above the first line, and its translation when shown. */
   title?: string | null;
   titleTranslation?: string | null;
@@ -270,6 +272,7 @@ export function TappableLyrics({
   wordKinds,
   wordEase,
   follow,
+  focus,
   title,
   titleTranslation,
 }: TappableLyricsProps) {
@@ -288,6 +291,65 @@ export function TappableLyrics({
       reportActiveLine?.(rootY.current + top + offset);
     }
   }, [activeLineId, reportActiveLine]);
+  // Opened from the dictionary: scroll to the line once it is laid out, and select the word.
+  const focusLineId = focus?.lineId ?? null;
+  const focusState = useRef({ stanzas, lineTokens, onWordPress, reportActiveLine });
+  focusState.current = { stanzas, lineTokens, onWordPress, reportActiveLine };
+  useEffect(() => {
+    if (!focus) {
+      return;
+    }
+    const match = focus.lineId.match(/^verse:(\d+)-(\d+)$/);
+    if (!match) {
+      return;
+    }
+    const stanzaIndex = Number(match[1]);
+    const lineIndex = Number(match[2]);
+    let tries = 0;
+    let scrolled = false;
+    const timer = setInterval(() => {
+      tries += 1;
+      const now = focusState.current;
+      if (!scrolled) {
+        const top = stanzaY.current.get(stanzaIndex);
+        const offset = lineY.current.get(focus.lineId);
+        if (top !== undefined && offset !== undefined) {
+          now.reportActiveLine?.(rootY.current + top + offset);
+          scrolled = true;
+        }
+      }
+      const line = now.stanzas[stanzaIndex]?.split("\n")[lineIndex] ?? "";
+      const serverTokens = now.lineTokens?.get(lyricLineKey(line));
+      // Languages the server splits into words are worth a short wait for that split.
+      if (scrolled && (serverTokens || tries >= 8)) {
+        const wanted = focus.word.toLowerCase();
+        const tokens: { text: string; tappable: boolean; base?: string | null }[] =
+          serverTokens ?? tokenizeLyricLine(line);
+        const exact = tokens.findIndex(
+          (token) =>
+            token.tappable &&
+            (token.base === focus.word ||
+              token.text.toLowerCase() === wanted ||
+              wordTypeKey(token.text) === wanted),
+        );
+        const index =
+          exact >= 0
+            ? exact
+            : tokens.findIndex(
+                (token) => token.tappable && token.text.toLowerCase().startsWith(wanted),
+              );
+        if (index >= 0) {
+          now.onWordPress(tokens[index].text, stanzaIndex, lineIndex, index);
+        }
+        clearInterval(timer);
+      } else if (tries >= 25) {
+        clearInterval(timer);
+      }
+    }, 250);
+    return () => clearInterval(timer);
+    // Once per opened line.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusLineId, focus?.word]);
   // Word classes are only known where the server split the line into words (Japanese).
   const tokenizedWithTypes = useMemo(() => {
     for (const tokens of lineTokens?.values() ?? []) {
@@ -478,7 +540,7 @@ export function TappableLyrics({
                   translations || romanization ? "mb-4" : "mb-2"
                 } ${isVerseSelected ? "bg-white/20" : ""}`}
                 style={
-                  activeLineId === verseId && !isVerseSelected
+                  (activeLineId ?? focusLineId) === verseId && !isVerseSelected
                     ? { backgroundColor: "rgba(29,185,84,0.28)" }
                     : undefined
                 }
