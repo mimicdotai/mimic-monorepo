@@ -90,3 +90,11 @@ def test_a_word_spelled_in_latin_letters_is_no_meaning(monkeypatch) -> None:
     session = FakeSession(cards)
     assert asyncio.run(repair_spelled_out_meanings(session)) == 1
     assert [c.meaning for c in cards] == ["crucible", "The traffic light", "nangman"]
+
+
+def test_the_note_does_not_repeat_its_own_label() -> None:
+    from app.services.openai_client import clean_line_note
+
+    assert clean_line_note("In this line, '도가니' means a state of chaos.") == "'도가니' means a state of chaos."
+    assert clean_line_note("in this line:  slang for a mess.") == "Slang for a mess."
+    assert clean_line_note("Slang for a mess.") == "Slang for a mess."

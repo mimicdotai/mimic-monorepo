@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 
 import httpx
 
@@ -127,6 +128,9 @@ async def generate_line_note(
         "or means something else here than the card says. The note is one short plain-English "
         "sentence, at most 25 words, saying what the word means in this line; name the whole "
         "expression when the word is part of one. "
+        'The card shows the note after the label "In this line:", so do not begin with those words: '
+        "begin with the word or the expression itself. Say what it does mean, not only that it is "
+        "not literal. "
         "If the meaning on the card is only the word spelled in Latin letters, say what the word means. "
         'When the word simply means what the card says, return {"note": ""}. '
         "Never repeat the card's meaning, never translate the whole line, never quote more of the "
@@ -162,10 +166,19 @@ async def generate_line_note(
     note = data.get("note") if isinstance(data, dict) else None
     if not isinstance(note, str):
         return None
-    note = " ".join(note.split())
+    note = clean_line_note(note)
     if not note or len(note) > MAX_LINE_NOTE_LENGTH:
         return None
     return note
+
+
+_NOTE_OPENING = re.compile(r"^(?:note\s*:\s*)?in this line\s*[,:]?\s*", re.IGNORECASE)
+
+
+def clean_line_note(note: str) -> str:
+    """The note as it goes on the card, which already labels it "In this line"."""
+    note = _NOTE_OPENING.sub("", " ".join(note.split()))
+    return note[:1].upper() + note[1:]
 
 
 def _meaning_from_content(content: object) -> str:
