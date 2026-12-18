@@ -12,7 +12,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
-  COMPLETED_TAB,
+  PHRASES_TAB,
   FlashcardDeckTabs,
   cardsOfTab,
   type DeckTab,
@@ -40,13 +40,6 @@ import {
   setVocabularyFlashcardStats,
 } from "../../lib/flashcards/stats";
 
-type CardKind = "word" | "verse";
-
-const KINDS: { key: CardKind; deck: "vocabulary" | "phrases" }[] = [
-  { key: "word", deck: "vocabulary" },
-  { key: "verse", deck: "phrases" },
-];
-
 /** Tells the tab bar how many word and phrase cards there are. */
 function publishStats(cards: Flashcard[]): void {
   setVocabularyFlashcardStats(
@@ -59,8 +52,6 @@ function publishStats(cards: Flashcard[]): void {
 
 export default function VocabularyScreen() {
   const insets = useSafeAreaInsets();
-  // Word cards and phrase cards live on this one tab; the switch at the top picks which.
-  const [kind, setKind] = useState<CardKind>("word");
   const [activeTab, setActiveTab] = useState<DeckTab>(null);
   // False while the server has no user-made decks; the tabs then show Learning / Completed.
   const [hasDecks, setHasDecks] = useState(false);
@@ -102,14 +93,9 @@ export default function VocabularyScreen() {
     }, [loadWordFlashcards]),
   );
 
-  const wordCards = useMemo(
-    () => allCards.filter((card) => card.selection_type === kind),
-    [allCards, kind],
-  );
-
   const visibleCards = useMemo(
-    () => cardsOfTab(wordCards, activeTab, hasDecks),
-    [activeTab, hasDecks, wordCards],
+    () => cardsOfTab(allCards, activeTab, hasDecks),
+    [activeTab, hasDecks, allCards],
   );
 
   const trackGroups = useMemo(
@@ -128,7 +114,9 @@ export default function VocabularyScreen() {
     });
   }, []);
 
-  const isWords = kind === "word";
+  // A deck of the user's own can hold either kind; its cards say which.
+  const isWords =
+    activeTab === null || (activeTab !== PHRASES_TAB && visibleCards[0]?.selection_type !== "verse");
 
   const handleEditCard = useCallback((card: Flashcard) => {
     setFlashcardDraft(flashcardToDraft(card));
@@ -143,36 +131,8 @@ export default function VocabularyScreen() {
         </Text>
       </View>
 
-      <View className="mx-4 mt-4 flex-row">
-        {KINDS.map((item, index) => {
-          const active = kind === item.key;
-          const count = allCards.filter((card) => card.selection_type === item.key).length;
-          return (
-            <Pressable
-              key={item.key}
-              className={`h-11 flex-1 flex-row items-center justify-center border active:opacity-80 ${
-                active ? "border-white bg-white" : "border-[#333333]"
-              } ${index > 0 ? "ml-2" : ""}`}
-              onPress={() => {
-                setKind(item.key);
-                setActiveTab(null);
-              }}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-            >
-              <Text className={`text-[14px] font-bold ${active ? "text-black" : "text-white"}`}>
-                {item.key === "word" ? "Words" : "Phrases"}
-                {count > 0 ? ` ${count}` : ""}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
       <FlashcardDeckTabs
-        key={kind}
-        selectionType={kind}
-        cards={wordCards}
+        cards={allCards}
         active={activeTab}
         onSelect={setActiveTab}
         onDecksLoaded={setHasDecks}
@@ -198,24 +158,18 @@ export default function VocabularyScreen() {
         <View className="flex-1 items-center justify-center px-6">
           <FontAwesome5 name={isWords ? "book" : "comment"} size={28} color="#666666" />
           <Text className="mt-4 text-center text-[18px] font-bold text-white">
-            {activeTab === COMPLETED_TAB
-              ? isWords
-                ? "No completed vocabulary yet"
-                : "No completed phrases yet"
-              : activeTab !== null
-                ? "No cards in this deck yet"
-                : isWords
-                  ? "No vocabulary cards yet"
-                  : "No phrase cards yet"}
+            {activeTab === null
+              ? "No vocabulary cards yet"
+              : activeTab === PHRASES_TAB
+                ? "No phrase cards yet"
+                : "No cards in this deck yet"}
           </Text>
           <Text className="mt-2 text-center text-[16px] leading-7 text-[#888888]">
-            {activeTab === COMPLETED_TAB
-              ? "Finish reviewing cards to see them here."
-              : activeTab !== null
-                ? "Open a card under Learning, tap edit, and choose this deck under Deck."
-                : isWords
-                  ? "Create word flashcards from a song's lyrics to start studying."
-                  : "Create line flashcards from a song's lyrics to start studying."}
+            {activeTab === null
+              ? "Create word flashcards from a song's lyrics to start studying."
+              : activeTab === PHRASES_TAB
+                ? "Create line flashcards from a song's lyrics to start studying."
+                : "Open a card under Words or Phrases, tap edit, and choose this deck under Deck."}
           </Text>
         </View>
       ) : (
@@ -228,7 +182,7 @@ export default function VocabularyScreen() {
             <FlashcardTrackGroup
               key={group.spotifyTrackId}
               group={group}
-              variant={kind}
+              variant={group.cards[0]?.selection_type === "verse" ? "verse" : "word"}
               onPreview={setPreviewCard}
               onEdit={handleEditCard}
               onDelete={handleDeleteCard}
