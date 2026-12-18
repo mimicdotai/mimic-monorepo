@@ -30,6 +30,7 @@ export default function Layout() {
         <Stack.Screen name="settings/feedback" />
         <Stack.Screen name="settings/delete-account" />
         <Stack.Screen name="(home)" />
+        <Stack.Screen name="dictionary/word" />
         <Stack.Screen name="track/[spotifyTrackId]" />
         <Stack.Screen name="track/lyrics/[spotifyTrackId]" />
         <Stack.Screen name="track/card/edit" />

@@ -67,7 +67,7 @@ export default function HomeLayout() {
     >
       <Tabs.Screen name="index" options={{ title: "Home" }} />
       <Tabs.Screen name="vocabulary" options={{ title: "Vocabulary" }} />
-      <Tabs.Screen name="phrases" options={{ title: "Phrases" }} />
+      <Tabs.Screen name="dictionary" options={{ title: "Dictionary" }} />
       <Tabs.Screen name="settings" options={{ title: "Settings" }} />
     </Tabs>
   );

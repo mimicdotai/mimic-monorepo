@@ -44,12 +44,14 @@ export function HomeTabBar({ state, navigation }: BottomTabBarProps) {
 
         let content;
         let label = route.name;
-        if (route.name === "vocabulary" || route.name === "phrases") {
-          const stats = route.name === "vocabulary" ? tabStats.vocabulary : tabStats.phrases;
-          const english = route.name === "vocabulary" ? "Vocabulary" : "Phrases";
+        if (route.name === "vocabulary") {
+          // This tab holds the word cards and the phrase cards, so it counts both.
+          const total = tabStats.vocabulary.total + tabStats.phrases.total;
+          const completed = tabStats.vocabulary.completed + tabStats.phrases.completed;
+          const english = "Vocabulary";
           // The English name is only repeated when the title is in another script or language.
           const caption = deckSubtitle(studyLanguage, route.name) ?? "";
-          const count = stats.total > 0 ? `${stats.completed}/${stats.total}` : "";
+          const count = total > 0 ? `${completed}/${total}` : "";
           label = english;
           content = (
             <>
@@ -68,6 +70,14 @@ export function HomeTabBar({ state, navigation }: BottomTabBarProps) {
               >
                 {[caption, count].filter(Boolean).join(" ") || english}
               </Text>
+            </>
+          );
+        } else if (route.name === "dictionary") {
+          label = "Dictionary";
+          content = (
+            <>
+              <FontAwesome5 name="book-open" size={22} color={tint} />
+              <Text className={`mt-1 text-[11px] font-bold ${textTint}`}>Dictionary</Text>
             </>
           );
         } else if (route.name === "settings") {
