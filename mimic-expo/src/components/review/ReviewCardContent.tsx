@@ -1,3 +1,4 @@
+import { useFlashcardSettings } from "../../lib/api/account";
 import { FontAwesome5 } from "@expo/vector-icons";
 import { Pressable, Text, View } from "react-native";
 
@@ -57,6 +58,8 @@ export function ReviewCardContent({
   typedAnswer,
 }: ReviewCardContentProps) {
   const readingLabel = card.reading ? `(${card.reading})` : "";
+  const settings = useFlashcardSettings();
+  const romanization = settings.show_romanization !== false ? (card.romanization ?? null) : null;
   const isWord = selectionType === "word";
   const startMs = useCardMoment({
     spotifyTrackId: card.source?.spotify_track_id,
@@ -98,6 +101,9 @@ export function ReviewCardContent({
 
         {isWord && readingLabel && showReadingOnQuestion ? (
           <Text className="mt-3 text-[18px] text-[#888888]">{readingLabel}</Text>
+        ) : null}
+        {romanization && showReadingOnQuestion ? (
+          <Text className="mt-1 text-center text-[14px] italic text-[#aaaaaa]">{romanization}</Text>
         ) : null}
 
         <View className="mt-10 w-full border-t border-[#333333] pt-8">
@@ -149,6 +155,9 @@ export function ReviewCardContent({
       </Text>
       {isWord && readingLabel ? (
         <Text className="mt-2 text-center text-[16px] text-[#888888]">{readingLabel}</Text>
+      ) : null}
+      {romanization ? (
+        <Text className="mt-1 text-center text-[14px] italic text-[#aaaaaa]">{romanization}</Text>
       ) : null}
 
       <View className="mt-10 w-full border-t border-[#333333] pt-8">

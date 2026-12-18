@@ -41,3 +41,14 @@ def test_lyrics_give_one_entry_per_distinct_line_that_needs_one():
         {"source": "좋아", "text": "joa"},
     ]
     assert romanize_lyrics("Hallo wereld", "nl") == []
+
+
+def test_a_card_front_is_romanised_from_its_reading_or_its_own_letters():
+    from app.services.romanization import romanize_card
+
+    assert romanize_card("置", "おく", "ja") == "oku"
+    assert romanize_card("사랑", None, "ko") == "sarang"
+    assert romanize_card("любовь", None, "ru") == "lyubov"
+    # Pinyin is the reading already, and Latin-script languages need nothing.
+    assert romanize_card("爱", "ài", "zh") is None
+    assert romanize_card("amour", None, "fr") is None

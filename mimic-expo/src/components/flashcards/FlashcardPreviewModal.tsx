@@ -1,6 +1,7 @@
 import { FontAwesome5 } from "@expo/vector-icons";
 import { Alert, Modal, Pressable, Text, View } from "react-native";
 
+import { useFlashcardSettings } from "../../lib/api/account";
 import type { Flashcard } from "../../lib/api/flashcards";
 import { reportSpeechFailure, speakText } from "../../lib/flashcards/audio";
 import { useCardMoment, useLineEnd } from "../../lib/lyrics/useLyricTimings";
@@ -24,6 +25,7 @@ export function FlashcardPreviewModal({
   });
 
   const endMs = useLineEnd(card?.spotify_track_id, startMs);
+  const settings = useFlashcardSettings();
 
   if (!card) {
     return null;
@@ -37,6 +39,7 @@ export function FlashcardPreviewModal({
   };
 
   const readingLabel = card.reading ? `(${card.reading})` : "";
+  const romanization = settings.show_romanization !== false ? (card.romanization ?? null) : null;
   const isPhrase = card.selection_type === "verse";
 
   return (
@@ -76,6 +79,9 @@ export function FlashcardPreviewModal({
             <Text className="mt-2 text-center text-[16px] text-[#888888]">
               {readingLabel}
             </Text>
+          ) : null}
+          {romanization ? (
+            <Text className="mt-1 text-center text-[14px] italic text-[#aaaaaa]">{romanization}</Text>
           ) : null}
 
           <View className="my-6 h-px bg-[#333333]" />

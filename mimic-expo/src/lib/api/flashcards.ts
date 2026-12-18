@@ -27,6 +27,8 @@ export type FlashcardDraftAudio = {
 export type FlashcardDraftResponse = {
   front_word: string;
   reading: string;
+  /** The front in Latin letters; missing on older servers and for Latin-script languages. */
+  romanization?: string | null;
   meaning: string;
   example_lyric: string;
   example_translation: string;
@@ -74,6 +76,8 @@ export type Flashcard = {
   selection_type: FlashcardSelectionType;
   front_word: string;
   reading: string | null;
+  /** The front in Latin letters; missing on older servers and for Latin-script languages. */
+  romanization?: string | null;
   meaning: string;
   example_lyric: string;
   example_translation: string;
@@ -267,6 +271,8 @@ export type ReviewQueueCard = {
   language: string;
   front_word: string;
   reading: string | null;
+  /** The front in Latin letters; missing on older servers and for Latin-script languages. */
+  romanization?: string | null;
   meaning: string;
   example_lyric: string;
   example_translation: string;

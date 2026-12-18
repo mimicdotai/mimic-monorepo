@@ -14,6 +14,7 @@ from app.auth.deps import get_current_user
 from app.data.supported_languages import validate_language_code
 from app.db.models import Flashcard, FlashcardDeck, TrackLyrics, User, UserActiveDay
 from app.db.session import get_session
+from app.services.romanization import romanize_card
 from app.services.flashcard_generation import (
     FlashcardConfigError,
     FlashcardDraft,
@@ -70,6 +71,8 @@ class FlashcardAudioResponse(BaseModel):
 class FlashcardDraftResponse(BaseModel):
     front_word: str
     reading: str | None = None
+    # The front in Latin letters, for languages written in another script.
+    romanization: str | None = None
     meaning: str
     example_lyric: str
     example_translation: str
@@ -117,6 +120,8 @@ class FlashcardResponse(BaseModel):
     selection_type: Literal["word", "verse"]
     front_word: str
     reading: str | None = None
+    # The front in Latin letters, for languages written in another script.
+    romanization: str | None = None
     meaning: str
     example_lyric: str
     example_translation: str
@@ -220,10 +225,11 @@ def _resolve_language(user: User, language: str | None) -> str:
     return validate_language_code(user.preferred_language)
 
 
-def _draft_to_response(draft: FlashcardDraft) -> FlashcardDraftResponse:
+def _draft_to_response(draft: FlashcardDraft, language: str | None = None) -> FlashcardDraftResponse:
     return FlashcardDraftResponse(
         front_word=draft.front_word,
         reading=draft.reading,
+        romanization=romanize_card(draft.front_word, draft.reading, language),
         meaning=draft.meaning,
         example_lyric=draft.example_lyric,
         example_translation=draft.example_translation,
@@ -240,6 +246,7 @@ def _flashcard_to_response(card: Flashcard) -> FlashcardResponse:
         selection_type=card.selection_type,  # type: ignore[arg-type]
         front_word=card.front_word,
         reading=card.reading,
+        romanization=romanize_card(card.front_word, card.reading, card.language),
         meaning=card.meaning,
         example_lyric=card.example_lyric,
         example_translation=card.example_translation,
@@ -685,7 +692,7 @@ async def generate_flashcard(
     except OpenAIError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
-    return GenerateFlashcardResponse(draft=_draft_to_response(draft))
+    return GenerateFlashcardResponse(draft=_draft_to_response(draft, language))
 
 
 @router.post("", response_model=SaveFlashcardResponse, status_code=status.HTTP_201_CREATED)

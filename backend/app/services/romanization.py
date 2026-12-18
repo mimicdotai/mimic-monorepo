@@ -303,3 +303,18 @@ def romanize_lyrics(lyrics_body: str, language: str | None) -> list[dict]:
         if text and text.lower() != key.lower():
             lines.append({"source": key, "text": text})
     return lines
+
+
+def romanize_card(front_word: str, reading: str | None, language: str | None) -> str | None:
+    """A flashcard's front in Latin letters; None when it is, or its reading is, already so."""
+    language = (language or "").strip().lower()
+    if language not in ROMANIZED_LANGUAGES:
+        return None
+    reading = (reading or "").strip()
+    if language == "zh" and reading:
+        return None  # the reading is pinyin already
+    if language == "ja" and reading and _has_kana(reading):
+        text = _tidy(_kana_to_romaji(reading))
+    else:
+        text = romanize_line(front_word.strip(), language)
+    return text if text and text.lower() != front_word.strip().lower() else None

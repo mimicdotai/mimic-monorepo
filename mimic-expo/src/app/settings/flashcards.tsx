@@ -216,7 +216,7 @@ export default function FlashcardSettingsScreen() {
         />
         <ToggleRow
           title="Show romanisation"
-          hint="Latin letters under lyric lines in Japanese, Chinese, Korean, Russian, Ukrainian and Nepali"
+          hint="Latin letters under lyric lines and on cards in Japanese, Chinese, Korean, Russian, Ukrainian and Nepali"
           value={settings.show_romanization !== false}
           onChange={(next) => change({ show_romanization: next })}
         />
