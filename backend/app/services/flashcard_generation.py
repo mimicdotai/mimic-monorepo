@@ -82,7 +82,11 @@ async def word_in_line(word: str, line: str, language: str) -> str | None:
         return None
     if marked is None:
         return None
-    said = " … ".join(marked.text[start:end].strip() for start, end in marked.spans).strip(" .,!?;:\"'")
+    pieces = [marked.text[start:end].strip() for start, end in marked.spans]
+    if len(pieces) > 1 and not all(has_content_word(piece) for piece in pieces):
+        # Scattered small words ("A … Long" for いつ) are a mark gone astray, not a meaning.
+        return None
+    said = " … ".join(pieces).strip(" .,!?;:\"'")
     if is_transliteration(said, word, language):
         return None  # the translator only spelled the word out ("Dogani"): that says nothing
     return said if has_content_word(said) else None
