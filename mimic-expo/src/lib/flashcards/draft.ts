@@ -11,6 +11,9 @@ export type FlashcardDraft = {
   language: string | null;
   frontWord: string;
   reading: string;
+  /** The front in Latin letters as the server gave it, and the front and reading it is for. */
+  romanization?: string | null;
+  romanizedFrom?: string;
   meaning: string;
   exampleLyric: string;
   exampleTranslation: string;
@@ -53,6 +56,8 @@ export function flashcardDraftFromApi(
     frontWord: draft.front_word,
     // The server sends no reading for languages that do not need one.
     reading: draft.reading ?? "",
+    romanization: draft.romanization ?? null,
+    romanizedFrom: `${draft.front_word}|${draft.reading ?? ""}`,
     meaning: draft.meaning ?? "",
     exampleLyric: draft.example_lyric,
     exampleTranslation: draft.example_translation,
@@ -76,6 +81,8 @@ export function flashcardToDraft(card: Flashcard): FlashcardDraft {
     language: card.language,
     frontWord: card.front_word,
     reading: card.reading ?? "",
+    romanization: card.romanization ?? null,
+    romanizedFrom: `${card.front_word}|${card.reading ?? ""}`,
     meaning: card.meaning,
     exampleLyric: card.example_lyric,
     exampleTranslation: card.example_translation,

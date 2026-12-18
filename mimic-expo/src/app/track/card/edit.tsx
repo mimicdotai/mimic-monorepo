@@ -17,6 +17,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { TrackImage } from "../../../components/track/TrackImage";
+import { useFlashcardSettings } from "../../../lib/api/account";
 import { ApiError } from "../../../lib/api/client";
 import {
   createFlashcard,
@@ -72,6 +73,7 @@ function BorderedInput({
 export default function EditCardScreen() {
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState<FlashcardDraft | null>(null);
+  const settings = useFlashcardSettings();
   const [isSuspended, setIsSuspended] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -302,6 +304,13 @@ export default function EditCardScreen() {
     (deck) => deck.selection_type === draft.selectionType,
   );
   const readingPreview = draft.reading ? `(${draft.reading})` : "";
+  // The romanisation came with the card; it no longer fits once the word or reading changes.
+  const romanization =
+    settings.show_romanization !== false &&
+    draft.romanization &&
+    draft.romanizedFrom === `${draft.frontWord}|${draft.reading}`
+      ? draft.romanization
+      : null;
   const sourceLabel = `${draft.trackName} — ${draft.artistName}`;
   const snippetTimeLabel =
     snippetStartMs != null ? formatTimestamp(snippetStartMs) : (draft.lyricSnippetLabel ?? "—");
@@ -340,6 +349,11 @@ export default function EditCardScreen() {
             {readingPreview ? (
               <Text className="mt-2 text-center text-[16px] text-[#888888]">
                 {readingPreview}
+              </Text>
+            ) : null}
+            {romanization ? (
+              <Text className="mt-1 text-center text-[14px] italic text-[#aaaaaa]">
+                {romanization}
               </Text>
             ) : null}
           </View>

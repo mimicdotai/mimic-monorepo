@@ -85,6 +85,8 @@ function TrackFlashcardItem({
 }) {
   const typeLabel = card.selection_type === "word" ? "Word" : "Line";
   const readingLabel = card.reading ? `(${card.reading})` : "";
+  const settings = useFlashcardSettings();
+  const romanization = settings.show_romanization !== false ? (card.romanization ?? null) : null;
 
   const content = (
     <>
@@ -98,6 +100,9 @@ function TrackFlashcardItem({
       <Text className="mt-3 text-[24px] font-bold text-white">{card.front_word}</Text>
       {readingLabel ? (
         <Text className="mt-1 text-[15px] text-[#888888]">{readingLabel}</Text>
+      ) : null}
+      {romanization ? (
+        <Text className="mt-1 text-[14px] italic text-[#aaaaaa]">{romanization}</Text>
       ) : null}
 
       <Text className="mt-3 text-[18px] font-bold text-white">{card.meaning}</Text>
