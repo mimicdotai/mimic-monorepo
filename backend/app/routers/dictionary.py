@@ -17,6 +17,7 @@ from app.db.models.flashcard import Flashcard
 from app.db.session import get_session
 from app.services.dictionary import _cache as _meaning_cache
 from app.services.dictionary import lookup_word
+from app.services.flashcard_generation import is_transliteration
 from app.services.romanization import romanize_card
 from app.services.song_dictionary import (
     MAX_SONGS_PER_WORD,
@@ -25,6 +26,7 @@ from app.services.song_dictionary import (
     build_dictionary,
 )
 from app.services.tracks import list_user_tracks_with_lyrics
+from app.services.translation import translate_texts
 
 router = APIRouter(prefix="/dictionary", tags=["dictionary"])
 logger = logging.getLogger(__name__)
@@ -126,7 +128,40 @@ def _known_meaning(word: DictionaryWord, language: str, cards: dict[str, str]) -
     if on_card:
         return on_card
     entry = _meaning_cache.get((language, word.word))
-    return entry.first_sense if entry is not None else None
+    if entry is not None:
+        return entry.first_sense
+    return _translated.get((language, word.word))
+
+
+# Quick translations of words no dictionary entry is known for yet, so every row has a meaning.
+_translated: dict[tuple[str, str], str | None] = {}
+MAX_TRANSLATED = 50000
+
+
+def usable_translation(translated: str | None, word: str, language: str) -> str | None:
+    """A translated word, unless it came back unchanged or only spelled out in Latin letters."""
+    text = (translated or "").strip()
+    if not text or text.casefold() == word.strip().casefold() or is_transliteration(text, word, language):
+        return None
+    return text.rstrip(".").lower() if text.istitle() or text.islower() else text.rstrip(".")
+
+
+async def _translate_missing(words: list[DictionaryWord], language: str, cards: dict[str, str]) -> None:
+    """Translate, in one request, the listed words that have no meaning yet."""
+    missing = [
+        w.word
+        for w in words
+        if _known_meaning(w, language, cards) is None and (language, w.word) not in _translated
+    ]
+    if not missing:
+        return
+    results = await translate_texts(missing, language)
+    if all(item is None for item in results):
+        return  # the service is down: ask again next time
+    if len(_translated) >= MAX_TRANSLATED:
+        _translated.clear()
+    for word, translated in zip(missing, results):
+        _translated[(language, word)] = usable_translation(translated, word, language)
 
 
 async def _warm_meanings(words: list[str], language: str) -> None:
@@ -153,6 +188,7 @@ async def get_dictionary(
     words, songs = await _dictionary(session, user, chosen)
     cards = await _card_meanings(session, user, chosen)
     top = words[:limit]
+    await _translate_missing(top, chosen, cards)
 
     unknown = [w.word for w in top[:WARM_MEANINGS] if (chosen, w.word) not in _meaning_cache]
     if unknown and chosen not in _warming:

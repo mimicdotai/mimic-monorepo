@@ -8,34 +8,32 @@ import {
   createUserDeck,
   fetchUserDecks,
   type Flashcard,
-  type FlashcardSelectionType,
   type UserDeck,
 } from "../../lib/api/flashcards";
 import { fetchLanguagePreference } from "../../lib/api/languagePreference";
-import { isFlashcardComplete } from "../../lib/flashcards/browse";
 import { DeckFormModal, type DeckForm } from "../review/DeckFormModal";
 
 /**
- * Which cards a card list shows: the built-in deck (null), one of the user's own decks (its
- * id), or the completed cards on a server that has no user decks yet.
+ * Which cards a card list shows: the word cards (null), the phrase cards, or one of the
+ * user's own decks (its id).
  */
 export type DeckTab = string | null;
-export const COMPLETED_TAB = "completed";
+export const PHRASES_TAB = "phrases";
 
 /** The cards of a tab. `hasDecks` is false while the server offers no user decks. */
 export function cardsOfTab(cards: Flashcard[], tab: DeckTab, hasDecks: boolean): Flashcard[] {
-  if (tab === COMPLETED_TAB) {
-    return cards.filter(isFlashcardComplete);
+  if (tab === null || tab === PHRASES_TAB) {
+    const type = tab === null ? "word" : "verse";
+    // Cards moved into one of the user's own decks are listed there instead.
+    return cards.filter(
+      (card) => card.selection_type === type && (!hasDecks || (card.deck_id ?? null) === null),
+    );
   }
-  if (!hasDecks) {
-    return cards;
-  }
-  return cards.filter((card) => (card.deck_id ?? null) === tab);
+  return cards.filter((card) => card.deck_id === tab);
 }
 
 type FlashcardDeckTabsProps = {
-  selectionType: FlashcardSelectionType;
-  /** Every card of this type, across all decks. */
+  /** Every card, words and phrases, across all decks. */
   cards: Flashcard[];
   active: DeckTab;
   onSelect: (tab: DeckTab) => void;
@@ -84,12 +82,10 @@ function Tab({
 }
 
 /**
- * The row above a card list: the built-in deck, and one tab that drops down the user's own
- * decks of this type with "New deck" at the end. Without user decks on the server it falls
- * back to Learning / Completed.
+ * The row above a card list: the word cards, and one tab that drops down the other decks:
+ * Phrases first, then the user's own decks, with "New deck" at the end.
  */
 export function FlashcardDeckTabs({
-  selectionType,
   cards,
   active,
   onSelect,
@@ -106,23 +102,22 @@ export function FlashcardDeckTabs({
       const preference = await fetchLanguagePreference();
       setLanguage(preference.language ?? null);
       const all = await fetchUserDecks(preference.language ?? undefined);
-      const mine = all.filter((deck) => deck.selection_type === selectionType);
-      setDecks(mine);
+      setDecks(all);
       onDecksLoaded(true);
-      return mine;
+      return all;
     } catch {
-      // An older server has no decks: keep the Learning / Completed tabs.
+      // An older server has no decks: only Words and Phrases are offered.
       setDecks(null);
       onDecksLoaded(false);
       return null;
     }
-  }, [onDecksLoaded, selectionType]);
+  }, [onDecksLoaded]);
 
   useFocusEffect(
     useCallback(() => {
       void loadDecks().then((mine) => {
         // The deck in view was deleted elsewhere, or the language changed: back to the first tab.
-        if (active !== null && active !== COMPLETED_TAB && !mine?.some((deck) => deck.id === active)) {
+        if (active !== null && active !== PHRASES_TAB && !mine?.some((deck) => deck.id === active)) {
           onSelect(null);
         }
       });
@@ -140,7 +135,7 @@ export function FlashcardDeckTabs({
     try {
       const deck = await createUserDeck({
         name,
-        selection_type: selectionType,
+        selection_type: form.type,
         ...(language ? { language } : {}),
       });
       setForm(null);
@@ -154,7 +149,7 @@ export function FlashcardDeckTabs({
     } finally {
       setIsSaving(false);
     }
-  }, [form, isSaving, language, loadDecks, onSelect, selectionType]);
+  }, [form, isSaving, language, loadDecks, onSelect]);
 
   const hasDecks = decks !== null;
   const count = (tab: DeckTab) => cardsOfTab(cards, tab, hasDecks).length;
@@ -165,7 +160,7 @@ export function FlashcardDeckTabs({
     <>
       <View className="mx-4 mt-4 flex-row border border-white">
         <Tab
-          label={`Learning ${count(null)}`}
+          label={`Words ${count(null)}`}
           active={active === null}
           first
           onPress={() => {
@@ -173,31 +168,45 @@ export function FlashcardDeckTabs({
             onSelect(null);
           }}
         />
-        {hasDecks ? (
-          // The user's own decks share one tab: it names the deck in view and opens the list.
-          <Tab
-            label={activeDeck ? `${activeDeck.name} ${count(activeDeck.id)}` : "My decks"}
-            trailingIcon={menuOpen ? "chevron-up" : "chevron-down"}
-            active={activeDeck !== null}
-            first={false}
-            onPress={() => setMenuOpen((open) => !open)}
-          />
-        ) : (
-          <Tab
-            label={`Completed ${count(COMPLETED_TAB)}`}
-            active={active === COMPLETED_TAB}
-            first={false}
-            onPress={() => onSelect(COMPLETED_TAB)}
-          />
-        )}
+        {/* Every other deck shares one tab: it names the deck in view and opens the list. */}
+        <Tab
+          label={
+            activeDeck
+              ? `${activeDeck.name} ${count(activeDeck.id)}`
+              : active === PHRASES_TAB
+                ? `Phrases ${count(PHRASES_TAB)}`
+                : "My decks"
+          }
+          trailingIcon={menuOpen ? "chevron-up" : "chevron-down"}
+          active={active !== null}
+          first={false}
+          onPress={() => setMenuOpen((open) => !open)}
+        />
       </View>
 
-      {hasDecks && menuOpen ? (
+      {menuOpen ? (
         <ScrollView
           className="mx-4 flex-grow-0 border border-t-0 border-white"
           style={{ maxHeight: 260 }}
         >
-          {decks.map((deck) => (
+          <Pressable
+            className="flex-row items-center justify-between border-b border-[#333333] px-4 py-3 active:opacity-80"
+            onPress={() => {
+              setMenuOpen(false);
+              onSelect(PHRASES_TAB);
+            }}
+            accessibilityRole="button"
+            accessibilityState={{ selected: active === PHRASES_TAB }}
+          >
+            <Text className="flex-1 pr-3 text-[15px] font-bold text-white" numberOfLines={1}>
+              Phrases
+            </Text>
+            <Text className="text-[14px] text-[#888888]">{count(PHRASES_TAB)}</Text>
+            {active === PHRASES_TAB ? (
+              <FontAwesome5 name="check" size={12} color="#1DB954" style={{ marginLeft: 12 }} />
+            ) : null}
+          </Pressable>
+          {(decks ?? []).map((deck) => (
             <Pressable
               key={deck.id}
               className="flex-row items-center justify-between border-b border-[#333333] px-4 py-3 active:opacity-80"
@@ -217,18 +226,20 @@ export function FlashcardDeckTabs({
               ) : null}
             </Pressable>
           ))}
-          <Pressable
-            className="flex-row items-center px-4 py-3 active:opacity-80"
-            onPress={() => {
-              setMenuOpen(false);
-              setForm({ deckId: null, name: "", type: selectionType });
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Make a new deck"
-          >
-            <FontAwesome5 name="plus" size={11} color="#ffffff" />
-            <Text className="ml-2 text-[15px] font-bold text-white">New deck</Text>
-          </Pressable>
+          {hasDecks ? (
+            <Pressable
+              className="flex-row items-center px-4 py-3 active:opacity-80"
+              onPress={() => {
+                setMenuOpen(false);
+                setForm({ deckId: null, name: "", type: "word" });
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Make a new deck"
+            >
+              <FontAwesome5 name="plus" size={11} color="#ffffff" />
+              <Text className="ml-2 text-[15px] font-bold text-white">New deck</Text>
+            </Pressable>
+          ) : null}
         </ScrollView>
       ) : null}
 
@@ -238,7 +249,6 @@ export function FlashcardDeckTabs({
         onCancel={() => setForm(null)}
         onSave={handleSave}
         isSaving={isSaving}
-        fixedType
       />
     </>
   );

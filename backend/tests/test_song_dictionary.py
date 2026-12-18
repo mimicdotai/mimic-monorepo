@@ -34,3 +34,13 @@ def test_english_in_a_korean_song_is_left_out_and_particles_are_folded() -> None
     assert love.songs == 2 and love.lines == 3
     assert all(not w.key.isascii() for w in words)
     assert "사랑을" not in {w.key for w in words}
+
+
+def test_usable_translation_drops_non_answers() -> None:
+    from app.routers.dictionary import usable_translation
+
+    assert usable_translation("Always", "selalu", "id") == "always"
+    assert usable_translation("Selalu", "selalu", "id") is None
+    assert usable_translation("Dogani", "도가니", "ko") is None
+    assert usable_translation("", "hari", "id") is None
+    assert usable_translation("I miss you.", "rindu", "id") == "I miss you"
