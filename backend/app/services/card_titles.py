@@ -6,7 +6,9 @@ title that still stands in the card's own lyric line is touched, so a title the 
 themselves is left alone.
 """
 
+import asyncio
 import logging
+import re
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -14,7 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.flashcard import Flashcard
 from app.services.dictionary_forms import BASE_FORM_LANGUAGES, base_forms
-from app.services.flashcard_generation import is_transliteration, meaning_beyond_spelling
+from app.services.dictionary import lookup_word
+from app.services.flashcard_generation import (
+    LEMMA_LANGUAGES,
+    is_transliteration,
+    meaning_beyond_spelling,
+)
+from app.services.word_match import find_literal_match, find_translation_matches
 from app.services.romanization import ROMANIZED_LANGUAGES
 
 logger = logging.getLogger(__name__)
@@ -80,4 +88,51 @@ async def repair_spelled_out_meanings(session: AsyncSession) -> int:
     if repaired:
         await session.commit()
         logger.info("Gave %d cards a meaning in place of the word spelled out", repaired)
+    return repaired
+
+
+# Cards made after this already keep the dictionary meaning when the line disagrees with it.
+MISMARKED_BEFORE = datetime(2027, 1, 15, tzinfo=UTC)
+LOOKUP_SPACING_SECONDS = 0.5
+_DICTIONARY_FORM = re.compile(r"^Dictionary form: (.+)$", re.MULTILINE)
+
+
+def taken_from_line(meaning: str, translation: str | None) -> bool:
+    """Whether the meaning is a short piece of the translated line, word for word."""
+    text = meaning.strip()
+    if not text or not translation or len(text.split()) > 3:
+        return False
+    return re.search(rf"(?<!\w){re.escape(text)}(?!\w)", translation, re.IGNORECASE) is not None
+
+
+async def repair_mismarked_meanings(session: AsyncSession) -> int:
+    """Give the dictionary meaning to word cards whose meaning was picked from the wrong place
+    in the translated line ("still" for する). Only a meaning that stands in the card's own
+    translated line and agrees with nothing the dictionary says is replaced, so a meaning the
+    user typed themselves is left alone. Returns how many were repaired."""
+    rows = await session.execute(
+        select(Flashcard).where(
+            Flashcard.selection_type == "word",
+            Flashcard.language.in_(LEMMA_LANGUAGES | BASE_FORM_LANGUAGES),
+            Flashcard.created_at < MISMARKED_BEFORE,
+        )
+    )
+    repaired = 0
+    for card in rows.scalars().all():
+        if not taken_from_line(card.meaning, card.example_translation):
+            continue
+        noted = _DICTIONARY_FORM.search(card.notes or "")
+        word = (noted.group(1) if noted else card.front_word).strip()
+        entry = await lookup_word(word, card.language)
+        await asyncio.sleep(LOOKUP_SPACING_SECONDS)
+        if entry is None or not entry.first_sense:
+            continue
+        glosses = [entry.meaning, *entry.glosses]
+        if find_translation_matches(card.meaning, glosses) or find_literal_match(card.meaning, glosses):
+            continue  # the dictionary agrees with the card
+        card.meaning = entry.first_sense
+        repaired += 1
+    if repaired:
+        await session.commit()
+        logger.info("Gave %d cards their dictionary meaning in place of a stray word", repaired)
     return repaired

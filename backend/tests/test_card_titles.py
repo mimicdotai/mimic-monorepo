@@ -167,3 +167,41 @@ def test_scattered_small_words_are_not_what_the_line_says(monkeypatch) -> None:
 
     monkeypatch.setattr(flashcard_generation, "align_selection", marked("A Melody from Long Ago", [(2, 8)]))
     assert asyncio.run(word_in_line("メロディー", "いつかのメロディー", "ja")) == "Melody"
+
+
+def test_a_stray_word_from_the_line_gives_way_to_the_dictionary(monkeypatch) -> None:
+    from app.services.dictionary import WordEntry
+    from app.services.flashcard_generation import sense_for_line
+
+    # Looked up by its own dictionary form, the entry wins over a mark gone astray.
+    assert sense_for_line(("to do", "to make"), "to do", "still", trust_dictionary=True) == "to do"
+    assert sense_for_line(("leash", "lead"), "leash", "Leave") == "Leave"
+
+    entries = {
+        "する": WordEntry(meaning="to do, to carry out; to make", glosses=("to do", "to carry out", "to make")),
+        "猫": WordEntry(meaning="cat", glosses=("cat",)),
+    }
+
+    async def lookup(word, _language):
+        return entries.get(word)
+
+    monkeypatch.setattr(card_titles, "lookup_word", lookup)
+    monkeypatch.setattr(card_titles, "LOOKUP_SPACING_SECONDS", 0)
+
+    def made(front, meaning, translation, notes=None):
+        return SimpleNamespace(
+            front_word=front, meaning=meaning, example_translation=translation, notes=notes, language="ja"
+        )
+
+    stray = made("する", "still", "Even if you pretend to be smart, you can still get hurt.")
+    by_form = made("して", "even", "Even if you pretend, you do it.", "Dictionary form: する")
+    right = made("猫", "cat", "The cat sleeps.")
+    typed = made("する", "to perform", "You can still get hurt.")
+    unknown = made("ボーッと", "still", "Still spaced out.")
+    session = FakeSession([stray, by_form, right, typed, unknown])
+
+    assert asyncio.run(card_titles.repair_mismarked_meanings(session)) == 2
+    assert stray.meaning == "to do, to carry out"
+    assert by_form.meaning == "to do, to carry out"
+    assert (right.meaning, typed.meaning, unknown.meaning) == ("cat", "to perform", "still")
+    assert session.commits == 1
