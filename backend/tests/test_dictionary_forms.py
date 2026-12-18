@@ -85,3 +85,17 @@ def test_other_languages_and_an_unanswered_dictionary_leave_the_word_as_sung(mon
     assert asyncio.run(base_forms(["낭만을"], "ko")) == {"낭만을": "낭만을"}
     assert asyncio.run(base_forms(["casas"], "es")) == {"casas": "casas"}
     assert dictionary_forms._cache == {}
+
+
+def test_korean_particles_follow_the_sound_before_them():
+    from app.services.dictionary_forms import _stems, korean_particle_fits
+
+    # 말 ends in a consonant, where the particle would be 이라고: 말라고 is a verb form.
+    assert not korean_particle_fits("말", "라고")
+    assert korean_particle_fits("친구", "라고")
+    assert korean_particle_fits("사랑", "이라고")
+    assert korean_particle_fits("길", "로") and korean_particle_fits("거리", "로")
+    assert not korean_particle_fits("집", "로") and not korean_particle_fits("길", "으로")
+    assert korean_particle_fits("겉모습", "만")
+    assert "말" not in _stems("말라고", "ko")
+    assert _stems("낭만을", "ko") == ["낭만"]

@@ -13,7 +13,7 @@ from app.services.dictionary_forms import BASE_FORM_LANGUAGES, base_form
 from app.db.models import Playlist, PlaylistTrack, TrackLyrics
 from app.services.dictionary import first_sense, lookup_word
 from app.services.lyric_tokens import tokenize_japanese_line
-from app.services.openai_client import OpenAIError, generate_flashcard_content
+from app.services.openai_client import OpenAIError, generate_flashcard_content, generate_line_note
 from app.services.readings import japanese_reading
 from app.services.translation import translate_text, translate_word
 from app.services.word_alignment import align_selection, locate_span
@@ -115,6 +115,15 @@ def sense_in_translation(glosses: tuple[str, ...], first: str, translation: str)
         if find_translation_matches(translation, [gloss]):
             return first_sense(gloss)
     return first
+
+
+LINE_NOTE_LABEL = "In this line: "
+
+
+def with_line_note(notes: str | None, line_note: str) -> str:
+    """The card's notes with the "meaning in this line" note added on a line of its own."""
+    kept = [line for line in (notes or "").splitlines() if line.strip() and not line.startswith(LINE_NOTE_LABEL)]
+    return "\n".join([*kept, f"{LINE_NOTE_LABEL}{line_note}"])
 
 
 def ensure_flashcard_services_configured() -> None:
@@ -353,6 +362,20 @@ async def generate_flashcard_draft(
 
     if use_ai and (not meaning or not example_translation):
         raise OpenAIError(status_code=503, message="OpenAI returned incomplete flashcard content")
+
+    if selection_type == "word" and meaning and get_settings().ai_enabled_for("notes"):
+        # Slang and idioms: what the word means in this line, beside its dictionary meaning.
+        line_note = await generate_line_note(
+            word=front_word,
+            meaning=meaning,
+            line=context_line,
+            line_translation=example_translation,
+            language=language,
+            track_name=track.track_name,
+            artist_name=track.artist_name,
+        )
+        if line_note:
+            notes = with_line_note(notes if not use_ai else None, line_note)
 
     draft = FlashcardDraft(
         front_word=front_word,

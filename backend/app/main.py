@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -10,6 +11,7 @@ from starlette.responses import Response
 from app.config import get_settings
 from app.db.session import async_session_factory
 from app.logging_config import setup_logging
+from app.services.card_titles import retitle_old_cards
 from app.services.lyrics_removal import clear_removed_lyrics
 from app.routers import apple, auth, flashcards, google, lyrics, playlists, public, site, tracks
 
@@ -36,6 +38,14 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         return response
 
 
+async def _retitle_old_cards() -> None:
+    try:
+        async with async_session_factory() as session:
+            await retitle_old_cards(session)
+    except Exception:  # noqa: BLE001 - the cards simply keep their titles
+        logger.exception("Retitling older cards failed")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     # Lyrics on the take-down list are cleared from what is already stored, every start.
@@ -44,7 +54,10 @@ async def lifespan(_: FastAPI):
             await clear_removed_lyrics(session)
     except Exception:  # noqa: BLE001 - never keep the server from starting
         logger.exception("Clearing removed lyrics failed")
+    # Older cards get their dictionary form as title; in the background, as it asks a dictionary.
+    retitling = asyncio.create_task(_retitle_old_cards())
     yield
+    retitling.cancel()
 
 
 app = FastAPI(title="Mimic API", lifespan=lifespan)

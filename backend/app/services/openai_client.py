@@ -97,6 +97,76 @@ async def generate_flashcard_content(
     return data
 
 
+LINE_NOTE_TIMEOUT_SECONDS = 12
+MAX_LINE_NOTE_LENGTH = 200
+
+
+async def generate_line_note(
+    *,
+    word: str,
+    meaning: str,
+    line: str,
+    line_translation: str,
+    language: str,
+    track_name: str,
+    artist_name: str,
+) -> str | None:
+    """What the word means in this lyric line, when the card's own meaning does not say it:
+    slang, an idiom, a figure of speech, a play on words. None when the meaning is enough,
+    and None when the model cannot be asked - the card is made either way."""
+    settings = get_settings()
+    if not settings.openai_compatible_key:
+        return None
+
+    system_prompt = (
+        "You help a language learner with a flashcard made from a song lyric. You get one word, "
+        "the dictionary meaning already on the card, and the lyric line it was sung in. "
+        'Return ONLY valid JSON of the form {"note": "<text>"}. '
+        "Write a note only when the dictionary meaning alone would leave the learner confused about "
+        "this line: the word is slang, part of an idiom or set phrase, figurative, a play on words, "
+        "or means something else here than the card says. The note is one short plain-English "
+        "sentence, at most 25 words, saying what the word means in this line; name the whole "
+        "expression when the word is part of one. "
+        'When the word simply means what the card says, return {"note": ""}. '
+        "Never repeat the card's meaning, never translate the whole line, never quote more of the "
+        "song than the line given, and do not guess: if you are not sure, return an empty note."
+    )
+    user_prompt = {
+        "word": word,
+        "meaning_on_card": meaning,
+        "lyric_line": line,
+        "line_translation": line_translation,
+        "language_code": language,
+        "track_name": track_name,
+        "artist_name": artist_name,
+    }
+    payload = {
+        "model": settings.model_name,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": json.dumps(user_prompt, ensure_ascii=False)},
+        ],
+        "response_format": {"type": "json_object"},
+    }
+    try:
+        async with httpx.AsyncClient(timeout=LINE_NOTE_TIMEOUT_SECONDS) as client:
+            response = await client.post(f"{_base_url()}/chat/completions", headers=_headers(), json=payload)
+        if response.is_error:
+            logger.warning("Line note request failed (%s)", response.status_code)
+            return None
+        data = json.loads(response.json()["choices"][0]["message"]["content"])
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError):
+        logger.warning("Line note could not be made", exc_info=True)
+        return None
+    note = data.get("note") if isinstance(data, dict) else None
+    if not isinstance(note, str):
+        return None
+    note = " ".join(note.split())
+    if not note or len(note) > MAX_LINE_NOTE_LENGTH:
+        return None
+    return note
+
+
 def _meaning_from_content(content: object) -> str:
     """Pull the meaning out of a model reply, whether or not it kept to the JSON format."""
     if not isinstance(content, str):

@@ -41,6 +41,12 @@ _ENDINGS = {
     "tr": _TURKISH_ENDINGS,
     "fi": _FINNISH_ENDINGS,
 }
+# Korean particles that only follow a word ending in a consonant, or only one ending in a vowel.
+# "말라고" is therefore no "말" + "라고": after the ㄹ of 말 the particle would be "이라고".
+_AFTER_CONSONANT = frozenset({"은", "이", "을", "과", "이랑", "이라고", "으로", "으로는"})
+_AFTER_VOWEL = frozenset({"는", "가", "를", "와", "랑", "라고", "야"})
+_RIEUL = 8
+
 # A Turkish or Finnish stem shorter than this is too likely to be another word.
 _SHORTEST_STEM = {"tr": 2, "fi": 3}
 MAX_STEMS = 4
@@ -53,12 +59,30 @@ _LABEL = re.compile(r"^\{\{(?:lb|label|lbl)\|[^{}]*\}\}\s*")
 _FORM_OF = r"^\{{\{{(?:infl of|inflection of|plural of|genitive of|accusative of|dative of)\|{language}\|([^|{{}}<]+)[^{{}}]*\}}\}}\s*\.?\s*$"
 
 
+def korean_particle_fits(stem: str, particle: str) -> bool:
+    """Whether the particle can follow the word, going by the sound the word ends in."""
+    last = ord(stem[-1]) - 0xAC00 if stem else -1
+    if not 0 <= last < 11172:
+        return True  # not a Korean syllable: nothing to go by
+    final = last % 28
+    if particle in _AFTER_CONSONANT:
+        # "으로" is "로" after ㄹ (길로), so it does not follow ㄹ either.
+        return final != 0 and not (particle.startswith("으로") and final == _RIEUL)
+    if particle in _AFTER_VOWEL:
+        return final == 0
+    if particle == "로":
+        return final in (0, _RIEUL)
+    return True
+
+
 def _stems(word: str, language: str) -> list[str]:
     shortest = _SHORTEST_STEM.get(language, 1)
     stems = [
         word[: -len(ending)]
         for ending in _ENDINGS.get(language, ())
-        if word.endswith(ending) and len(word) - len(ending) >= shortest
+        if word.endswith(ending)
+        and len(word) - len(ending) >= shortest
+        and (language != "ko" or korean_particle_fits(word[: -len(ending)], ending))
     ]
     return list(dict.fromkeys(stems))[:MAX_STEMS]
 

@@ -4,6 +4,7 @@ import { Pressable, Text, View } from "react-native";
 
 import { gradeTypedAnswer } from "../../lib/flashcards/checkAnswer";
 import { useCardMoment, useLineEnd } from "../../lib/lyrics/useLyricTimings";
+import { CardLineNote, CardLyricLine } from "../flashcards/CardLyricLine";
 import { LineClipControls } from "../track/LineClipControls";
 import type { FlashcardSelectionType, ReviewQueueCard } from "../../lib/api/flashcards";
 
@@ -111,9 +112,12 @@ export function ReviewCardContent({
           <Text className="mb-2 text-center text-[11px] font-bold uppercase tracking-wide text-[#888888]">
             From lyrics
           </Text>
-          <Text className="text-center text-[18px] leading-8 text-white">
-            {card.example_lyric}
-          </Text>
+          <CardLyricLine
+            className="text-center text-[18px] leading-8 text-white"
+            lyric={card.example_lyric}
+            frontWord={card.front_word}
+            language={card.language}
+          />
           {playInSong}
         </View>
       </View>
@@ -162,12 +166,16 @@ export function ReviewCardContent({
       ) : null}
 
       <View className="mt-10 w-full border-t border-[#333333] pt-8">
-        <Text className="text-center text-[18px] leading-8 text-white">
-          {card.example_lyric}
-        </Text>
+        <CardLyricLine
+          className="text-center text-[18px] leading-8 text-white"
+          lyric={card.example_lyric}
+          frontWord={card.front_word}
+          language={card.language}
+        />
         <Text className="mt-4 text-center text-[16px] leading-7 text-[#cccccc]">
           {card.example_translation}
         </Text>
+        <CardLineNote notes={card.notes} />
         {playInSong}
       </View>
     </View>

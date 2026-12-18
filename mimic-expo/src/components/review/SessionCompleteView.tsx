@@ -13,6 +13,14 @@ export function SessionCompleteView({
   dueToday,
   onDone,
 }: SessionCompleteViewProps) {
+  // Cards that come back within the session are reviewed again, so the count can pass the plan.
+  const kind = label.toLowerCase();
+  const extra = reviewedToday - dueToday;
+  const summary =
+    extra > 0
+      ? `${reviewedToday} ${kind} cards reviewed – ${dueToday} scheduled + ${extra} extra.`
+      : `You reviewed ${reviewedToday} of ${dueToday} ${kind} cards scheduled for today.`;
+
   return (
     <View className="flex-1 items-center justify-center px-6">
       <Text className="text-[48px]">🎉</Text>
@@ -20,8 +28,7 @@ export function SessionCompleteView({
         Session complete
       </Text>
       <Text className="mt-3 text-center text-[16px] leading-7 text-[#888888]">
-        You reviewed {reviewedToday} of {dueToday} {label.toLowerCase()} cards
-        scheduled for today.
+        {summary}
       </Text>
 
       <Pressable
