@@ -5,6 +5,7 @@ import { useFlashcardSettings } from "../../lib/api/account";
 import type { Flashcard } from "../../lib/api/flashcards";
 import { reportSpeechFailure, speakText } from "../../lib/flashcards/audio";
 import { useCardMoment, useLineEnd } from "../../lib/lyrics/useLyricTimings";
+import { CardLineNote, CardLyricLine } from "./CardLyricLine";
 import { LineClipControls } from "../track/LineClipControls";
 
 type FlashcardPreviewModalProps = {
@@ -92,9 +93,12 @@ export function FlashcardPreviewModal({
           </Text>
 
           <View className="mt-6 flex-row items-center">
-            <Text className="flex-1 text-[14px] leading-6 text-[#888888]">
-              {card.example_lyric}
-            </Text>
+            <CardLyricLine
+              className="flex-1 text-[14px] leading-6 text-[#888888]"
+              lyric={card.example_lyric}
+              frontWord={card.front_word}
+              language={card.language}
+            />
             {card.example_lyric.trim() ? (
               <Pressable
                 className="ml-3 h-11 w-11 items-center justify-center rounded-full border border-[#333333] active:opacity-70"
@@ -109,6 +113,7 @@ export function FlashcardPreviewModal({
           <Text className="mt-2 text-[14px] leading-6 text-[#cccccc]">
             {card.example_translation}
           </Text>
+          <CardLineNote notes={card.notes} />
 
           {startMs != null ? (
             <LineClipControls

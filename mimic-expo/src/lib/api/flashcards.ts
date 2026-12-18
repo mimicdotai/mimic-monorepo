@@ -276,6 +276,8 @@ export type ReviewQueueCard = {
   meaning: string;
   example_lyric: string;
   example_translation: string;
+  /** Holds the "In this line: …" note for slang and idioms. */
+  notes?: string | null;
   source: FlashcardDraftSource;
   audio: FlashcardDraftAudio;
   srs: FlashcardSrs;

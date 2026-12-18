@@ -14,6 +14,7 @@ from app.auth.deps import get_current_user
 from app.data.supported_languages import validate_language_code
 from app.db.models import Flashcard, FlashcardDeck, TrackLyrics, User, UserActiveDay
 from app.db.session import get_session
+from app.services.dictionary_forms import BASE_FORM_LANGUAGES, base_forms
 from app.services.romanization import romanize_card
 from app.services.flashcard_generation import (
     FlashcardConfigError,
@@ -814,11 +815,9 @@ async def add_key_words(
     for start_ms, text in line_timings(track.lyrics_body, synced.scalars().first()):
         moments.setdefault(text.strip(), start_ms)
 
-    if language == "ko":
+    if language in BASE_FORM_LANGUAGES:
         # One question to the dictionary for all the words, instead of one per card.
-        from app.services.korean import korean_base_forms
-
-        await korean_base_forms([key_word.word for key_word in key_words])
+        await base_forms([key_word.word for key_word in key_words], language)
 
     gate = asyncio.Semaphore(4)
 
@@ -848,9 +847,9 @@ async def add_key_words(
         # A card without a meaning teaches nothing; the word can still be added by hand.
         if draft is None or not draft.meaning:
             continue
-        # Korean words are carded without their particle, so two sung forms (여자는, 여자로)
+        # These words are carded without their ending, so two sung forms (여자는, 여자로)
         # can be the same word, or one the learner already has.
-        front_word = draft.front_word if language == "ko" else key_word.word
+        front_word = draft.front_word if language in BASE_FORM_LANGUAGES else key_word.word
         if front_word != key_word.word and (front_word in card_words or front_word in fronts):
             continue
         fronts.add(front_word)
