@@ -205,3 +205,13 @@ def test_a_stray_word_from_the_line_gives_way_to_the_dictionary(monkeypatch) -> 
     assert by_form.meaning == "to do, to carry out"
     assert (right.meaning, typed.meaning, unknown.meaning) == ("cat", "to perform", "still")
     assert session.commits == 1
+
+
+def test_long_usage_remarks_are_left_off_a_cards_meaning() -> None:
+    from app.services.dictionary import first_sense
+
+    assert first_sense("to be (followed by substantives only); correct") == "to be"
+    assert first_sense("bank (of a river); shore") == "bank (of a river)"
+    assert first_sense("(used to show that something is done for someone)") == (
+        "(used to show that something is done for someone)"
+    )

@@ -78,9 +78,21 @@ class WordEntry:
         return first_sense(self.meaning)
 
 
+_REMARK = re.compile(r"\s*\(([^()]*)\)")
+
+
+def without_usage_remarks(sense: str) -> str:
+    """A sense without its long bracketed usage remark: "to be (followed by substantives only)"
+    -> "to be". Short brackets that tell senses apart ("bank (of a river)") stay."""
+    trimmed = _REMARK.sub(lambda found: "" if len(found.group(1).split()) > 3 else found.group(0), sense)
+    trimmed = " ".join(trimmed.split()).strip(" ,;")
+    return trimmed or sense
+
+
 def first_sense(meaning: str) -> str:
     """Senses are joined with "; " - keep the first ("to go, to move; to proceed" -> "to go, to move")."""
-    return meaning.split("; ", 1)[0].strip() or meaning.strip()
+    first = meaning.split("; ", 1)[0].strip() or meaning.strip()
+    return without_usage_remarks(first)
 
 
 _cache: dict[tuple[str, str], WordEntry | None] = {}

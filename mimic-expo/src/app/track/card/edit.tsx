@@ -365,7 +365,16 @@ export default function EditCardScreen() {
             <Text className="mb-4 self-start text-[11px] font-bold text-[#888888]">
               BACK
             </Text>
-            <Text className="text-center text-[22px] font-bold text-white">
+            {/* A long meaning is set smaller, so its words are not broken in the narrow box. */}
+            <Text
+              className={`text-center font-bold text-white ${
+                draft.meaning.length > 40
+                  ? "text-[14px]"
+                  : draft.meaning.length > 16
+                    ? "text-[17px]"
+                    : "text-[22px]"
+              }`}
+            >
               {draft.meaning || "—"}
             </Text>
           </View>
