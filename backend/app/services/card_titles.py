@@ -13,9 +13,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.flashcard import Flashcard
-from app.services.dictionary import lookup_word
 from app.services.dictionary_forms import BASE_FORM_LANGUAGES, base_forms
-from app.services.flashcard_generation import is_transliteration
+from app.services.flashcard_generation import is_transliteration, meaning_beyond_spelling
 from app.services.romanization import ROMANIZED_LANGUAGES
 
 logger = logging.getLogger(__name__)
@@ -73,9 +72,10 @@ async def repair_spelled_out_meanings(session: AsyncSession) -> int:
     for card in rows.scalars().all():
         if not is_transliteration(card.meaning, card.front_word, card.language):
             continue
-        entry = await lookup_word(card.front_word.strip(), card.language)
-        if entry is not None and entry.meaning and not is_transliteration(entry.meaning, card.front_word, card.language):
-            card.meaning = entry.meaning
+        word = card.front_word.strip()
+        better = await meaning_beyond_spelling(card.meaning, word, card.example_lyric, card.language)
+        if better != card.meaning:
+            card.meaning = better
             repaired += 1
     if repaired:
         await session.commit()

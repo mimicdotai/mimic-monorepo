@@ -19,6 +19,7 @@ from app.services.lyric_translation import (
     get_or_generate_lyric_translation,
 )
 from app.services.dictionary import lookup_word
+from app.services.flashcard_generation import meaning_beyond_spelling
 from app.services.translation import translate_text
 from app.services.lyric_tokens import tokenize_lyrics
 from app.services.lyrics import sync_user_lyrics, sync_user_lyrics_task
@@ -206,6 +207,10 @@ async def match_word_in_translation(
     if not highlights and translation and meaning:
         # A meaning made only of small words ("do it") is invisible to the matchers above.
         highlights = find_literal_match(translation, [meaning])
+
+    if meaning and not is_phrase:
+        # A translator that does not know the word spells it out ("Dogani"), which is no meaning.
+        meaning = await meaning_beyond_spelling(meaning, word, line, language)
 
     reading = entry.reading if entry else None
     if reading is None and language == "zh":
