@@ -129,6 +129,7 @@ async def _dictionary_flashcard_content(
 ) -> dict:
     """Fill a card without an AI model. Any part that cannot be found is left for the user."""
     reading = japanese_reading(selected_text) if language == "ja" else None
+    front_word = selected_text
     if language == "zh":
         from app.services.chinese import chinese_reading
 
@@ -140,6 +141,12 @@ async def _dictionary_flashcard_content(
         # the lyrics screen does. Looked up as sung it can land on another word that
         # happens to sound the same.
         base = sung_word_base(selected_text, context_line) if language == "ja" else None
+        if language == "ko":
+            # A Korean word is carded without its particle (낭만을 -> 낭만).
+            from app.services.korean import korean_base_form
+
+            stem = await korean_base_form(selected_text)
+            base = stem if stem != selected_text else None
         base_entry = await lookup_word(base, language) if base else None
         entry = base_entry or await lookup_word(selected_text, language)
         said = await word_in_line(selected_text, context_line, language)
@@ -150,7 +157,13 @@ async def _dictionary_flashcard_content(
                 return sense_for_line(found.glosses, found.first_sense, said)
             return sense_in_translation(found.glosses, found.first_sense, example_translation)
 
-        if base_entry is not None:
+        if language == "ko" and base:
+            front_word = base
+            found = base_entry or entry
+            meaning = sense(found) if found else (
+                said or await translate_word(selected_text, language, context=context_line) or ""
+            )
+        elif base_entry is not None:
             meaning = sense(base_entry)
             # The reading stays that of the form on the card, not of the dictionary form.
             notes = f"Dictionary form: {base_entry.dictionary_form or base}"
@@ -176,7 +189,7 @@ async def _dictionary_flashcard_content(
         example_translation = meaning
 
     return {
-        "front_word": selected_text,
+        "front_word": front_word,
         "reading": reading,
         "meaning": meaning,
         "example_lyric": context_line,
@@ -331,6 +344,10 @@ async def generate_flashcard_draft(
         )
 
     front_word = str(ai_data.get("front_word") or selected_text).strip()
+    if use_ai and language == "ko" and selection_type == "word":
+        from app.services.korean import korean_base_form
+
+        front_word = await korean_base_form(selected_text)
     reading = ai_data.get("reading")
     meaning = str(ai_data.get("meaning") or "").strip()
     example_lyric = str(ai_data.get("example_lyric") or context_line).strip()

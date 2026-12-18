@@ -44,12 +44,27 @@ export function knownWordKey(word: string): string {
   return word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "").toLowerCase();
 }
 
+// Korean writes particles onto the end of a word (낭만 + 을), and a card is titled with the
+// word alone. These are the endings a carded word can be sung with.
+const KOREAN_PARTICLES = [
+  "에서는", "에게서", "으로는", "이라고", "에서", "에게", "한테", "으로", "이랑", "처럼", "까지", "부터",
+  "보다", "마다", "라고", "은", "는", "이", "가", "을", "를", "의", "에", "도", "로", "와", "과", "만", "랑", "야",
+];
+
+/** The forms a word card's word can take in lyrics: itself, and in Korean with a particle. */
+function sungForms(card: Flashcard): string[] {
+  return card.language === "ko"
+    ? [card.front_word, ...KOREAN_PARTICLES.map((particle) => card.front_word + particle)]
+    : [card.front_word];
+}
+
 export function findFlashcardForWord(
   flashcards: Flashcard[],
   word: string,
 ): Flashcard | undefined {
-  return flashcards.find(
-    (card) => card.selection_type === "word" && card.front_word === word,
+  return (
+    flashcards.find((card) => card.selection_type === "word" && card.front_word === word) ??
+    flashcards.find((card) => card.selection_type === "word" && sungForms(card).includes(word))
   );
 }
 
@@ -68,7 +83,9 @@ export function savedFlashcardWords(flashcards: Flashcard[]): Set<string> {
   const words = new Set<string>();
   for (const card of flashcards) {
     if (card.selection_type === "word") {
-      words.add(card.front_word);
+      for (const form of sungForms(card)) {
+        words.add(form);
+      }
     }
   }
   return words;
@@ -95,9 +112,14 @@ export function useLyricsFlashcardCreation({
     const language = (lyricsLanguage ?? "").trim().toLowerCase();
     const cards = new Map<string, Flashcard>();
     for (const card of knownFlashcards) {
-      const key = card.selection_type === "word" ? knownWordKey(card.front_word) : "";
-      if (key && (!language || card.language === language) && !cards.has(key)) {
-        cards.set(key, card);
+      if (card.selection_type !== "word" || (language && card.language !== language)) {
+        continue;
+      }
+      for (const form of sungForms(card)) {
+        const key = knownWordKey(form);
+        if (key && !cards.has(key)) {
+          cards.set(key, card);
+        }
       }
     }
     return cards;

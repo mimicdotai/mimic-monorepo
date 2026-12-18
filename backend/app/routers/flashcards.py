@@ -814,6 +814,12 @@ async def add_key_words(
     for start_ms, text in line_timings(track.lyrics_body, synced.scalars().first()):
         moments.setdefault(text.strip(), start_ms)
 
+    if language == "ko":
+        # One question to the dictionary for all the words, instead of one per card.
+        from app.services.korean import korean_base_forms
+
+        await korean_base_forms([key_word.word for key_word in key_words])
+
     gate = asyncio.Semaphore(4)
 
     async def draft_for(key_word) -> FlashcardDraft | None:
@@ -837,16 +843,23 @@ async def add_key_words(
     drafts = await asyncio.gather(*(draft_for(key_word) for key_word in key_words))
     now = datetime.now(UTC)
     cards: list[Flashcard] = []
+    fronts: set[str] = set()
     for key_word, draft in zip(key_words, drafts):
         # A card without a meaning teaches nothing; the word can still be added by hand.
         if draft is None or not draft.meaning:
             continue
+        # Korean words are carded without their particle, so two sung forms (여자는, 여자로)
+        # can be the same word, or one the learner already has.
+        front_word = draft.front_word if language == "ko" else key_word.word
+        if front_word != key_word.word and (front_word in card_words or front_word in fronts):
+            continue
+        fronts.add(front_word)
         start_ms = moments.get(key_word.line)
         card = Flashcard(
             user_id=user.id,
             spotify_track_id=track_id,
             selection_type="word",
-            front_word=key_word.word,
+            front_word=front_word,
             reading=draft.reading,
             meaning=draft.meaning,
             example_lyric=draft.example_lyric,

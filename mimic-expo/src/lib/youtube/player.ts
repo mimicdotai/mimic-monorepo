@@ -25,6 +25,9 @@ export function youTubeVideoId(trackId: string): string {
 /** Why a video could not start, in words for the person using the app. */
 export class YouTubePlaybackError extends Error {}
 
+/** The video's owner does not let it play inside other apps; it still plays in YouTube. */
+export class YouTubeEmbedBlockedError extends YouTubePlaybackError {}
+
 type Bridge = {
   /** Run a line of JavaScript inside the player page. */
   run: (script: string) => void;
@@ -148,11 +151,11 @@ export function handleYouTubeMessage(raw: string): void {
   } else if (message.type === "error") {
     queued = null;
     settle(
-      new YouTubePlaybackError(
-        message.code === 101 || message.code === 150
-          ? "The owner of this video doesn't allow it to be played inside other apps."
-          : "YouTube could not play this video.",
-      ),
+      message.code === 101 || message.code === 150
+        ? new YouTubeEmbedBlockedError(
+            "The owner of this video doesn't allow it to be played inside other apps.",
+          )
+        : new YouTubePlaybackError("YouTube could not play this video."),
     );
   }
 }

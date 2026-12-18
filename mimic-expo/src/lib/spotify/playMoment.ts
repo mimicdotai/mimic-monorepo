@@ -8,7 +8,51 @@ import {
   AppleMusicExplicitError,
   AppleMusicPlaybackError,
 } from "../appleMusic/player";
-import { isYouTubeTrack, YouTubePlaybackError } from "../youtube/player";
+import { reportSpeechFailure, speakText } from "../flashcards/audio";
+import {
+  closeYouTubePlayer,
+  isYouTubeTrack,
+  YouTubeEmbedBlockedError,
+  YouTubePlaybackError,
+  youTubeVideoId,
+} from "../youtube/player";
+
+/** The line being played, so it can be read aloud when the song itself cannot be played. */
+export type SpokenLine = { text: string; language?: string | null };
+
+/**
+ * The video cannot play inside Mimic. Offer the same moment in YouTube itself, and the line
+ * read by the phone's voice when the line is known.
+ */
+function offerOtherWays(trackId: string, startMs: number, spoken?: SpokenLine): void {
+  closeYouTubePlayer();
+  const seconds = Math.floor(startMs / 1000);
+  const address = `https://www.youtube.com/watch?v=${encodeURIComponent(youTubeVideoId(trackId))}&t=${seconds}s`;
+  const line = spoken?.text.trim();
+  Alert.alert(
+    "Can't play this inside Mimic",
+    `The owner of this video doesn't allow it to be played inside other apps. You can open it in YouTube at ${formatTimestamp(startMs)}${line ? ", or hear the line read aloud" : ""}.`,
+    [
+      { text: "Not now", style: "cancel" },
+      ...(line
+        ? [
+            {
+              text: "Read it aloud",
+              onPress: () => {
+                speakText(line, spoken?.language).catch(() => reportSpeechFailure());
+              },
+            },
+          ]
+        : []),
+      {
+        text: "Open in YouTube",
+        onPress: () => {
+          Linking.openURL(address).catch(() => {});
+        },
+      },
+    ],
+  );
+}
 
 export function formatTimestamp(ms: number): string {
   const totalSeconds = Math.max(0, Math.floor(ms / 1000));
@@ -23,7 +67,11 @@ function playsInsideMimic(trackId: string): boolean {
 }
 
 /** Play the song in Spotify starting at the given moment, explaining what to do if it can't. */
-export async function playSongMoment(spotifyTrackId: string, positionMs: number): Promise<boolean> {
+export async function playSongMoment(
+  spotifyTrackId: string,
+  positionMs: number,
+  spoken?: SpokenLine,
+): Promise<boolean> {
   // Start a moment early so the line isn't clipped.
   const startMs = Math.max(0, positionMs - 500);
   const label = formatTimestamp(positionMs);
@@ -36,7 +84,9 @@ export async function playSongMoment(spotifyTrackId: string, positionMs: number)
       const known = error instanceof YouTubePlaybackError || error instanceof AppleMusicPlaybackError;
       // A newer tap or the close button ended this one: nothing to explain.
       const silent = known && /Another line was started|player was closed/.test(error.message);
-      if (error instanceof AppleMusicExplicitError) {
+      if (error instanceof YouTubeEmbedBlockedError) {
+        offerOtherWays(spotifyTrackId, startMs, spoken);
+      } else if (error instanceof AppleMusicExplicitError) {
         Alert.alert("Allow explicit songs", error.message, [
           { text: "Not now", style: "cancel" },
           {
@@ -164,10 +214,11 @@ export async function playLineClip(
   spotifyTrackId: string,
   startMs: number,
   endMs: number | null,
+  spoken?: SpokenLine,
 ): Promise<void> {
   cancelClipPause();
   const askedAt = Date.now();
-  if (!(await playSongMoment(spotifyTrackId, startMs))) {
+  if (!(await playSongMoment(spotifyTrackId, startMs, spoken))) {
     return;
   }
   const stopAt = clipEndsAt(clipClock(spotifyTrackId, askedAt), startMs, endMs);
