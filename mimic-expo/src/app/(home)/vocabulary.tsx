@@ -1,7 +1,8 @@
 import { FontAwesome5 } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
+import * as SecureStore from "expo-secure-store";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -50,9 +51,28 @@ function publishStats(cards: Flashcard[]): void {
   );
 }
 
+const LAST_DECK_KEY = "mimic_vocabulary_last_deck";
+
 export default function VocabularyScreen() {
   const insets = useSafeAreaInsets();
-  const [activeTab, setActiveTab] = useState<DeckTab>(null);
+  const [activeTab, setActiveTabState] = useState<DeckTab>(null);
+  // The deck last chosen stays the one shown, also after the app is closed.
+  const setActiveTab = useCallback((tab: DeckTab) => {
+    setActiveTabState(tab);
+    void (tab === null
+      ? SecureStore.deleteItemAsync(LAST_DECK_KEY)
+      : SecureStore.setItemAsync(LAST_DECK_KEY, tab)
+    ).catch(() => {});
+  }, []);
+  useEffect(() => {
+    SecureStore.getItemAsync(LAST_DECK_KEY)
+      .then((saved) => {
+        if (saved) {
+          setActiveTabState(saved);
+        }
+      })
+      .catch(() => {});
+  }, []);
   // False while the server has no user-made decks; the tabs then show Learning / Completed.
   const [hasDecks, setHasDecks] = useState(false);
   const [allCards, setAllCards] = useState<Flashcard[]>([]);
