@@ -44,3 +44,13 @@ def test_usable_translation_drops_non_answers() -> None:
     assert usable_translation("Dogani", "도가니", "ko") is None
     assert usable_translation("", "hari", "id") is None
     assert usable_translation("I miss you.", "rindu", "id") == "I miss you"
+
+
+def test_each_line_remembers_how_the_word_is_sung() -> None:
+    songs = [SongLyrics("a", "A", ["x"], "Amore, mio\nnotte e amore")]
+    amore = next(w for w in build_dictionary(songs, "it") if w.key == "amore")
+    assert amore.sung == {"Amore, mio": "Amore", "notte e amore": "amore"}
+
+    laughing = [SongLyrics("j", "J", ["y"], "寝転んで笑ってた")]
+    warau = next(w for w in build_dictionary(laughing, "ja") if w.word == "笑う")
+    assert warau.sung["寝転んで笑ってた"].startswith("笑っ")

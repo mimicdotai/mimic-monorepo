@@ -38,11 +38,13 @@ class DictionaryWord:
     lines: int = 0
     # Where it is sung: song id -> the first lines holding it.
     found: dict[str, list[str]] = field(default_factory=dict)
+    # Line -> the word as it is sung there (笑ってた for 笑う), for marking it and making a card.
+    sung: dict[str, str] = field(default_factory=dict)
 
 
-def _line_words(line: str, language: str, kinds: dict[str, str]) -> list[tuple[str, str, str | None]]:
-    """(key, word as shown, class) for each word of the line worth listing."""
-    words: list[tuple[str, str, str | None]] = []
+def _line_words(line: str, language: str, kinds: dict[str, str]) -> list[tuple[str, str, str | None, str]]:
+    """(key, word as shown, class, word as sung) for each word of the line worth listing."""
+    words: list[tuple[str, str, str | None, str]] = []
     if language in SEGMENTED_LANGUAGES:
         for token in tokenize_line(line, language):
             if not token.content or token.kind not in KEY_KINDS:
@@ -50,7 +52,7 @@ def _line_words(line: str, language: str, kinds: dict[str, str]) -> list[tuple[s
             base = token.base or token.text
             if len(base) < 2 and not base.isalpha():
                 continue
-            words.append((base, base, token.kind))
+            words.append((base, base, token.kind, token.text))
         return words
     other_script = language in ROMANIZED_LANGUAGES
     for part in line.split():
@@ -64,7 +66,8 @@ def _line_words(line: str, language: str, kinds: dict[str, str]) -> list[tuple[s
             continue
         if kind is None and len(key) < MIN_UNCLASSED_LENGTH and not other_script:
             continue
-        words.append((key, _strip_punctuation(part).lower() if not other_script else _strip_punctuation(part), kind))
+        plain = _strip_punctuation(part)
+        words.append((key, plain.lower() if not other_script else plain, kind, plain))
     return words
 
 
@@ -81,7 +84,11 @@ def build_dictionary(
             if not line or line in seen_lines:
                 continue
             seen_lines.add(line)
-            for key, word, kind in dict.fromkeys(_line_words(line, language, kinds)):
+            in_line: set[str] = set()
+            for key, word, kind, as_sung in _line_words(line, language, kinds):
+                if key in in_line:
+                    continue
+                in_line.add(key)
                 entry = entries.get(key)
                 if entry is None:
                     entry = entries[key] = DictionaryWord(key=key, word=word, kind=kind)
@@ -89,6 +96,7 @@ def build_dictionary(
                 lines = entry.found.setdefault(song.spotify_track_id, [])
                 if len(lines) < MAX_LINES_PER_SONG:
                     lines.append(line)
+                    entry.sung.setdefault(line, as_sung)
     if language == "ko":
         _fold_particles(entries)
     for entry in entries.values():
@@ -107,3 +115,5 @@ def _fold_particles(entries: dict[str, DictionaryWord]) -> None:
         for track_id, lines in sung.found.items():
             kept = base.found.setdefault(track_id, [])
             kept.extend(line for line in lines if line not in kept and len(kept) < MAX_LINES_PER_SONG)
+        for line, as_sung in sung.sung.items():
+            base.sung.setdefault(line, as_sung)
