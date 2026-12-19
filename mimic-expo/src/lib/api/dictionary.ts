@@ -25,6 +25,8 @@ export type DictionarySong = {
   name: string;
   artists: string[];
   lines: string[];
+  /** The word as it is sung in each line (笑ってた for 笑う), in the same order as `lines`. */
+  sung?: string[];
 };
 
 export type DictionaryWordPage = DictionaryWord & {

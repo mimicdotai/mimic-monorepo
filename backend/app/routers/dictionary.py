@@ -66,6 +66,8 @@ class DictionarySong(BaseModel):
     name: str
     artists: list[str]
     lines: list[str]
+    # The word as it is sung in each line, in the same order as ``lines``.
+    sung: list[str] = []
 
 
 class DictionaryWordPage(BaseModel):
@@ -270,7 +272,13 @@ async def get_dictionary_word(
         usable = looked_up is not None and not is_form_pointer(looked_up.meaning)
         meaning = all_senses(looked_up.meaning) if usable else _known_meaning(entry, chosen, cards)
     found_in = [
-        DictionarySong(spotify_track_id=track_id, name=songs[track_id].name, artists=songs[track_id].artists, lines=lines)
+        DictionarySong(
+            spotify_track_id=track_id,
+            name=songs[track_id].name,
+            artists=songs[track_id].artists,
+            lines=lines,
+            sung=[entry.sung.get(line, entry.word) for line in lines],
+        )
         for track_id, lines in list(entry.found.items())[:MAX_SONGS_PER_WORD]
         if track_id in songs
     ]

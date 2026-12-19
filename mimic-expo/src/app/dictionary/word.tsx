@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { CardLyricLine } from "../../components/flashcards/CardLyricLine";
 import { LineClipControls } from "../../components/track/LineClipControls";
 import { ApiError } from "../../lib/api/client";
 import {
@@ -25,14 +24,17 @@ function oneParam(value: string | string[] | undefined): string {
 type SongLineProps = {
   song: DictionarySong;
   line: string;
-  word: string;
+  /** The word as it is sung in this line. */
+  sung: string;
   language: string;
   busy: boolean;
-  onMakeCard: (song: DictionarySong, line: string) => void;
+  onMakeCard: (song: DictionarySong, line: string, sung: string) => void;
 };
 
 /** One lyric line the word is sung in, with a way to hear it in the song. */
-function SongLine({ song, line, word, language, busy, onMakeCard }: SongLineProps) {
+function SongLine({ song, line, sung, language, busy, onMakeCard }: SongLineProps) {
+  // Where the sung form stands in the line, to show it in bold.
+  const at = line.toLowerCase().indexOf(sung.toLowerCase());
   const startMs = useCardMoment({
     spotifyTrackId: song.spotify_track_id,
     exampleLyric: line,
@@ -42,12 +44,17 @@ function SongLine({ song, line, word, language, busy, onMakeCard }: SongLineProp
 
   return (
     <View className="mt-3 border-t border-[#222222] pt-3">
-      <CardLyricLine
-        lyric={line}
-        frontWord={word}
-        language={language}
-        className="text-[17px] leading-7 text-[#cccccc]"
-      />
+      <Text className="text-[17px] leading-7 text-[#cccccc]" accessibilityLabel={line}>
+        {at >= 0 && sung ? (
+          <>
+            {line.slice(0, at)}
+            <Text className="font-bold text-white">{line.slice(at, at + sung.length)}</Text>
+            {line.slice(at + sung.length)}
+          </>
+        ) : (
+          line
+        )}
+      </Text>
       {startMs !== null ? (
         <LineClipControls
           spotifyTrackId={song.spotify_track_id}
@@ -58,7 +65,7 @@ function SongLine({ song, line, word, language, busy, onMakeCard }: SongLineProp
       ) : null}
       <Pressable
         className="mt-3 h-11 flex-row items-center justify-center border border-[#333333] px-4 active:opacity-80"
-        onPress={() => onMakeCard(song, line)}
+        onPress={() => onMakeCard(song, line, sung)}
         disabled={busy}
         accessibilityRole="button"
       >
@@ -109,7 +116,7 @@ export default function DictionaryWordScreen() {
   }, [language, page, word]);
 
   const makeCard = useCallback(
-    async (song: DictionarySong, line: string) => {
+    async (song: DictionarySong, line: string, sung: string) => {
       if (!page) {
         return;
       }
@@ -118,7 +125,8 @@ export default function DictionaryWordScreen() {
         const response = await generateFlashcard({
           spotify_track_id: song.spotify_track_id,
           selection_type: "word",
-          selected_text: page.word,
+          // The word as it is sung, so the card is made the same way as from the lyrics.
+          selected_text: sung || page.word,
           context_line: line,
           language: page.language,
         });
@@ -251,12 +259,12 @@ export default function DictionaryWordScreen() {
                   style={{ marginLeft: 8 }}
                 />
               </Pressable>
-              {song.lines.map((line) => (
+              {song.lines.map((line, index) => (
                 <SongLine
                   key={line}
                   song={song}
                   line={line}
-                  word={page.word}
+                  sung={song.sung?.[index] ?? page.word}
                   language={page.language}
                   busy={isMakingCard}
                   onMakeCard={makeCard}
