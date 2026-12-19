@@ -78,3 +78,14 @@ def test_songs_the_learner_has_only_fill_gaps() -> None:
     assert ids[:3] == sorted(ids[:3]) or set(ids[:3]) == {"new0", "new1", "new2"}
     assert set(ids[:3]) == {"new0", "new1", "new2"}
     assert all(track_id.startswith("old") for track_id in ids[3:])
+
+
+def test_songs_the_learner_already_has_are_never_chosen() -> None:
+    from app.services.playlist_generator import PoolSong, choose_songs
+
+    def song(track_id: str, owned: bool) -> PoolSong:
+        return PoolSong(track_id, track_id, [track_id], None, None, popularity=1, words=50, owned=owned)
+
+    chosen, _ = choose_songs([song("mine", True), song("new", False)], tags=[], level="new", count=5)
+    assert [item.spotify_track_id for item in chosen] == ["new"]
+    assert choose_songs([song("mine", True)], tags=[], level="new", count=5) == ([], 0)
