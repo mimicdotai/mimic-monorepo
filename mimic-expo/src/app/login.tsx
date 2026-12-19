@@ -58,6 +58,10 @@ const COVERS: { language: string; image: number }[] = [
   { language: "Russian", image: require("../../assets/covers/ru.jpg") },
 ];
 
+// Builds for invited Spotify testers set EXPO_PUBLIC_SPOTIFY_LOGIN=1: the Spotify button then
+// signs in on a tap. In every other build it reads "coming soon" (a long press still works).
+const SPOTIFY_LOGIN_OPEN = process.env.EXPO_PUBLIC_SPOTIFY_LOGIN === "1";
+
 type Provider = "spotify" | "google" | "apple";
 
 const SIGN_INS: Record<
@@ -254,25 +258,41 @@ export default function OnboardingScreen() {
           className="mt-3 flex-row items-center justify-center border border-[#333333] py-4 active:opacity-80"
           disabled={isLoggingIn}
           onPress={() =>
-            Alert.alert(
-              "Spotify is coming soon",
-              "Spotify sign-in isn't open to everyone yet. Use YouTube Music or Apple Music for now.",
-            )
+            SPOTIFY_LOGIN_OPEN
+              ? handleLogin("spotify")
+              : Alert.alert(
+                  "Spotify is coming soon",
+                  "Spotify sign-in isn't open to everyone yet. Use YouTube Music or Apple Music for now.",
+                )
           }
           onLongPress={() => handleLogin("spotify")}
           delayLongPress={1500}
           accessibilityRole="button"
-          accessibilityLabel="Continue with Spotify, coming soon"
+          accessibilityLabel={
+            SPOTIFY_LOGIN_OPEN ? "Continue with Spotify" : "Continue with Spotify, coming soon"
+          }
         >
           {loggingInWith === "spotify" ? (
             <ActivityIndicator color="#888888" />
           ) : (
             <>
-              <FontAwesome5 name="spotify" size={18} color="#666666" />
-              <Text className="ml-3 text-[16px] font-bold text-[#888888]">Spotify</Text>
-              <Text className="ml-3 border border-[#444444] px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[#888888]">
-                Coming soon
+              <FontAwesome5
+                name="spotify"
+                size={18}
+                color={SPOTIFY_LOGIN_OPEN ? "#1DB954" : "#666666"}
+              />
+              <Text
+                className={`ml-3 text-[16px] font-bold ${
+                  SPOTIFY_LOGIN_OPEN ? "text-white" : "text-[#888888]"
+                }`}
+              >
+                {SPOTIFY_LOGIN_OPEN ? "Continue with Spotify" : "Spotify"}
               </Text>
+              {SPOTIFY_LOGIN_OPEN ? null : (
+                <Text className="ml-3 border border-[#444444] px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-[#888888]">
+                  Coming soon
+                </Text>
+              )}
             </>
           )}
         </Pressable>
