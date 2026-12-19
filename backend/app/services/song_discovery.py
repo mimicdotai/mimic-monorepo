@@ -61,6 +61,11 @@ REGIONS: dict[str, tuple[str, ...]] = {
 APPLE_GENRES = (14, 21, 18, 20, 15, 10, 17, 7)  # pop, rock, hip-hop, alternative, R&B, songwriter, dance, electronic
 APPLE_LANGUAGE_GENRES = {"ja": (27,), "ko": (51,)}  # J-Pop, K-Pop
 APPLE_PAGE = 50
+# Apple Music's own playlists: how many are read from the charts and per search, and in all.
+APPLE_CHART_PLAYLISTS = 20
+APPLE_SEARCH_PLAYLISTS = 5
+APPLE_PLAYLISTS_MAX = 25
+APPLE_PLAYLIST_SONGS = 100
 
 # The names Spotify files artists of each language under.
 SPOTIFY_GENRES: dict[str, tuple[str, ...]] = {
@@ -129,6 +134,54 @@ YOUTUBE_MAX = 200
 # --- Reading what is popular ---
 
 
+async def _apple_playlist_songs(
+    client: httpx.AsyncClient, headers: dict, language: str, notes: list[str]
+) -> list[dict]:
+    """The songs in Apple Music's own popular playlists for the country, and in playlists found
+    by what the language calls its music."""
+    songs: list[dict] = []
+    for region in REGIONS.get(language, ()):
+        playlist_ids: list[str] = []
+        response = await client.get(
+            f"{apple_music.APPLE_MUSIC_API}/v1/catalog/{region}/charts",
+            params={"types": "playlists", "limit": APPLE_CHART_PLAYLISTS},
+            headers=headers,
+        )
+        if response.is_error:
+            notes.append(f"playlists {response.status_code}")
+            if response.status_code in {401, 403, 429}:
+                return songs
+        else:
+            for chart in (response.json().get("results") or {}).get("playlists") or []:
+                playlist_ids += [item["id"] for item in chart.get("data") or [] if item.get("id")]
+        for term in APPLE_SEARCH_TERMS.get(language, ()):
+            response = await client.get(
+                f"{apple_music.APPLE_MUSIC_API}/v1/catalog/{region}/search",
+                params={"term": term, "types": "playlists", "limit": APPLE_SEARCH_PLAYLISTS},
+                headers=headers,
+            )
+            if response.is_error:
+                notes.append(f"playlist search {response.status_code}")
+                continue
+            found = ((response.json().get("results") or {}).get("playlists") or {}).get("data") or []
+            playlist_ids += [item["id"] for item in found if item.get("id")]
+        for playlist_id in list(dict.fromkeys(playlist_ids))[:APPLE_PLAYLISTS_MAX]:
+            response = await client.get(
+                f"{apple_music.APPLE_MUSIC_API}/v1/catalog/{region}/playlists/{playlist_id}/tracks",
+                params={"limit": APPLE_PLAYLIST_SONGS},
+                headers=headers,
+            )
+            if response.is_error:
+                logger.warning("Apple Music playlist %s %s: %s", region, playlist_id, response.status_code)
+                notes.append(f"playlist {response.status_code}")
+                continue
+            for item in response.json().get("data") or []:
+                song = apple_music.map_song(item, storefront=region)
+                if song:
+                    songs.append(song)
+    return songs
+
+
 async def _apple_songs(language: str, notes: list[str]) -> list[dict]:
     headers = {"Authorization": f"Bearer {developer_token()}"}
     songs: list[dict] = []
@@ -158,6 +211,8 @@ async def _apple_songs(language: str, notes: list[str]) -> list[dict]:
                         song = apple_music.map_song(item, storefront=region)
                         if song:
                             songs.append(song)
+
+        songs.extend(await _apple_playlist_songs(client, headers, language, notes))
 
         if len({song["spotify_track_id"] for song in songs}) < APPLE_TOO_FEW:
             region = (REGIONS.get(language) or ("us",))[0]
