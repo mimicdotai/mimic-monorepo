@@ -481,6 +481,9 @@ _ENTRY_RULES = (
 )
 
 
+WORD_KINDS = frozenset({"noun", "verb", "adjective", "adverb", "pronoun", "function"})
+
+
 def _clean_entry(item: object) -> dict[str, str] | None:
     if not isinstance(item, dict):
         return None
@@ -492,7 +495,9 @@ def _clean_entry(item: object) -> dict[str, str] | None:
         return None
     base = item.get("base")
     base = " ".join(base.split()) if isinstance(base, str) else ""
-    return {"base": base, "meaning": meaning}
+    kind = item.get("kind")
+    kind = kind.strip().lower() if isinstance(kind, str) else ""
+    return {"base": base, "meaning": meaning, "kind": kind if kind in WORD_KINDS else ""}
 
 
 async def _ask_json(system_prompt: str, user_prompt: dict, what: str) -> dict | None:
@@ -561,8 +566,10 @@ async def generate_word_entries(words: list[str], language: str) -> dict[str, di
     system_prompt = (
         "You are a bilingual dictionary for language learners. You get a list of words from song "
         'lyrics in one language. Return ONLY valid JSON of the form {"entries": [{"word": '
-        '"<the word as given>", "base": "<text>", "meaning": "<text>"}]}, one entry per word, in '
-        "the same order. " + _ENTRY_RULES + " Give the most common everyday sense."
+        '"<the word as given>", "base": "<text>", "meaning": "<text>", "kind": "<class>"}]}, one entry '
+        "per word, in the same order. " + _ENTRY_RULES + " Give the most common everyday sense. "
+        '"kind" is the word class, one of: noun, verb, adjective, adverb, pronoun, function '
+        "(function = articles, prepositions, conjunctions, particles, interjections)."
     )
     data = await _ask_json(system_prompt, {"language_code": language, "words": words}, "Word entries")
     entries = data.get("entries") if data else None

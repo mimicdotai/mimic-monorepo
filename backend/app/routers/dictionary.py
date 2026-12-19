@@ -215,7 +215,7 @@ async def get_dictionary(
     stored = await stored_meanings(session, chosen, [w.word for w in top]) if ai_meanings_enabled(chosen) else {}
     await _translate_missing(top, chosen, cards, stored)
     if ai_meanings_enabled(chosen) and chosen not in _filling:
-        unasked = [w.word for w in top if w.word not in stored]
+        unasked = [w.word for w in top if w.word not in stored or stored[w.word].kind is None]
         if unasked:
             _filling.add(chosen)
             asyncio.create_task(_fill_from_model(unasked, chosen))
@@ -234,7 +234,7 @@ async def get_dictionary(
                 word=w.word,
                 key=w.key,
                 romanization=romanize_card(w.word, None, chosen),
-                kind=w.kind,
+                kind=w.kind or (stored[w.word].kind if w.word in stored else None),
                 meaning=_known_meaning(w, chosen, cards, stored),
                 songs=w.songs,
                 lines=w.lines,
@@ -279,7 +279,7 @@ async def get_dictionary_word(
         key=entry.key,
         language=chosen,
         romanization=romanize_card(entry.word, None, chosen),
-        kind=entry.kind,
+        kind=entry.kind or (kept.kind if kept is not None else None),
         meaning=meaning,
         base=base,
         songs=entry.songs,

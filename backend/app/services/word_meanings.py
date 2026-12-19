@@ -73,7 +73,10 @@ async def fill_meanings(session: AsyncSession, language: str, words: list[str]) 
     missing = [
         word
         for word in dict.fromkeys(words)
-        if word not in known and len(word) <= MAX_WORD_LENGTH and (language, word) not in _asked
+        # A meaning kept before word classes were asked for is asked once more, for its class.
+        if (word not in known or known[word].kind is None)
+        and len(word) <= MAX_WORD_LENGTH
+        and (language, word) not in _asked
     ]
     kept = 0
     for start in range(0, len(missing), BATCH_SIZE):
@@ -90,12 +93,23 @@ async def fill_meanings(session: AsyncSession, language: str, words: list[str]) 
                 "word": word,
                 "base": plausible_base(word, entry["base"]),
                 "meaning": entry["meaning"][:200],
+                "kind": entry.get("kind") or None,
             }
             for word, entry in entries.items()
         ]
         if not rows:
             continue
-        await session.execute(insert(WordMeaning).values(rows).on_conflict_do_nothing())
+        statement = insert(WordMeaning).values(rows)
+        await session.execute(
+            statement.on_conflict_do_update(
+                index_elements=["language", "word"],
+                set_={
+                    "base": statement.excluded.base,
+                    "meaning": statement.excluded.meaning,
+                    "kind": statement.excluded.kind,
+                },
+            )
+        )
         await session.commit()
         kept += len(rows)
     if kept:

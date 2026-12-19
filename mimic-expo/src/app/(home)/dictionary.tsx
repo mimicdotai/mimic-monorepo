@@ -207,8 +207,14 @@ export default function DictionaryScreen() {
                     <Text className="ml-2 text-[13px] text-[#888888]">{item.romanization}</Text>
                   ) : null}
                 </View>
-                {item.meaning ? (
+                {item.kind || item.meaning ? (
                   <Text className="mt-1 text-[14px] text-[#aaaaaa]" numberOfLines={1}>
+                    {item.kind ? (
+                      <Text className="text-[12px] font-bold uppercase text-[#888888]">
+                        {item.kind}
+                        {item.meaning ? "  ·  " : ""}
+                      </Text>
+                    ) : null}
                     {item.meaning}
                   </Text>
                 ) : null}
