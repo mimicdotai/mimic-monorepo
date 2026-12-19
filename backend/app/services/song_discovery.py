@@ -34,6 +34,9 @@ logger = logging.getLogger(__name__)
 RUN_EVERY = timedelta(days=5)
 # A run that found nothing (service down, not allowed) is tried again sooner.
 EMPTY_RUN_EVERY = timedelta(minutes=2)
+# So is one that left too few songs with lyrics in the language to build a playlist from.
+THIN_RUN_EVERY = timedelta(minutes=15)
+FEW_USABLE = 20
 LYRICS_AT_ONCE = 5
 BACKGROUND_SECONDS = 300.0
 
@@ -73,6 +76,24 @@ SPOTIFY_GENRES: dict[str, tuple[str, ...]] = {
     "id": ("indonesian pop", "indonesian indie", "indonesian hip hop"),
     "ne": ("nepali pop", "nepali indie", "nepali rock"),
 }
+# Spotify's styles are filed loosely, and a style search can come back with little that is sung
+# in the language. Well-known singers of the language are searched for by name as well...
+SPOTIFY_ARTISTS: dict[str, tuple[str, ...]] = {
+    "zh": (
+        "Jay Chou", "JJ Lin", "G.E.M.", "Mayday", "Eason Chan", "Hebe Tien", "Jolin Tsai", "A-Lin",
+        "Eric Chou", "WeiBird", "Crowd Lu", "Accusefive", "Sodagreen", "Stefanie Sun", "Khalil Fong",
+        "Lala Hsu", "Yoga Lin", "Karencici", "9m88", "No Party For Cao Dong", "deca joins", "Faye Wong",
+        "Teresa Teng", "S.H.E", "Fish Leong", "Jam Hsiao", "Bii", "Shi Shi", "Wanting", "Tanya Chua",
+    ),
+}  # fmt: skip
+# ...and so are everyday words written the way only that language writes them, which turn up in
+# song titles.
+SPOTIFY_WORDS: dict[str, tuple[str, ...]] = {
+    "zh": ("我們", "愛你", "不是", "沒有", "想你", "什麼"),
+    "ja": ("あなた", "きみ", "ない", "ように"),
+    "ko": ("사랑", "우리", "너를", "없는"),
+}
+SPOTIFY_WORD_PAGES = 2
 # Searched for on Apple Music when its charts give nothing: how each language names its own music.
 APPLE_SEARCH_TERMS: dict[str, tuple[str, ...]] = {
     "ja": ("J-Pop", "邦楽"), "ko": ("K-Pop", "가요"), "zh": ("華語流行", "Mandopop"),
@@ -175,13 +196,16 @@ async def _spotify_songs(session: AsyncSession, user: User, language: str, notes
     access_token = await get_valid_spotify_access_token(session, user.id)
     market = (REGIONS.get(language) or ("us",))[0].upper()
     songs: list[dict] = []
+    searches = [(f'genre:"{genre}"', SPOTIFY_PAGES) for genre in SPOTIFY_GENRES.get(language, ())]
+    searches += [(f'artist:"{artist}"', 1) for artist in SPOTIFY_ARTISTS.get(language, ())]
+    searches += [(word, SPOTIFY_WORD_PAGES) for word in SPOTIFY_WORDS.get(language, ())]
     async with httpx.AsyncClient(timeout=20.0) as client:
-        for genre in SPOTIFY_GENRES.get(language, ()):
-            for page in range(SPOTIFY_PAGES):
+        for query, pages in searches:
+            for page in range(pages):
                 response = await client.get(
                     f"{SPOTIFY_API}/search",
                     params={
-                        "q": f'genre:"{genre}"',
+                        "q": query,
                         "type": "track",
                         "market": market,
                         "limit": SPOTIFY_PAGE,
@@ -190,8 +214,10 @@ async def _spotify_songs(session: AsyncSession, user: User, language: str, notes
                     headers={"Authorization": f"Bearer {access_token}"},
                 )
                 if response.is_error:
-                    logger.warning("Spotify search %s: %s %s", genre, response.status_code, response.text[:120])
+                    logger.warning("Spotify search %s: %s %s", query, response.status_code, response.text[:120])
                     notes.append(f"search {response.status_code}")
+                    if response.status_code in {401, 403, 429}:
+                        return songs  # the rest would be refused the same way
                     break
                 items = ((response.json().get("tracks") or {}).get("items")) or []
                 songs.extend(song for item in items if (song := map_spotify_track(item)))
@@ -304,7 +330,13 @@ async def read_charts(session: AsyncSession, user: User, language: str, *, force
     now = datetime.now(UTC)
     run = await session.get(DiscoveryRun, (service, language))
     if run is not None and not force:
-        if now - run.ran_at < (RUN_EVERY if run.found else EMPTY_RUN_EVERY):
+        if not run.found:
+            wait = EMPTY_RUN_EVERY
+        elif await usable_count(session, service, language) < FEW_USABLE:
+            wait = THIN_RUN_EVERY
+        else:
+            wait = RUN_EVERY
+        if now - run.ran_at < wait:
             return 0
     notes: list[str] = []
     try:
@@ -417,6 +449,7 @@ async def usable_count(session: AsyncSession, service: str, language: str) -> in
             .join(TrackLyrics, TrackLyrics.spotify_track_id == DiscoveredSong.spotify_track_id)
             .where(
                 DiscoveredSong.service == service,
+                DiscoveredSong.language == language,
                 TrackLyrics.status == "found",
                 func.lower(TrackLyrics.lyrics_language) == language,
             )
@@ -438,7 +471,30 @@ async def why_empty(session: AsyncSession, service: str, language: str) -> str:
     if not known:
         return f"The charts could not be read ({run.note or 'nothing came back'})."
     waiting = len(await songs_waiting_for_lyrics(session, service, language))
-    return f"{known} chart songs found, {known - waiting} checked for lyrics, none usable yet."
+    rows = await session.execute(
+        select(TrackLyrics.status, func.lower(TrackLyrics.lyrics_language), func.count())
+        .join(DiscoveredSong, DiscoveredSong.spotify_track_id == TrackLyrics.spotify_track_id)
+        .where(DiscoveredSong.service == service, DiscoveredSong.language == language)
+        .group_by(TrackLyrics.status, func.lower(TrackLyrics.lyrics_language))
+    )
+    in_language = other_language = no_lyrics = 0
+    for status, lyrics_language, count in rows.all():
+        if status != "found":
+            no_lyrics += count
+        elif lyrics_language == language:
+            in_language += count
+        else:
+            other_language += count
+    parts = [f"{known} songs found on the charts"]
+    if waiting:
+        parts.append(f"{waiting} not checked for lyrics yet")
+    if no_lyrics:
+        parts.append(f"{no_lyrics} have no lyrics")
+    if other_language:
+        parts.append(f"{other_language} are sung in another language")
+    if in_language:
+        parts.append(f"{in_language} are already in your playlists")
+    return ", ".join(parts) + "."
 
 
 # One search at a time per service and language, however many people open the screen.
