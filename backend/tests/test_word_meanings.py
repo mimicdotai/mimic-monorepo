@@ -87,3 +87,11 @@ def test_the_dictionary_card_stands_when_the_model_cannot_say(monkeypatch) -> No
     content, asked = _card(monkeypatch, entry=None, said="It is", model=None)
     assert (content["front_word"], content["meaning"]) == ("있어", "It is")
     assert len(asked) == 1
+
+
+def test_only_a_known_word_class_is_kept_from_the_model() -> None:
+    from app.services.openai_client import _clean_entry
+
+    assert _clean_entry({"base": "ir", "meaning": "to go", "kind": "Verb"})["kind"] == "verb"
+    assert _clean_entry({"base": "", "meaning": "already", "kind": "particle thing"})["kind"] == ""
+    assert _clean_entry({"base": "", "meaning": "already"})["kind"] == ""

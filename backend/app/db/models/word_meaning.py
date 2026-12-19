@@ -22,6 +22,8 @@ class WordMeaning(Base):
     # The dictionary form (있다 for 있어); NULL when the word is its own dictionary form.
     base: Mapped[str | None] = mapped_column(String(96))
     meaning: Mapped[str] = mapped_column(String(200), nullable=False)
+    # "noun", "verb", "adjective", "adverb", "pronoun", "function"; NULL when not given.
+    kind: Mapped[str | None] = mapped_column(String(16))
     checked_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
