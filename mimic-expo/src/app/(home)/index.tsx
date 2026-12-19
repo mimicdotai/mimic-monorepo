@@ -378,9 +378,15 @@ export default function HomeScreen() {
       }
 
       // Nothing to study in this language yet.
-      const current = details.find((detail) => detail.id === currentPlaylistId);
+      // A playlist is still shown as chosen, so the page never opens with none.
+      const current =
+        details.find((detail) => detail.id === currentPlaylistId) ?? details[0];
       setTracks([]);
       setAppliedLanguageFilter(current?.preferred_language ?? null);
+      if (current) {
+        await setSelectedPlaylistId(current.id);
+        setSelectedPlaylistIdState(current.id);
+      }
       const alreadyFollowed = playlistList.some(
         (playlist) => playlist.spotify_id === starter?.spotify_id,
       );
@@ -430,16 +436,22 @@ export default function HomeScreen() {
 
       setPlaylists(playlistList);
 
-      const playlistId = savedPlaylistId ?? playlistList[0]?.id ?? null;
-
-      if (playlistId) {
-        const songs = await loadPlaylistTracks(playlistId);
-        if (songs === 0 && playlistList.length > 1) {
-          // The playlist last opened has nothing in this language: open one that has.
-          await showPlaylistForLanguage(playlistList, playlistId, { offerStarter: false });
+      // The playlist last opened may belong to another account (signed in with a different
+      // music service since) or may be gone: then one is picked instead of showing an error.
+      const lastOpened =
+        savedPlaylistId && playlistList.some((playlist) => playlist.id === savedPlaylistId)
+          ? savedPlaylistId
+          : null;
+      const songs = lastOpened
+        ? await loadPlaylistTracks(lastOpened).catch(() => 0)
+        : 0;
+      if (songs === 0) {
+        if (playlistList.length > 0) {
+          // Nothing to show from the last one: open the playlist with songs in this language.
+          await showPlaylistForLanguage(playlistList, lastOpened, { offerStarter: false });
+        } else {
+          setTracks([]);
         }
-      } else {
-        setTracks([]);
       }
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
