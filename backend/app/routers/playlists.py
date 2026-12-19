@@ -540,7 +540,7 @@ async def generate_playlist(
     if not pool:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=("Still looking for songs. " if searching else "No songs found. ")
+            detail=("Still looking for new songs. Try again in a minute. " if searching else "No new songs found. ")
             + await song_discovery.why_empty(session, service, language),
         )
     tags = [tag for tag in payload.tags if tag in generator.all_tags(language)]

@@ -94,7 +94,7 @@ class PoolSong:
     # How many different meaningful words the lyrics have.
     words: int
     tags: set[str] = field(default_factory=set)
-    # Already in one of the learner's own playlists: used only when new songs run out.
+    # Already in one of the learner's own playlists. Such songs are never offered.
     owned: bool = False
 
 
@@ -193,8 +193,12 @@ async def load_pool(session: AsyncSession, user: User, language: str) -> list[Po
     for key, song in songs.items():
         song.owned = song.spotify_track_id in own_ids or key in own_keys
 
-    # New songs first, so a full pool never crowds them out.
-    pool = sorted(songs.values(), key=lambda song: (song.owned, -song.popularity, song.spotify_track_id))
+    # A made playlist is for finding new music: a song the learner already has in a playlist
+    # is never put in one, not even to fill a short list.
+    pool = sorted(
+        (song for song in songs.values() if not song.owned),
+        key=lambda song: (-song.popularity, song.spotify_track_id),
+    )
     pool = [song for song in pool if song.words > 0][:POOL_LIMIT]
     if user.music_service == "apple_music":
         # A song from another country's charts is not always on Apple Music where the learner lives.
@@ -298,8 +302,7 @@ def choose_songs(
         level_fit = 1 - abs(place[song.spotify_track_id] - target)
         return _matches(song, wanted) * 3 + level_fit * 2 + chance.random()
 
-    # A playlist of songs the learner already has teaches nothing new: those only fill gaps.
-    ranked = sorted(pool, key=lambda song: (song.owned, -score(song)))
+    ranked = sorted((song for song in pool if not song.owned), key=lambda song: -score(song))
     chosen: list[PoolSong] = []
     per_artist: dict[str, int] = {}
     for song in ranked:

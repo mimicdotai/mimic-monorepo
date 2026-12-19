@@ -54,7 +54,7 @@ APPLE_PAGE = 50
 SPOTIFY_GENRES: dict[str, tuple[str, ...]] = {
     "ja": ("j-pop", "j-rock", "japanese indie", "city pop"),
     "ko": ("k-pop", "k-indie", "korean r&b", "k-rap"),
-    "zh": ("mandopop", "c-pop", "taiwan pop"),
+    "zh": ("mandopop", "c-pop", "taiwan pop", "taiwan indie", "chinese indie", "chinese r&b", "chinese hip hop"),
     "es": ("spanish pop", "latin pop", "rock en espanol", "reggaeton"),
     "fr": ("french pop", "chanson", "french hip hop", "variete francaise"),
     "de": ("german pop", "german hip hop", "german rock", "schlager"),
@@ -91,7 +91,7 @@ APPLE_SEARCH_PAGES = 3
 # Fewer chart songs than this and the search above is used as well.
 APPLE_TOO_FEW = 40
 SPOTIFY_PAGE = 10
-SPOTIFY_PAGES = 3
+SPOTIFY_PAGES = 5
 SPOTIFY_API = "https://api.spotify.com/v1"
 YOUTUBE_MAX = 200
 
