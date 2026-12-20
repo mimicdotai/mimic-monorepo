@@ -216,6 +216,45 @@ def pick_by_length(
     return sorted(kept, key=lambda c: (1 if _is_latin_only(_lyrics_text(c)) else 0, int(c.get("id") or 0)))[0]
 
 
+def pick_by_title(
+    candidates: list[dict],
+    *,
+    title_raw: str,
+    title_clean: str,
+    duration_seconds: int,
+) -> dict | None:
+    """A song of this title and length, whoever it is filed under.
+
+    Music services write many artists' names in Latin letters (Michelle Pan) where the lyrics
+    are filed under the name in its own script (潘越雲), so the artist cannot be compared. Only
+    for titles not written in Latin letters, which are seldom shared by unrelated songs of the
+    same length.
+    """
+    if len(_fold(title_clean)) < 2 or _is_latin_only(title_clean):
+        return None
+    kept: list[dict] = []
+    for candidate in candidates:
+        if not isinstance(candidate, dict) or candidate.get("instrumental"):
+            continue
+        if not _title_matches(title_raw, title_clean, candidate.get("trackName")):
+            continue
+        if not _lyrics_text(candidate).strip():
+            continue
+        if abs(float(candidate.get("duration") or 0) - duration_seconds) > LENGTH_MATCH_TOLERANCE_SECONDS:
+            continue
+        kept.append(candidate)
+    if not kept:
+        return None
+    return sorted(
+        kept,
+        key=lambda c: (
+            1 if _is_latin_only(_lyrics_text(c)) else 0,
+            0 if c.get("syncedLyrics") else 1,
+            int(c.get("id") or 0),
+        ),
+    )[0]
+
+
 def _retry_after_seconds(response: httpx.Response) -> float:
     try:
         seconds = float(response.headers.get("Retry-After", ""))
@@ -368,6 +407,14 @@ async def fetch_track_lyrics(
             best = pick_by_length(
                 payload if isinstance(payload, list) else [],
                 artists=artist_names,
+                duration_seconds=duration_seconds,
+            )
+        if best is None and duration_seconds is not None and not _is_latin_only(title_clean):
+            payload = await _lrclib_get(client, "/api/search", {"track_name": title_clean})
+            best = pick_by_title(
+                payload if isinstance(payload, list) else [],
+                title_raw=title_raw,
+                title_clean=title_clean,
                 duration_seconds=duration_seconds,
             )
         if best is None:

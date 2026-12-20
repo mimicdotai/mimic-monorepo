@@ -12,12 +12,20 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.apple import developer_token
-from app.db.models import AppleSongAvailability, DiscoveredSong, DiscoveryRun, TrackLyrics, User
+from app.db.models import (
+    AppleSongAvailability,
+    DiscoveredSong,
+    DiscoveryRun,
+    FollowedArtist,
+    PlaylistTrack,
+    TrackLyrics,
+    User,
+)
 from app.db.session import async_session_factory
 from app.services import apple_music, youtube_music
 from app.services.lrclib_api import (
@@ -38,6 +46,7 @@ EMPTY_RUN_EVERY = timedelta(minutes=2)
 THIN_RUN_EVERY = timedelta(minutes=15)
 FEW_USABLE = 20
 LYRICS_AT_ONCE = 5
+TITLE_LOOKUP_SINCE = datetime(2026, 12, 19, 23, 50, tzinfo=UTC)
 BACKGROUND_SECONDS = 300.0
 
 # Where most music in each language is listened to: the country whose charts are read.
@@ -52,6 +61,11 @@ REGIONS: dict[str, tuple[str, ...]] = {
 APPLE_GENRES = (14, 21, 18, 20, 15, 10, 17, 7)  # pop, rock, hip-hop, alternative, R&B, songwriter, dance, electronic
 APPLE_LANGUAGE_GENRES = {"ja": (27,), "ko": (51,)}  # J-Pop, K-Pop
 APPLE_PAGE = 50
+# Apple Music's own playlists: how many are read from the charts and per search, and in all.
+APPLE_CHART_PLAYLISTS = 20
+APPLE_SEARCH_PLAYLISTS = 5
+APPLE_PLAYLISTS_MAX = 25
+APPLE_PLAYLIST_SONGS = 100
 
 # The names Spotify files artists of each language under.
 SPOTIFY_GENRES: dict[str, tuple[str, ...]] = {
@@ -120,6 +134,54 @@ YOUTUBE_MAX = 200
 # --- Reading what is popular ---
 
 
+async def _apple_playlist_songs(
+    client: httpx.AsyncClient, headers: dict, language: str, notes: list[str]
+) -> list[dict]:
+    """The songs in Apple Music's own popular playlists for the country, and in playlists found
+    by what the language calls its music."""
+    songs: list[dict] = []
+    for region in REGIONS.get(language, ()):
+        playlist_ids: list[str] = []
+        response = await client.get(
+            f"{apple_music.APPLE_MUSIC_API}/v1/catalog/{region}/charts",
+            params={"types": "playlists", "limit": APPLE_CHART_PLAYLISTS},
+            headers=headers,
+        )
+        if response.is_error:
+            notes.append(f"playlists {response.status_code}")
+            if response.status_code in {401, 403, 429}:
+                return songs
+        else:
+            for chart in (response.json().get("results") or {}).get("playlists") or []:
+                playlist_ids += [item["id"] for item in chart.get("data") or [] if item.get("id")]
+        for term in APPLE_SEARCH_TERMS.get(language, ()):
+            response = await client.get(
+                f"{apple_music.APPLE_MUSIC_API}/v1/catalog/{region}/search",
+                params={"term": term, "types": "playlists", "limit": APPLE_SEARCH_PLAYLISTS},
+                headers=headers,
+            )
+            if response.is_error:
+                notes.append(f"playlist search {response.status_code}")
+                continue
+            found = ((response.json().get("results") or {}).get("playlists") or {}).get("data") or []
+            playlist_ids += [item["id"] for item in found if item.get("id")]
+        for playlist_id in list(dict.fromkeys(playlist_ids))[:APPLE_PLAYLISTS_MAX]:
+            response = await client.get(
+                f"{apple_music.APPLE_MUSIC_API}/v1/catalog/{region}/playlists/{playlist_id}/tracks",
+                params={"limit": APPLE_PLAYLIST_SONGS},
+                headers=headers,
+            )
+            if response.is_error:
+                logger.warning("Apple Music playlist %s %s: %s", region, playlist_id, response.status_code)
+                notes.append(f"playlist {response.status_code}")
+                continue
+            for item in response.json().get("data") or []:
+                song = apple_music.map_song(item, storefront=region)
+                if song:
+                    songs.append(song)
+    return songs
+
+
 async def _apple_songs(language: str, notes: list[str]) -> list[dict]:
     headers = {"Authorization": f"Bearer {developer_token()}"}
     songs: list[dict] = []
@@ -149,6 +211,8 @@ async def _apple_songs(language: str, notes: list[str]) -> list[dict]:
                         song = apple_music.map_song(item, storefront=region)
                         if song:
                             songs.append(song)
+
+        songs.extend(await _apple_playlist_songs(client, headers, language, notes))
 
         if len({song["spotify_track_id"] for song in songs}) < APPLE_TOO_FEW:
             region = (REGIONS.get(language) or ("us",))[0]
@@ -258,6 +322,131 @@ async def _youtube_songs(session: AsyncSession, user: User, language: str, notes
                 if song:
                     songs.append(song)
     return songs
+
+
+# --- More songs by artists already known to sing in the language ---
+
+# How many artists are looked up each time the search runs, and how many songs of each are kept.
+ARTISTS_AT_ONCE = 15
+SONGS_PER_ARTIST = 20
+
+
+def same_artist(wanted: str, artists: list[str]) -> bool:
+    return any(artist.strip().casefold() == wanted.strip().casefold() for artist in artists)
+
+
+async def artists_to_follow(session: AsyncSession, service: str, language: str, limit: int) -> list[str]:
+    """Artists of songs with lyrics in the language whose other songs were not looked for yet.
+
+    Songs the service cannot play are left out: a name from another service may be written
+    differently there.
+    """
+    from app.services.lyrics import _primary_artist
+
+    if service == "youtube_music":
+        return []  # a search there costs a hundredth of the day's allowance
+    done = set(
+        (
+            await session.execute(
+                select(FollowedArtist.artist).where(
+                    FollowedArtist.service == service, FollowedArtist.language == language
+                )
+            )
+        ).scalars()
+    )
+    wanted: dict[str, int] = {}
+    for model in (DiscoveredSong, PlaylistTrack):
+        mine = model.spotify_track_id.like("am.%")
+        if service == "spotify":
+            mine = ~model.spotify_track_id.like("am.%") & ~model.spotify_track_id.like("yt.%")
+        rows = await session.execute(
+            select(model.artists)
+            .join(TrackLyrics, TrackLyrics.spotify_track_id == model.spotify_track_id)
+            .where(TrackLyrics.status == "found", func.lower(TrackLyrics.lyrics_language) == language, mine)
+        )
+        for (artists,) in rows.all():
+            artist = (_primary_artist(list(artists or [])) or "").strip()
+            if artist and artist != "Unknown Artist" and len(artist) <= 256 and artist not in done:
+                wanted[artist] = wanted.get(artist, 0) + 1
+    # Artists with the most songs known to be in the language first: the surest ones.
+    return sorted(wanted, key=lambda artist: (-wanted[artist], artist))[:limit]
+
+
+async def _spotify_artist_songs(client: httpx.AsyncClient, access_token: str, artist: str, market: str) -> list[dict]:
+    songs: list[dict] = []
+    for page in range(SONGS_PER_ARTIST // SPOTIFY_PAGE):
+        response = await client.get(
+            f"{SPOTIFY_API}/search",
+            params={
+                "q": f'artist:"{artist}"',
+                "type": "track",
+                "market": market,
+                "limit": SPOTIFY_PAGE,
+                "offset": page * SPOTIFY_PAGE,
+            },
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        response.raise_for_status()
+        items = ((response.json().get("tracks") or {}).get("items")) or []
+        songs.extend(song for item in items if (song := map_spotify_track(item)))
+        if len(items) < SPOTIFY_PAGE:
+            break
+    return songs
+
+
+async def _apple_artist_songs(client: httpx.AsyncClient, artist: str, region: str) -> list[dict]:
+    response = await client.get(
+        f"{apple_music.APPLE_MUSIC_API}/v1/catalog/{region}/search",
+        params={"term": artist, "types": "songs", "limit": APPLE_SEARCH_PAGE},
+        headers={"Authorization": f"Bearer {developer_token()}"},
+    )
+    response.raise_for_status()
+    items = ((response.json().get("results") or {}).get("songs") or {}).get("data") or []
+    return [song for item in items if (song := apple_music.map_song(item, storefront=region))]
+
+
+async def follow_artists(session: AsyncSession, user: User, language: str) -> int:
+    """Look for more songs by artists already known to sing in the language. Returns how many."""
+    service = user.music_service
+    artists = await artists_to_follow(session, service, language, ARTISTS_AT_ONCE)
+    if not artists:
+        return 0
+    region = (REGIONS.get(language) or ("us",))[0]
+    access_token = None
+    if service == "spotify":
+        from app.services.spotify_tokens import get_valid_spotify_access_token
+
+        access_token = await get_valid_spotify_access_token(session, user.id)
+    added = 0
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        for artist in artists:
+            try:
+                if service == "spotify":
+                    songs = await _spotify_artist_songs(client, access_token, artist, region.upper())
+                else:
+                    songs = await _apple_artist_songs(client, artist, region)
+            except (httpx.HTTPError, ValueError, RuntimeError) as exc:
+                logger.warning("Could not look up songs by %s on %s: %s", artist, service, exc)
+                break  # refused or unreachable: the artist is tried again next time
+            # A search also brings songs that only mention the name; keep the artist's own.
+            unique = {
+                song["spotify_track_id"]: song for song in songs if same_artist(artist, song["artists"])
+            }
+            for song in unique.values():
+                result = await session.execute(
+                    insert(DiscoveredSong)
+                    .values(service=service, language=language, **song)
+                    .on_conflict_do_nothing(index_elements=["spotify_track_id"])
+                )
+                added += result.rowcount or 0
+            await session.execute(
+                insert(FollowedArtist)
+                .values(service=service, language=language, artist=artist, found=len(unique))
+                .on_conflict_do_nothing()
+            )
+            await session.commit()
+    logger.info("Followed %d %s artists for %s: %d new songs", len(artists), service, language, added)
+    return added
 
 
 # --- What a country's Apple Music can play ---
@@ -372,7 +561,14 @@ async def read_charts(session: AsyncSession, user: User, language: str, *, force
 
 
 async def songs_waiting_for_lyrics(session: AsyncSession, service: str, language: str) -> list[DiscoveredSong]:
-    looked_up = select(TrackLyrics.spotify_track_id)
+    # Songs that had no lyrics before lyrics were also looked for by title alone get one more try.
+    looked_up = select(TrackLyrics.spotify_track_id).where(
+        or_(
+            TrackLyrics.status != "not_found",
+            TrackLyrics.synced_at.is_(None),
+            TrackLyrics.synced_at >= TITLE_LOOKUP_SINCE,
+        )
+    )
     rows = await session.execute(
         select(DiscoveredSong)
         .where(
@@ -506,16 +702,30 @@ def is_searching(service: str, language: str) -> bool:
 
 
 async def discover(
-    session: AsyncSession, user: User, language: str, *, max_seconds: float, enough: int | None = None
+    session: AsyncSession,
+    user: User,
+    language: str,
+    *,
+    max_seconds: float,
+    enough: int | None = None,
+    follow: bool = False,
 ) -> None:
-    """Read the charts if it is time to, then look up lyrics for what is still waiting."""
+    """Read the charts if it is time to, then look up lyrics for what is still waiting.
+
+    With ``follow``, more songs by the artists that turned out to sing in the language are
+    looked for afterwards, and their lyrics looked up too.
+    """
     key = (user.music_service, language)
     if key in _in_progress:
         return
     _in_progress.add(key)
     try:
         await read_charts(session, user, language)
+        started = time.monotonic()
         await find_lyrics(session, key[0], language, max_seconds=max_seconds, enough=enough)
+        if follow and await follow_artists(session, user, language):
+            left = max_seconds - (time.monotonic() - started)
+            await find_lyrics(session, key[0], language, max_seconds=max(left, 60.0))
     finally:
         _in_progress.discard(key)
 
@@ -526,6 +736,6 @@ async def discover_task(user_id, language: str) -> None:
         async with async_session_factory() as session:
             user = await session.get(User, user_id)
             if user is not None:
-                await discover(session, user, language, max_seconds=BACKGROUND_SECONDS)
+                await discover(session, user, language, max_seconds=BACKGROUND_SECONDS, follow=True)
     except Exception:
         logger.exception("Song discovery failed for %s", language)

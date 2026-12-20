@@ -35,3 +35,25 @@ def test_apple_music_has_a_fallback_search_for_every_language() -> None:
     from app.services.song_discovery import APPLE_SEARCH_TERMS
 
     assert SUPPORTED_LANGUAGE_CODES <= set(APPLE_SEARCH_TERMS)
+
+
+def test_same_artist_is_the_whole_name():
+    from app.services.song_discovery import same_artist
+
+    assert same_artist("Jay Chou", ["jay chou", "Lara Liang"])
+    assert not same_artist("Jay", ["Jay Chou"])
+
+
+def test_title_alone_finds_a_song_filed_under_the_name_in_its_own_script():
+    from app.services.lrclib_api import pick_by_title
+
+    records = [
+        {"id": 1, "trackName": "謝謝你曾經愛過我", "artistName": "潘越雲", "duration": 279, "plainLyrics": "謝謝你"},
+        {"id": 2, "trackName": "謝謝你曾經愛過我", "artistName": "別人", "duration": 240, "plainLyrics": "謝謝你"},
+        {"id": 3, "trackName": "另一首歌", "artistName": "潘越雲", "duration": 279, "plainLyrics": "另一首"},
+    ]
+    picked = pick_by_title(records, title_raw="謝謝你曾經愛過我", title_clean="謝謝你曾經愛過我", duration_seconds=278)
+    assert picked["id"] == 1
+    # A title in Latin letters is shared by too many songs to go by length alone.
+    latin = [{"id": 4, "trackName": "Home", "artistName": "X", "duration": 200, "plainLyrics": "la la"}]
+    assert pick_by_title(latin, title_raw="Home", title_clean="Home", duration_seconds=200) is None
