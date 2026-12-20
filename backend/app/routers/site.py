@@ -1,4 +1,4 @@
-"""Public web pages served next to the API (privacy policy, account deletion)."""
+"""Public web pages served next to the API (home page, privacy policy, terms, copyright)."""
 
 import uuid
 from html import escape
@@ -134,6 +134,7 @@ ask for lyrics to be removed, is on the <a href="/copyright">credits and copyrig
 
 <h2>Changes</h2>
 <p>We will update this page if the policy changes.</p>
+<p class="muted"><a href="/">Home</a> · <a href="/terms">Terms of service</a></p>
 </main>
 </body>
 </html>
@@ -472,3 +473,166 @@ def render_copyright_page(support_email: str | None) -> str:
 @router.get("/copyright", response_class=HTMLResponse)
 def copyright_page() -> HTMLResponse:
     return HTMLResponse(render_copyright_page(get_settings().support_email))
+
+_STYLE = """<style>
+*{box-sizing:border-box}
+body{margin:0;background:#000;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+font-size:17px;line-height:1.6}
+main{max-width:680px;margin:0 auto;padding:40px 20px 64px}
+.brand{font-weight:800;font-size:22px;letter-spacing:-.3px;border:1px solid #fff;display:inline-block;padding:6px 12px}
+h1{font-size:34px;line-height:1.15;letter-spacing:-.5px;margin:32px 0 6px}
+h2{font-size:21px;margin:40px 0 10px;padding-top:20px;border-top:1px solid #333}
+h3{font-size:16px;margin:20px 0 6px;color:#1db954}
+p,ul,ol{margin:0 0 14px;color:#d5d5d5}
+ul,ol{padding-left:22px}
+li{margin-bottom:6px}
+strong{color:#fff}
+a{color:#1db954}
+.muted{color:#888;font-size:15px}
+.box{border:1px solid #fff;padding:16px 18px;margin:16px 0}
+.box p:last-child,.box ol:last-child{margin-bottom:0}
+</style>"""
+
+_FOOTER = (
+    '<p class="muted"><a href="/">Home</a> · <a href="/privacy">Privacy policy</a> · '
+    '<a href="/terms">Terms of service</a> · <a href="/copyright">Credits and copyright</a></p>'
+)
+
+
+def _page(title: str, body: str) -> str:
+    return (
+        '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f"<title>{escape(title)}</title>\n{_STYLE}\n</head>\n<body>\n<main>\n"
+        f'<span class="brand">Mimic</span>\n{body}\n{_FOOTER}\n</main>\n</body>\n</html>\n'
+    )
+
+
+def _contact_link(support_email: str | None) -> str | None:
+    email = (support_email or "").strip()
+    return f'<a href="mailto:{escape(email, quote=True)}">{escape(email)}</a>' if email else None
+
+
+_HOME_BODY = """<h1>Learn a language from the songs you love</h1>
+<p>Mimic is a language-learning app for Android and iPhone. It turns your own playlists into
+lessons: you read the lyrics of a song with a translation next to each line, tap any word to
+see what it means, and save words and phrases as flashcards to review a few minutes a day.</p>
+
+<h2>What you can do in Mimic</h2>
+<ul>
+<li><strong>Read lyrics with translations</strong> for the songs in your playlists, line by line.</li>
+<li><strong>Tap a word</strong> to see its meaning, how it is read, and the line it is sung in.</li>
+<li><strong>Make flashcards</strong> from words and phrases, and review them on a daily schedule.</li>
+<li><strong>Browse a dictionary</strong> of the words that come up most in your songs.</li>
+<li><strong>Get a playlist made for you</strong> in the language you are learning, by style and level.</li>
+</ul>
+<p>Mimic supports 20 languages, among them Japanese, Korean, Chinese, Spanish, French, German,
+Italian and Portuguese.</p>
+
+<h2>Signing in, and what Mimic reads</h2>
+<p>You sign in with Google, Apple or Spotify. Mimic asks for access to your music library for
+one purpose: to show your playlists and songs inside the app so you can study their lyrics.</p>
+<ul>
+<li><strong>Google and YouTube:</strong> your name and email address to create your account,
+and read-only access to your YouTube and YouTube Music playlists and liked songs. If you ask
+Mimic to save a playlist it made for you, it adds that one playlist to your library.</li>
+<li><strong>Apple Music:</strong> your playlists and library songs.</li>
+<li><strong>Spotify:</strong> your playlists and saved songs, and playback control when you
+press play.</li>
+</ul>
+<p>Mimic does not sell your data or use it for advertising, and you can delete your account
+and everything in it from Settings at any time. The details are in the
+<a href="/privacy">privacy policy</a>.</p>
+
+<h2>Contact</h2>
+<p>__CONTACT__</p>
+"""
+
+_TERMS_BODY = """<h1>Terms of Service</h1>
+<p class="muted">Last updated: __UPDATED__</p>
+
+<p>These terms apply when you use the Mimic app and this website. By using Mimic you agree
+to them. If you do not agree, please do not use the app.</p>
+
+<h2>What Mimic is</h2>
+<p>Mimic is an app for learning languages from song lyrics. It shows lyrics, translations and
+word meanings for songs in your music library and lets you make flashcards from them.</p>
+
+<h2>Your account</h2>
+<ul>
+<li>You sign in with a Google, Apple or Spotify account. You are responsible for keeping
+that account secure.</li>
+<li>You must be at least 13 years old to use Mimic.</li>
+<li>You can delete your account at any time from <strong>Settings</strong> in the app. How your
+data is handled is described in the <a href="/privacy">privacy policy</a>.</li>
+</ul>
+
+<h2>Music services</h2>
+<p>Mimic does not provide music. Songs are played by YouTube, Apple Music or Spotify, and you
+need your own account with them, in some cases a paid one. Your use of those services is
+governed by their own terms, including the
+<a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>. Mimic is not affiliated
+with or endorsed by YouTube, Google, Apple or Spotify.</p>
+
+<h2>Acceptable use</h2>
+<p>You agree not to:</p>
+<ul>
+<li>copy, collect or redistribute lyrics, translations or other content from Mimic in bulk;</li>
+<li>try to break, overload or get around the security of the app or its server;</li>
+<li>use Mimic for anything unlawful.</li>
+</ul>
+
+<h2>Content</h2>
+<p>Lyrics belong to their songwriters and publishers. Mimic shows them for personal study
+only. Where lyrics, translations and word meanings come from, and how a rights holder can ask
+for lyrics to be removed, is on the <a href="/copyright">credits and copyright page</a>.</p>
+<p>Flashcards and notes you create are yours. You give Mimic permission to store them so the
+app can show them to you.</p>
+<p>Translations and word meanings are produced automatically and can be wrong. Do not rely on
+them where a mistake would matter.</p>
+
+<h2>Availability and changes</h2>
+<p>Mimic is provided as it is. We work to keep it running, but we do not promise that it will
+always be available or free of errors, and features may change or be removed. We may suspend
+an account that breaks these terms.</p>
+
+<h2>Liability</h2>
+<p>As far as the law allows, Mimic is not liable for indirect or consequential loss arising
+from your use of the app. Nothing in these terms limits rights you have as a consumer under
+the law of the country where you live.</p>
+
+<h2>Changes to these terms</h2>
+<p>We may update these terms. The date at the top shows when they last changed. If you keep
+using Mimic after a change, the new terms apply.</p>
+
+<h2>Governing law</h2>
+<p>These terms are governed by the laws of Norway.</p>
+
+<h2>Contact</h2>
+<p>__CONTACT__</p>
+"""
+
+TERMS_UPDATED = "20 December 2026"
+
+
+def render_home_page(support_email: str | None) -> str:
+    link = _contact_link(support_email)
+    contact = f"Questions or feedback: {link}." if link else "Send feedback from <strong>Settings</strong> in the app."
+    return _page("Mimic: learn a language from the songs you love", _HOME_BODY.replace("__CONTACT__", contact))
+
+
+def render_terms_page(support_email: str | None) -> str:
+    link = _contact_link(support_email)
+    contact = f"Questions about these terms: {link}." if link else "Send questions from <strong>Settings</strong> in the app."
+    body = _TERMS_BODY.replace("__UPDATED__", TERMS_UPDATED).replace("__CONTACT__", contact)
+    return _page("Mimic Terms of Service", body)
+
+
+@router.get("/", response_class=HTMLResponse)
+def home_page() -> HTMLResponse:
+    return HTMLResponse(render_home_page(get_settings().support_email))
+
+
+@router.get("/terms", response_class=HTMLResponse)
+def terms_page() -> HTMLResponse:
+    return HTMLResponse(render_terms_page(get_settings().support_email))
