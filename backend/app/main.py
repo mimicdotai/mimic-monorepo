@@ -81,6 +81,6 @@ app.include_router(public.router)
 app.include_router(site.router)
 
 
-@app.get("/")
-def read_root():
+@app.get("/health")
+def health():
     return {"status": "ok"}
