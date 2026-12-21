@@ -147,6 +147,19 @@ Re-login with consent if scopes were added:
 http://127.0.0.1:8000/auth/spotify/login?consent=true&redirect_uri=acme://auth/callback
 ```
 
+## Finding songs
+
+For studying a song that is in none of the learner's playlists. All need a login and use the
+study language.
+
+- `GET /songs/search?q=` — songs with lyrics in the language whose title or artist holds the
+  text. Mimic's own collection is searched first; with few results, Apple Music or Spotify is
+  asked as well, and those songs come back with `has_lyrics: false` until looked up.
+- `GET /songs/popular` — songs to start from that the learner does not have yet.
+- `POST /songs/{id}/prepare` — looks the lyrics up if needed; answers `ready`, `no_lyrics`,
+  `other_language`, `unknown_song` or `try_again`.
+- `POST /songs/{id}/save` — adds the song to the learner's "Found songs" playlist.
+
 ## Public web pages
 
 Served by the API itself, for the app stores and the sign-in providers to link to:

@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.db.models import PlaylistTrack
+from app.db.models import DiscoveredSong, PlaylistTrack
 from app.services.image_cache import get_cached_image, store_cached_image
 from app.services.spotify_api import fetch_track
 from app.services.spotify_tokens import get_valid_spotify_access_token
@@ -52,6 +52,11 @@ async def _stored_track_image_url(
         .limit(1)
     )
     images = result.scalar_one_or_none()
+    if not isinstance(images, list) or not images:
+        # A song opened from search or the charts, in nobody's playlist yet.
+        images = await session.scalar(
+            select(DiscoveredSong.album_images).where(DiscoveredSong.spotify_track_id == spotify_track_id)
+        )
     if not isinstance(images, list) or not images:
         return None
     return pick_album_image_url({"images": images}, preferred_size=preferred_size)

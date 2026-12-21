@@ -463,12 +463,50 @@ export default function HomeScreen() {
     } finally {
       setIsLoading(false);
       setIsSyncing(false);
+      homeLoaded.current = true;
     }
   }, [loadPlaylistTracks, showPlaylistForLanguage]);
 
   useEffect(() => {
     loadHomeData();
   }, [loadHomeData]);
+
+  // What the playlists held when they were last shown, to notice a song saved elsewhere.
+  const shownPlaylists = useRef("");
+  const homeLoaded = useRef(false);
+  useEffect(() => {
+    shownPlaylists.current = playlists
+      .map((playlist) => `${playlist.id}:${playlist.track_count}`)
+      .join(",");
+  }, [playlists]);
+
+  useFocusEffect(
+    useCallback(() => {
+      let cancelled = false;
+      if (!homeLoaded.current) {
+        return; // the first load is still running
+      }
+      fetchPlaylists()
+        .then(async (latest) => {
+          const now = latest.map((playlist) => `${playlist.id}:${playlist.track_count}`).join(",");
+          if (cancelled || now === shownPlaylists.current) {
+            return;
+          }
+          setPlaylists(latest);
+          const current = await getSelectedPlaylistId();
+          const stillThere = current && latest.some((playlist) => playlist.id === current);
+          if (stillThere) {
+            await loadPlaylistTracks(current);
+          } else if (latest.length > 0) {
+            await showPlaylistForLanguage(latest, null, { offerStarter: false });
+          }
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }, [loadPlaylistTracks, showPlaylistForLanguage]),
+  );
 
   const handleLanguageSelect = useCallback(
     async (code: string) => {
@@ -814,6 +852,28 @@ export default function HomeScreen() {
                 }
               />
             ))
+          )}
+          {/* Any song can be studied, not only the ones in a playlist. */}
+          {showSaved ? null : (
+            <Pressable
+              className="mt-2 flex-row items-center justify-center border border-[#333333] py-3 active:opacity-80"
+              onPress={() =>
+                router.push({
+                  pathname: "/find-songs",
+                  params: searchQuery.trim() ? { q: searchQuery.trim() } : {},
+                })
+              }
+              accessibilityRole="button"
+            >
+              <FontAwesome5 name="search" size={13} color="#ffffff" />
+              <Text className="ml-2 text-[14px] font-bold text-white" numberOfLines={1}>
+                {searchQuery.trim()
+                  ? `Search all songs for “${searchQuery.trim()}”`
+                  : filteredTracks.length === 0
+                    ? "Find a song to start with"
+                    : "Find more songs"}
+              </Text>
+            </Pressable>
           )}
         </ScrollView>
       )}

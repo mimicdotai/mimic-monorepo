@@ -19,6 +19,7 @@ export default function Layout() {
         <Stack.Screen name="language" />
         <Stack.Screen name="starter-playlist" />
         <Stack.Screen name="generate-playlist" />
+        <Stack.Screen name="find-songs" />
         <Stack.Screen name="rewards" />
         <Stack.Screen name="analytics" />
         <Stack.Screen name="games/index" />
