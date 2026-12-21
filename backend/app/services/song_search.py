@@ -48,6 +48,9 @@ class FoundSong:
     in_library: bool = False
     # In the learner's playlist of found songs, where it can be taken out again.
     saved: bool = False
+    # Whether the lyrics say when each line is sung, so the song can be played along. None
+    # while that is not known (the lyrics have not been looked up yet).
+    has_timings: bool | None = None
 
 
 def _like(query: str) -> str:
@@ -216,6 +219,18 @@ async def search_service(session: AsyncSession, user: User, language: str, query
             )
         )
     return found
+
+
+async def mark_timed(session: AsyncSession, songs: list[FoundSong]) -> list[FoundSong]:
+    """Say of each song with lyrics whether it can be played along, so the list can label the
+    ones that are lyrics only."""
+    from app.services.tracks import timed_track_ids
+
+    with_lyrics = [song for song in songs if song.has_lyrics]
+    timed = await timed_track_ids(session, [song.spotify_track_id for song in with_lyrics])
+    for song in with_lyrics:
+        song.has_timings = song.spotify_track_id in timed
+    return songs
 
 
 async def search(session: AsyncSession, user: User, language: str, query: str, limit: int) -> list[FoundSong]:

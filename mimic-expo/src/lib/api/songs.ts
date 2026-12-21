@@ -13,6 +13,8 @@ export type FoundSong = {
   in_library: boolean;
   /** In the learner's playlist of found songs, where it can be taken out again. */
   saved: boolean;
+  /** False: the lyrics have no timings, so the song can be read but not played along. */
+  has_timings?: boolean | null;
 };
 
 export type FoundSongs = {

@@ -131,3 +131,22 @@ async def list_playlist_tracks_with_lyrics(
 
     result = await session.execute(stmt)
     return [_map_playlist_track(playlist_track, track_lyrics) for playlist_track, track_lyrics in result.all()]
+
+
+async def timed_track_ids(session: AsyncSession, track_ids: list[str]) -> set[str]:
+    """Which of these songs have lyrics that say when each line is sung.
+
+    Only those can be played along line by line; the others are lyrics to read. Asked for a
+    whole list at once, so a list of songs can say which is which before one is opened.
+    """
+    wanted = list(dict.fromkeys(track_ids))
+    if not wanted:
+        return set()
+    rows = await session.execute(
+        select(TrackLyrics.spotify_track_id).where(
+            TrackLyrics.spotify_track_id.in_(wanted),
+            # A time stamp looks like "[01:23.45]"; the lyrics are only read in full when shown.
+            TrackLyrics.synced_lyrics.like("%[%:%]%"),
+        )
+    )
+    return set(rows.scalars().all())

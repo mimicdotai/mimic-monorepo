@@ -59,6 +59,19 @@ export function canPlayInSong(service: MusicService, trackId: string | null | un
   return service === "spotify" || service === "apple_music";
 }
 
+/**
+ * Whether a song in a list is lyrics only: it can be read and studied, but not played along.
+ * Either its lyrics come without timings, or this account's service cannot play it from here.
+ * ``hasTimings`` is left out where the list does not know; the song is then not marked.
+ */
+export function isLyricsOnly(
+  service: MusicService,
+  trackId: string | null | undefined,
+  hasTimings: boolean | null | undefined,
+): boolean {
+  return hasTimings === false || !canPlayInSong(service, trackId);
+}
+
 /** The icon and name to show next to the account, per service. */
 export function musicServiceBadge(service: MusicService): {
   icon: "spotify" | "apple" | "youtube";

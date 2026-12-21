@@ -13,7 +13,9 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { LyricsOnlyLabel } from "../components/track/LyricsOnlyLabel";
 import { TrackImage } from "../components/track/TrackImage";
+import { isLyricsOnly, useMusicService } from "../lib/music/service";
 import { ApiError } from "../lib/api/client";
 import { setSelectedPlaylistId } from "../lib/onboarding/preferences";
 import {
@@ -58,6 +60,7 @@ function SongRow({
 }) {
   // In one of the person's own playlists: shown as kept, but it is not Mimic's to remove.
   const isTicked = isSaved || song.in_library;
+  const musicService = useMusicService();
   return (
     <View className="mb-4 flex-row items-center">
       <Pressable
@@ -79,6 +82,9 @@ function SongRow({
           <Text className="mt-0.5 text-[14px] text-[#888888]" numberOfLines={1}>
             {song.artists.join(", ")}
           </Text>
+          {isLyricsOnly(musicService, song.spotify_track_id, song.has_timings) ? (
+            <LyricsOnlyLabel />
+          ) : null}
         </View>
         {isOpening ? <ActivityIndicator color="#ffffff" /> : null}
       </Pressable>

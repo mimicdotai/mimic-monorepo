@@ -41,7 +41,7 @@ from app.services.starter_playlists import (
 )
 from app.services.youtube_music import YouTubeError, add_public_playlist, fetch_public_playlist
 from app.services.spotify_api import SpotifyApiError
-from app.services.tracks import list_playlist_tracks_with_lyrics
+from app.services.tracks import list_playlist_tracks_with_lyrics, timed_track_ids
 
 router = APIRouter(prefix="/playlists", tags=["playlists"])
 logger = logging.getLogger(__name__)
@@ -61,6 +61,9 @@ class PlaylistTrackResponse(BaseModel):
     # How many different meaningful words the song has, and how many the learner has a card for.
     words_total: int = 0
     words_known: int = 0
+    # Whether the lyrics say when each line is sung. False: the song can be read but not
+    # played along, and the list says so.
+    has_timings: bool | None = None
 
 
 class PlaylistResponse(BaseModel):
@@ -720,8 +723,10 @@ async def get_playlist(
         language = current_user.preferred_language.strip().lower()
         card_words = await learner_card_words(session, current_user.id, language)
         vocabulary = {track.id: song_words(track.lyrics_body or "", language) for track in filtered}
+        timed = await timed_track_ids(session, [track.spotify_track_id for track in filtered])
         tracks = [
             PlaylistTrackResponse(
+                has_timings=track.spotify_track_id in timed,
                 words_total=len(vocabulary[track.id]),
                 words_known=count_known(vocabulary[track.id], card_words),
                 id=track.id,

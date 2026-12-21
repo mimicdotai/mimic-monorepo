@@ -209,5 +209,14 @@ export function useLyricTimings(spotifyTrackId: string | undefined, stanzas: str
     return starts;
   }, [playable, stanzas, timings]);
 
-  return { startMsFor, endMsFor, lineStarts };
+  return {
+    startMsFor,
+    endMsFor,
+    lineStarts,
+    /** Whether this account's music service can play the song from inside the app at all. */
+    playable,
+    /** Whether the song's timings have arrived, and whether it has any. */
+    loaded: timings !== null,
+    timed: (timings?.size ?? 0) > 0,
+  };
 }

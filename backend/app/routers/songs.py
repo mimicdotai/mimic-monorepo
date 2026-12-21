@@ -27,6 +27,8 @@ class SongResponse(BaseModel):
     has_lyrics: bool = True
     in_library: bool = False
     saved: bool = False
+    # False: the song has lyrics to read but cannot be played along. None: not known yet.
+    has_timings: bool | None = None
 
 
 class SongsResponse(BaseModel):
@@ -69,7 +71,9 @@ async def search_songs(
     query = " ".join(q.split())
     if not query:
         return SongsResponse(language=language, songs=[])
-    songs = await song_search.search(session, current_user, language, query, limit)
+    songs = await song_search.mark_timed(
+        session, await song_search.search(session, current_user, language, query, limit)
+    )
     unchecked = [song.spotify_track_id for song in songs if not song.has_lyrics]
     if unchecked:
         background_tasks.add_task(song_search.look_up_ahead, language, unchecked)
@@ -85,11 +89,15 @@ async def popular_songs(
 ):
     """Songs with lyrics in the study language that the learner does not have yet."""
     language = _study_language(current_user)
-    songs = await song_search.popular(session, current_user, language, limit)
+    songs = await song_search.mark_timed(
+        session, await song_search.popular(session, current_user, language, limit)
+    )
     if len(songs) < FEW_POPULAR:
         background_tasks.add_task(song_discovery.discover_task, current_user.id, language)
     response = _response(language, songs)
-    kept = await song_search.found_songs(session, current_user, language)
+    kept = await song_search.mark_timed(
+        session, await song_search.found_songs(session, current_user, language)
+    )
     response.found = [SongResponse(**vars(song)) for song in kept]
     return response
 
