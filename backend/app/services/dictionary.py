@@ -489,6 +489,7 @@ def _wiktionary_sense(markup: str, part_of_speech: str, first: bool = True) -> _
     ``first`` is whether it is the first definition under its part of speech: that one is
     always a definition, where a later one may be a note from under a table."""
     markup = _UNSPOKEN.sub("", markup)
+    heads_a_list = _NESTED_LIST.search(markup) is not None
     while _NESTED_LIST.search(markup):
         markup = _NESTED_LIST.sub(" ", markup)  # the forms listed under "inflection of der:"
     while (question := _MAINTENANCE_SPAN.search(markup)) is not None:
@@ -526,9 +527,18 @@ def _wiktionary_sense(markup: str, part_of_speech: str, first: bool = True) -> _
         # "masculine singular definite article; the", "of; 's; used after the thing owned".
         if _has_words(head):
             return _Sense(_tidy_gloss(head))
-        gloss = _gloss_after(_said(after), marks=":;,")
-        if gloss:
+        tail = _said(after)
+        gloss = _gloss_after(tail, marks=":;,")
+        if not gloss and (bracketed := re.fullmatch(r"\(([^()]+)\)", tail.strip(" .;:,"))) is not None:
+            gloss = bracketed.group(1).strip()  # "forms the perfect aspect (have)"
+        if not gloss and said.rstrip().endswith(".") and len(tail.split()) <= 8 and not _EXPLAINING.search(tail):
+            gloss = tail.strip(" .;:,")  # "Used as a copula. to be"
+        if _has_words(gloss):
             return _Sense(_tidy_gloss(gloss))
+        if not _has_words(tail):
+            # A description and nothing else ("Denotes absolute time."). Over a list of
+            # senses it is their heading, and they follow as definitions of their own.
+            return None if heads_a_list else _Sense(_tidy_gloss(text), kind="remark")
     if writing or LETTER_SENSE.search(text):
         return _Sense(text, kind="letter")
     if points_at_a_form(text):

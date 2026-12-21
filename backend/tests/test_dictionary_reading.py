@@ -517,3 +517,48 @@ def test_a_form_of_a_form_is_followed_one_step_further() -> None:
     )
     assert look_up(circle, "x1", "de").meaning == "plural of y1"
     assert circle.asked == ["x1", "y1"]
+
+
+def described(text: str) -> str:
+    """A description written in place of a translation, as the dictionary marks one."""
+    return f'<span class="use-with-mention">{text}</span>'
+
+
+def test_a_translation_beside_a_description_is_the_meaning() -> None:
+    pages = Pages(
+        {
+            # Italian "essere": "Used as a copula. to be", then a description with nothing beside it.
+            "essere": page(
+                "it",
+                "Italian",
+                ("Verb", [described("Used as a copula.") + " to " + link("be"), described("Denotes absolute time.")]),
+                ("Noun", [link("being")]),
+            ),
+            # German "haben": the translation stands in brackets after the description.
+            "haben": page(
+                "de",
+                "German",
+                ("Verb", [described("forms the perfect aspect") + " (" + link("have") + ") [<i>with</i> past participle]"]),
+            ),
+            # German "eigentlich": the description heads a list of senses, which follow on their own.
+            "eigentlich": page(
+                "de",
+                "German",
+                (
+                    "Adverb",
+                    [
+                        described("Used to frame a statement as being a more truthful description")
+                        + " <ol><li>" + link("really") + ", " + link("actually") + "</li></ol>",
+                        link("really") + ", " + link("actually"),
+                    ],
+                ),
+            ),
+            # A word with nothing but a description keeps it: better than no meaning at all.
+            "zwar": page("de", "German", ("Adverb", [described("Signals a following contrary clause")])),
+        }
+    )
+    being = look_up(pages, "essere", "it")
+    assert being.glosses == ("to be", "being", "Denotes absolute time")
+    assert look_up(pages, "haben", "de").meaning == "have"
+    assert look_up(pages, "eigentlich", "de").glosses == ("really, actually",)
+    assert look_up(pages, "zwar", "de").meaning == "Signals a following contrary clause"
