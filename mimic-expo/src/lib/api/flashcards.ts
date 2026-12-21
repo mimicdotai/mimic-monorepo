@@ -185,6 +185,38 @@ export function deleteFlashcard(flashcardId: string): Promise<void> {
   });
 }
 
+/** What a learner can say is wrong with a card. */
+export type CardProblem = "meaning" | "reading" | "translation" | "note" | "word" | "other";
+
+export type ReportCardRequest = {
+  /** Left out for a card that is not saved yet. */
+  flashcard_id?: string | null;
+  language?: string | null;
+  selection_type: FlashcardSelectionType;
+  front_word: string;
+  reading?: string | null;
+  meaning: string;
+  example_lyric: string;
+  example_translation: string;
+  notes?: string | null;
+  spotify_track_id?: string | null;
+  track_name?: string | null;
+  artist_name?: string | null;
+  problems: CardProblem[];
+  comment: string;
+  /** The meaning typed over the card's own, when sent from the edit screen. */
+  corrected_meaning?: string | null;
+  source: "review" | "card" | "draft" | "dictionary";
+};
+
+/** Tell us a card is wrong. The card itself is not changed. */
+export function reportCard(request: ReportCardRequest): Promise<void> {
+  return apiFetch<void>("/flashcards/report", {
+    method: "POST",
+    body: JSON.stringify(request),
+  });
+}
+
 export type ReviewRating = "again" | "hard" | "good" | "easy";
 
 export type FlashcardSrs = {

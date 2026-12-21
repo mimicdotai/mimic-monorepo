@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { ReportCardButton } from "../../components/flashcards/ReportCard";
 import { LineClipControls } from "../../components/track/LineClipControls";
 import { ApiError } from "../../lib/api/client";
 import {
@@ -229,6 +230,25 @@ export default function DictionaryWordScreen() {
                 .filter(Boolean)
                 .join(" · ")}
             </Text>
+            {page.meaning ? (
+              <ReportCardButton
+                className="mt-3 self-start"
+                source="dictionary"
+                card={{
+                  language: page.language,
+                  selectionType: "word",
+                  frontWord: page.word,
+                  meaning: page.meaning,
+                  // A line the word is sung in says which of its meanings was wanted.
+                  exampleLyric: page.found_in[0]?.lines[0] ?? "",
+                  exampleTranslation: "",
+                  notes: page.base ? `Dictionary form: ${page.base}` : null,
+                  spotifyTrackId: page.found_in[0]?.spotify_track_id,
+                  trackName: page.found_in[0]?.name,
+                  artistName: page.found_in[0]?.artists.join(", "),
+                }}
+              />
+            ) : null}
           </View>
 
           <Text className="mb-3 mt-6 text-[11px] font-bold uppercase tracking-widest text-[#888888]">

@@ -71,6 +71,7 @@ async def save_report(
     problems: list[str],
     comment: str,
     source: str,
+    corrected_meaning: str | None = None,
 ) -> CardReport:
     """Keep a report. Sent again for the same card while the first is still open, it replaces
     the first: a learner who adds a note has not found a second fault."""
@@ -116,6 +117,9 @@ async def save_report(
     report.artist_name = _optional(card.artist_name)
     report.problems = ticked
     report.comment = comment.strip()
+    corrected = _text(corrected_meaning)
+    # A "correction" that is the meaning as it stood corrects nothing.
+    report.corrected_meaning = corrected if corrected and corrected.casefold() != meaning.casefold() else None
     report.source = source
     await session.commit()
     return report
@@ -223,6 +227,8 @@ def reports_as_text(groups: list[ReportGroup]) -> str:
         for report in group.reports:
             if report.comment:
                 lines.append(f"   said: \"{report.comment}\"")
+            if report.corrected_meaning:
+                lines.append(f"   changed it to: \"{report.corrected_meaning}\"")
             shown = report.example_lyric.strip()
             if shown and shown not in seen_lines:
                 seen_lines.add(shown)

@@ -52,7 +52,10 @@ class ReportCardRequest(BaseModel):
     artist_name: str | None = Field(default=None, max_length=512)
     problems: list[Problem] = Field(min_length=1, max_length=len(card_reports.PROBLEMS))
     comment: str = Field(default="", max_length=500)
-    source: Literal["review", "card", "draft"] = "card"
+    # The meaning the learner had typed over the card's own, when they sent this from the
+    # card's edit screen.
+    corrected_meaning: str | None = Field(default=None, max_length=2000)
+    source: Literal["review", "card", "draft", "dictionary"] = "card"
 
 
 @router.post("/flashcards/report", status_code=status.HTTP_204_NO_CONTENT)
@@ -93,6 +96,7 @@ async def report_card(
             problems=list(body.problems),
             comment=body.comment,
             source=body.source,
+            corrected_meaning=body.corrected_meaning,
         )
     except card_reports.TooManyReports:
         raise HTTPException(
@@ -246,13 +250,20 @@ def _day(moment) -> str:
     return f"{moment.day} {moment.strftime('%b %Y')}" if moment else ""
 
 
-_SOURCES = {"review": "during a review", "card": "on a saved card", "draft": "while making the card"}
+_SOURCES = {
+    "review": "during a review",
+    "card": "on a saved card",
+    "draft": "while making the card",
+    "dictionary": "on the word's dictionary page",
+}
 
 
 def _report_item(report) -> str:
     parts = []
     if report.comment:
         parts.append(f"<q>{escape(report.comment)}</q>")
+    if report.corrected_meaning:
+        parts.append(f'<div>Changed it to: <strong>{escape(report.corrected_meaning)}</strong></div>')
     seen = " · ".join(
         piece
         for piece in (

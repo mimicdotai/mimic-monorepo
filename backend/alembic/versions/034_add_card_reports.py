@@ -37,6 +37,7 @@ def upgrade() -> None:
         sa.Column("artist_name", sa.String(length=512), nullable=True),
         sa.Column("problems", sa.String(length=128), nullable=False, server_default=""),
         sa.Column("comment", sa.Text(), nullable=False, server_default=""),
+        sa.Column("corrected_meaning", sa.Text(), nullable=True),
         sa.Column("source", sa.String(length=16), nullable=False, server_default="card"),
         sa.Column("status", sa.String(length=16), nullable=False, server_default="open"),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),

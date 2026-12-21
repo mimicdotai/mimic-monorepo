@@ -32,6 +32,9 @@ class CardReport(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     # What the learner ticked, comma-separated: meaning, reading, translation, note, word, other.
     problems: Mapped[str] = mapped_column(String(128), nullable=False, default="")
     comment: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    # Where in the app the card was shown: "review", "card" (a saved card) or "draft" (not saved yet).
+    # The meaning the learner had typed in its place when they sent the report, if they had.
+    corrected_meaning: Mapped[str | None] = mapped_column(Text)
+    # Where in the app it was shown: "review", "card" (a saved card), "draft" (a card not saved
+    # yet) or "dictionary" (the word's page in the dictionary).
     source: Mapped[str] = mapped_column(String(16), nullable=False, default="card")
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="open", index=True)  # "open" | "done"

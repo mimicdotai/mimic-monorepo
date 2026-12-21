@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { ReportCardButton } from "../../components/flashcards/ReportCard";
 import { ReviewCardContent } from "../../components/review/ReviewCardContent";
 import { ReviewRatingButtons } from "../../components/review/ReviewRatingButtons";
 import { ReviewSessionHeader } from "../../components/review/ReviewSessionHeader";
@@ -443,6 +444,28 @@ export default function ReviewSessionScreen() {
               typedAnswer={typesAnswer ? typedAnswer : undefined}
               canPlayAudio
             />
+
+            {phase !== "front" ? (
+              <ReportCardButton
+                key={currentCard.id}
+                className="mt-8"
+                source="review"
+                card={{
+                  flashcardId: currentCard.id,
+                  language: currentCard.language,
+                  selectionType,
+                  frontWord: currentCard.front_word,
+                  reading: currentCard.reading,
+                  meaning: currentCard.meaning,
+                  exampleLyric: currentCard.example_lyric,
+                  exampleTranslation: currentCard.example_translation,
+                  notes: currentCard.notes,
+                  spotifyTrackId: currentCard.source?.spotify_track_id,
+                  trackName: currentCard.source?.track_name,
+                  artistName: currentCard.source?.artist_name,
+                }}
+              />
+            ) : null}
 
             {pendingAgainCount > 0 ? (
               <Text className="mt-6 text-center text-[13px] text-[#888888]">

@@ -35,6 +35,7 @@ def _report(**changes):
         "artist_name": "A band",
         "problems": "meaning",
         "comment": "",
+        "corrected_meaning": None,
         "source": "review",
         "status": "open",
         "created_at": datetime(2026, 12, 21, tzinfo=UTC),
@@ -60,9 +61,14 @@ def test_reports_of_one_word_with_one_meaning_are_read_together():
 def test_the_text_to_copy_says_what_is_wrong_once_per_line():
     text = card_reports.reports_as_text(
         card_reports.group_reports(
-            [_report(comment="it means beside here"), _report(), _report(meaning="plural of chat", word="chats", language="fr")]
+            [
+                _report(comment="it means beside here", corrected_meaning="beside"),
+                _report(),
+                _report(meaning="plural of chat", word="chats", language="fr"),
+            ]
         )
     )
+    assert 'changed it to: "beside"' in text
     assert '1. [ja] そば (そば) = "buckwheat" - 2 report(s)' in text
     assert 'said: "it means beside here"' in text
     assert text.count("line: A line that was sung | What the line says") == 2  # once for each card
@@ -193,11 +199,19 @@ def test_the_app_sends_a_report_for_a_card_that_is_not_saved_yet(site, monkeypat
     site.app.dependency_overrides[get_current_user] = lambda: user
     saved = []
 
-    async def save(session, user_id, card, *, problems, comment, source):
+    async def save(session, user_id, card, *, problems, comment, source, corrected_meaning):
         saved.append((user_id, card, problems, comment, source))
+        assert corrected_meaning == "beside"
 
     monkeypatch.setattr(card_reports, "save_report", save)
-    body = {"front_word": "そば", "meaning": "buckwheat", "problems": ["meaning", "note"], "comment": "beside", "source": "draft"}
+    body = {
+        "front_word": "そば",
+        "meaning": "buckwheat",
+        "problems": ["meaning", "note"],
+        "comment": "beside",
+        "corrected_meaning": "beside",
+        "source": "draft",
+    }
     assert site.client.post("/flashcards/report", json=body).status_code == 204
     user_id, card, problems, comment, source = saved[0]
     assert (user_id, card.language, card.word, card.flashcard_id) == (user.id, "ja", "そば", None)
