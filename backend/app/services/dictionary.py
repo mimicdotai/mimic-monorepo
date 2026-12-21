@@ -148,6 +148,11 @@ def without_usage_remarks(sense: str) -> str:
 
 # A card's meaning is read at a glance; longer than this and it is a paragraph.
 LONGEST_SENSE = 70
+_EXPLAINS_THE_REST = re.compile(
+    r"(?:especially|usually|often|chiefly|particularly|typically|generally|mainly|mostly|used|that is|i\.e\.|e\.g\.|"
+    r"an?|the|which|who|whose|as opposed|in contrast|contrast(?:s|ed|ing)?|such as|like|including|but)\b",
+    re.IGNORECASE,
+)
 
 
 def fitting(sense: str) -> str:
@@ -158,7 +163,8 @@ def fitting(sense: str) -> str:
         return sense
     kept: list[str] = []
     for part in sense.split(", "):
-        if len(", ".join([*kept, part])) > LONGEST_SENSE:
+        # What explains the parts before it goes too: "to be, especially a quality that ...".
+        if len(", ".join([*kept, part])) > LONGEST_SENSE or (kept and _EXPLAINS_THE_REST.match(part)):
             break
         kept.append(part)
     return ", ".join(kept) if kept else sense

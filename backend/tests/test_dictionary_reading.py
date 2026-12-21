@@ -462,11 +462,15 @@ def test_a_sense_that_runs_on_is_cut_between_its_parts() -> None:
     )
     pages = Pages({"eau": page("fr", "French", ("Noun", [long, link("rain")]))})
     entry = look_up(pages, "eau", "fr")
-    assert entry.glosses == ("water, a liquid that is transparent, colorless, odorless", "rain")
+    assert entry.glosses == ("water", "rain")
     assert len(entry.first_sense) <= dictionary.LONGEST_SENSE
     # One long part cannot be cut: it stays, for the sweep to name.
     assert dictionary.fitting("x" * 80) == "x" * 80
     assert dictionary.fitting("he, him, masculine personal third person subject and disjunctive pronoun") == "he, him"
+    # What only explains the parts before it is left off as well.
+    long_being = "to be, especially a quality that is intrinsic or not expected to change, as opposed to estar"
+    assert dictionary.fitting(long_being) == "to be"
+    assert dictionary.fitting("a short one, the rest of it") == "a short one, the rest of it"
 
 
 def test_the_dictionary_is_told_who_is_asking() -> None:
