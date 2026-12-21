@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.flashcard import Flashcard
 from app.services.dictionary_forms import BASE_FORM_LANGUAGES, base_forms
-from app.services.dictionary import lookup_word
+from app.services.dictionary import entry_for_line, first_sense, lookup_word
 from app.services.flashcard_generation import (
     LEMMA_LANGUAGES,
     is_transliteration,
@@ -135,4 +135,53 @@ async def repair_mismarked_meanings(session: AsyncSession) -> int:
     if repaired:
         await session.commit()
         logger.info("Gave %d cards their dictionary meaning in place of a stray word", repaired)
+    return repaired
+
+
+# Cards made before the line was used to tell apart words written the same.
+HOMOGRAPH_BEFORE = datetime(2026, 12, 23, tzinfo=UTC)
+_KANA_ONLY = re.compile(r"[ぁ-ゖァ-ヺー]+")
+
+
+async def repair_homograph_meanings(session: AsyncSession) -> int:
+    """Give Japanese word cards the meaning of the word that was sung, where the dictionary's
+    first entry was another word written the same (そば as "buckwheat" in "by your side").
+
+    Only words written in kana can be two words, and only a meaning that came from that first
+    entry is replaced, so a meaning the user typed themselves is left alone. Returns how many
+    were repaired."""
+    from app.services.flashcard_generation import sense_in_translation
+
+    rows = await session.execute(
+        select(Flashcard).where(
+            Flashcard.selection_type == "word",
+            Flashcard.language == "ja",
+            Flashcard.created_at < HOMOGRAPH_BEFORE,
+        )
+    )
+    repaired = 0
+    for card in rows.scalars().all():
+        word = (card.front_word or "").strip()
+        if not _KANA_ONLY.fullmatch(word) or not card.example_translation:
+            continue
+        entry = await lookup_word(word, "ja")
+        await asyncio.sleep(LOOKUP_SPACING_SECONDS)
+        if entry is None or not entry.alternatives:
+            continue
+        senses = [*entry.meaning.split("; "), *entry.glosses]
+        from_first = {entry.first_sense, *senses, *(first_sense(sense) for sense in senses)}
+        if card.meaning.strip() not in from_first:
+            continue
+        chosen = entry_for_line(entry, None, card.example_translation)
+        if chosen is None or chosen is entry:
+            continue
+        card.meaning = sense_in_translation(chosen.glosses, chosen.first_sense, card.example_translation)
+        if entry.dictionary_form and chosen.dictionary_form and card.notes:
+            card.notes = card.notes.replace(
+                f"Dictionary form: {entry.dictionary_form}", f"Dictionary form: {chosen.dictionary_form}"
+            )
+        repaired += 1
+    if repaired:
+        await session.commit()
+        logger.info("Gave %d cards the meaning of the word that was sung", repaired)
     return repaired

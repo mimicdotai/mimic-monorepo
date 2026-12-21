@@ -11,7 +11,7 @@ from app.config import get_settings
 from app.data.supported_languages import validate_language_code
 from app.services.dictionary_forms import BASE_FORM_LANGUAGES, base_form
 from app.db.models import Playlist, PlaylistTrack, TrackLyrics
-from app.services.dictionary import first_sense, lookup_word
+from app.services.dictionary import entry_for_line, first_sense, lookup_word
 from app.services.lyric_tokens import tokenize_japanese_line
 from app.services.openai_client import (
     OpenAIError,
@@ -213,10 +213,15 @@ async def _dictionary_flashcard_content(
             # The word is carded without its particle or case ending (낭만을 -> 낭만).
             stem = await base_form(selected_text, language)
             base = stem if stem != selected_text else None
-        base_entry = await lookup_word(base, language) if base else None
-        entry = base_entry or await lookup_word(selected_text, language)
         said = await word_in_line(selected_text, context_line, language)
         example_translation = await translate_text(context_line, language) or ""
+        # Of several words written the same (そば: buckwheat, or "beside"), the one the line means.
+        base_entry = entry_for_line(
+            await lookup_word(base, language) if base else None, said, example_translation
+        )
+        entry = base_entry or entry_for_line(
+            await lookup_word(selected_text, language), said, example_translation
+        )
 
         # Japanese and Chinese words, and words reduced to their dictionary form, are looked up
         # as the word itself, so the entry is trusted over a doubtful mark in the translation.

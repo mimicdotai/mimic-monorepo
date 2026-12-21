@@ -270,7 +270,11 @@ async def get_dictionary_word(
         # The word's own page has room for every sense, not only the first one the list shows.
         looked_up = await lookup_word(entry.word, chosen)
         usable = looked_up is not None and not is_form_pointer(looked_up.meaning)
-        meaning = all_senses(looked_up.meaning) if usable else _known_meaning(entry, chosen, cards)
+        if usable:
+            # Words written the same are different words: each one's senses are listed.
+            meaning = "; ".join(all_senses(each.meaning) for each in (looked_up, *looked_up.alternatives))
+        else:
+            meaning = _known_meaning(entry, chosen, cards)
     found_in = [
         DictionarySong(
             spotify_track_id=track_id,
