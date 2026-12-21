@@ -287,6 +287,36 @@ export default function TrackDetailScreen() {
     }
   };
 
+  // Play and the streaming-app button. The row scrolls away with the page, and is
+  // held at the top only while the song plays, so it can be stopped from any line.
+  const showSongButtons =
+    activeTab === "lyrics" && !isLoading && !loadError && stanzas.length > 0 && Boolean(spotifyTrackId);
+  const songButtonsPinned = showSongButtons && follow.available && follow.playing;
+  const songButtons = (
+    <View className="flex-row items-stretch">
+      {follow.available ? (
+        <View className="mr-3 flex-1">
+          <FollowButton follow={follow} />
+        </View>
+      ) : null}
+      <Pressable
+        className={`flex-row items-center justify-center border border-[#333333] active:opacity-70 ${
+          follow.available ? "w-12" : "flex-1 py-3"
+        }`}
+        onPress={handleOpenInStreaming}
+        accessibilityRole="button"
+        accessibilityLabel={`Open the song in ${streaming.name}`}
+      >
+        <FontAwesome5 name={streaming.icon} size={follow.available ? 20 : 16} color="#ffffff" brand />
+        {follow.available ? null : (
+          <Text className="ml-3 text-[15px] font-bold text-white">
+            Open in {streaming.name}
+          </Text>
+        )}
+      </Pressable>
+    </View>
+  );
+
   return (
     <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
       <View className="flex-row items-center justify-between px-4 py-4">
@@ -330,31 +360,7 @@ export default function TrackDetailScreen() {
         <SongDetailTabs activeTab={activeTab} onTabChange={setActiveTab} />
       </View>
 
-      {/* Outside the scrolling lyrics, so the song can be stopped from anywhere in them. */}
-      {activeTab === "lyrics" && !isLoading && !loadError && stanzas.length > 0 && spotifyTrackId ? (
-        <View className="flex-row items-stretch px-4 pt-3">
-          {follow.available ? (
-            <View className="mr-3 flex-1">
-              <FollowButton follow={follow} />
-            </View>
-          ) : null}
-          <Pressable
-            className={`flex-row items-center justify-center border border-[#333333] active:opacity-70 ${
-              follow.available ? "w-12" : "flex-1 py-3"
-            }`}
-            onPress={handleOpenInStreaming}
-            accessibilityRole="button"
-            accessibilityLabel={`Open the song in ${streaming.name}`}
-          >
-            <FontAwesome5 name={streaming.icon} size={follow.available ? 20 : 16} color="#ffffff" brand />
-            {follow.available ? null : (
-              <Text className="ml-3 text-[15px] font-bold text-white">
-                Open in {streaming.name}
-              </Text>
-            )}
-          </Pressable>
-        </View>
-      ) : null}
+      {songButtonsPinned ? <View className="px-4 pt-3">{songButtons}</View> : null}
 
       {isLoading ? (
         <View className="flex-1 items-center justify-center">
@@ -383,6 +389,9 @@ export default function TrackDetailScreen() {
           {activeTab === "lyrics" ? (
             stanzas.length > 0 ? (
               <View onLayout={onLyricsLayout}>
+                {showSongButtons && !songButtonsPinned ? (
+                  <View className="mb-6">{songButtons}</View>
+                ) : null}
                 {showLyricsHelp ? (
                   <Text className="mb-6 text-[16px] leading-7 text-[#888888]">
                     Tap a word to select it. Press and hold, then drag, to select
