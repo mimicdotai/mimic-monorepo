@@ -14,6 +14,7 @@ from urllib.parse import quote
 import httpx
 
 from app.config import get_settings
+from app.services.word_overrides import fixed_meaning
 
 logger = logging.getLogger(__name__)
 
@@ -324,7 +325,7 @@ GRAMMAR_WORDS = (
     "subjunctive|superlative|supine|synonym|tense|translative|variant|vocative"
 )
 FORM_POINTER = re.compile(
-    rf"\b(?:{GRAMMAR_WORDS})\b[^;]*\bof:?\s+\S+(?:\s\S+)?(?:\s*\([^()]*\))?\s*[.:]?\s*$",
+    rf"\b(?:{GRAMMAR_WORDS})\b[^;,]*\bof:?\s+\S+(?:\s\S+)?(?:\s*\([^()]*\))?\s*[.:]?\s*$",
     re.IGNORECASE,
 )
 INFLECTION_LIST = re.compile(r"^\s*inflection of\b", re.IGNORECASE)
@@ -604,6 +605,11 @@ async def _followed(client: httpx.AsyncClient, pointer: WordEntry, title: str, l
         entry = await _page_entry(client, base, language)
         if entry is None or entry.only_points:
             continue  # the other word is not there, or is itself only a form
+        checked = fixed_meaning(base, language)
+        if checked is not None and checked[1] is None:
+            # The word it is a form of is one whose meaning was checked by hand.
+            senses = tuple(checked[0].split("; "))
+            entry = replace(entry, meaning=checked[0], glosses=(*senses, *entry.glosses)[:MAX_GLOSSES])
         found.append(
             replace(
                 entry, dictionary_form=base, form_of=said or f"form of {base}", alternatives=(), points_to=(), points_as=()
@@ -654,16 +660,43 @@ async def _lookup_wiktionary(client: httpx.AsyncClient, word: str, language: str
     return None
 
 
+CHECKED_BY_HAND = "Mimic"
+
+
+def with_fixed_meaning(entry: WordEntry | None, word: str, language: str) -> WordEntry | None:
+    """The entry led by the meaning checked by hand for this word, where it has one.
+
+    The dictionary's own answer, and the words it had beside it, stay as other words written
+    the same: the line a word is sung in can still choose one of them.
+    """
+    checked = fixed_meaning(word, language)
+    if checked is None:
+        return entry
+    meaning, base = checked
+    others = () if entry is None else (replace(entry, alternatives=()), *entry.alternatives)
+    return WordEntry(
+        meaning=meaning,
+        reading=entry.reading if entry is not None else None,
+        dictionary_form=base,
+        source=CHECKED_BY_HAND,
+        glosses=tuple(meaning.split("; ")),
+        alternatives=others[:MAX_ALTERNATIVES],
+        form_of=f"form of {base}" if base else None,
+    )
+
+
 async def lookup_entry(client: httpx.AsyncClient, word: str, language: str) -> WordEntry | None:
     """The entry for a word, asked of its dictionary now: nothing is remembered, and a failed
     request is raised. ``lookup_word`` is this with a memory and without the errors."""
     if language == "zh":
         from app.services.chinese import lookup_chinese  # a local dictionary, no request made
 
-        return lookup_chinese(word)
-    if language == "ja":
-        return await _lookup_japanese(client, word)
-    return await _lookup_wiktionary(client, word, language)
+        entry = lookup_chinese(word)
+    elif language == "ja":
+        entry = await _lookup_japanese(client, word)
+    else:
+        entry = await _lookup_wiktionary(client, word, language)
+    return with_fixed_meaning(entry, word, language)
 
 
 async def lookup_word(word: str, language: str) -> WordEntry | None:
@@ -680,7 +713,9 @@ async def lookup_word(word: str, language: str) -> WordEntry | None:
             entry = await lookup_entry(client, cleaned, language)
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("Dictionary look-up failed (%s): %r", language, exc)
-        return None  # not cached: the service may be back in a moment
+        # Not cached: the service may be back in a moment. A meaning checked by hand needs
+        # no dictionary.
+        return with_fixed_meaning(None, cleaned, language)
 
     if len(_cache) >= MAX_CACHE_ENTRIES:
         _cache.clear()

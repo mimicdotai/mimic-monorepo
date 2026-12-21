@@ -150,7 +150,7 @@ async def sweep(args: argparse.Namespace) -> int:
                 entry = await look_up(client, word, args.language)
             except (httpx.HTTPError, ValueError) as exc:
                 unchecked += 1
-                rows.append({"rank": str(rank), "word": word, "meaning": "", "problems": f"not checked: {exc!r}"[:200], "full": "", "form": ""})
+                rows.append({"rank": str(rank), "word": word, "problems": f"not checked: {exc!r}"[:200]})
                 continue
             found = meaning_checks.entry_problems(word, args.language, entry)
             flagged += bool(found)
@@ -163,6 +163,10 @@ async def sweep(args: argparse.Namespace) -> int:
                     "problems": ", ".join(found),
                     "full": entry.meaning if entry else "",
                     "form": (entry.dictionary_form or "") if entry else "",
+                    # A meaning checked by hand (app/services/word_overrides.py) leads the entry.
+                    "by_hand": "yes" if entry and entry.source == dictionary.CHECKED_BY_HAND else "",
+                    # Other words written the same, which the line a word is sung in chooses from.
+                    "others": " | ".join(other.first_sense for other in entry.alternatives) if entry else "",
                 }
             )
         asked = client.asked
@@ -170,7 +174,8 @@ async def sweep(args: argparse.Namespace) -> int:
         report = Path(args.report)
         report.parent.mkdir(parents=True, exist_ok=True)
         with report.open("w", encoding="utf-8", newline="") as handle:
-            writer = csv.DictWriter(handle, fieldnames=["rank", "word", "meaning", "problems", "full", "form"], delimiter="\t")
+            columns = ["rank", "word", "meaning", "problems", "full", "form", "by_hand", "others"]
+            writer = csv.DictWriter(handle, fieldnames=columns, delimiter="\t", restval="")
             writer.writeheader()
             writer.writerows(rows)
     shown = 0

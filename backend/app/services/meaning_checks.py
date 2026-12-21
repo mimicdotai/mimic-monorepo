@@ -35,6 +35,16 @@ SERIOUS = frozenset({NO_MEANING, FORM_POINTER, LETTER, EDITOR_NOTE})
 LONGEST_MEANING = 70
 
 _LEADING_LABEL = re.compile(r"^\s*\(([^()]{1,90})\)\s*\S")
+# "(literary) but" opens with a label. "(once) again" and "(in the) past" open with words that
+# may be left out, which is no fault.
+_LABEL_WORDS = re.compile(
+    r"(?:literary|colloquial|coll\.|dialect|dialectal|slang|formal|informal|honorific|humble|polite|vulgar|"
+    r"figurative|figuratively|fig\.|transitive|intransitive|poetic|idiom|idiomatic|grammar|linguistics|bound form|"
+    r"adverb|adjective|noun|verb|pronoun|conjunction|preposition|interjection|classifier|particle|prefix|suffix|"
+    r"onom\.|abbr\.|loanword|neologism|derogatory|pejorative|euphemism|humorous|familiar|childish|"
+    r"Internet slang|Tw|PRC|usually|chiefly|mainly|esp\.|also|and|or)",
+    re.IGNORECASE,
+)
 _OLD_LABELS = re.compile(r"\b(?:archaic|obsolete|dated|rare|historical|no longer|old-fashioned)\b", re.IGNORECASE)
 _NAME = re.compile(
     r"^\s*(?:an? )?(?:(?:male|female|unisex|masculine|feminine) )?(?:given name|surname|patronymic)\b"
@@ -67,8 +77,10 @@ def meaning_problems(meaning: str | None) -> list[str]:
     if _NAME.search(first):
         found.append(NAME)
     label = _LEADING_LABEL.match(first)
-    if label:
-        found.append(OLD_SENSE if _OLD_LABELS.search(label.group(1)) else LABEL)
+    if label and _OLD_LABELS.search(label.group(1)):
+        found.append(OLD_SENSE)
+    elif label and all(_LABEL_WORDS.fullmatch(part) for part in re.split(r"[,;/]\s*|\s+", label.group(1).strip()) if part):
+        found.append(LABEL)
     if _EXPLAINS.search(first) and FORM_POINTER not in found and LETTER not in found:
         found.append(EXPLAINS)
     if len(first) > LONGEST_MEANING:

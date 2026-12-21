@@ -223,7 +223,8 @@ class Pages:
 
 
 def look_up(pages: Pages, word: str, language: str):
-    return asyncio.run(dictionary.lookup_entry(pages, word, language))
+    # The page as it is read, before any meaning checked by hand is put in front of it.
+    return asyncio.run(dictionary._lookup_wiktionary(pages, word, language))
 
 
 def test_a_page_that_only_names_another_word_is_answered_with_that_word() -> None:
@@ -278,28 +279,24 @@ def test_a_form_listed_before_the_words_own_meaning_is_followed_and_the_meaning_
 
 
 def test_a_words_own_meaning_stays_first_and_the_word_it_is_a_form_of_is_kept_beside_it() -> None:
-    # Norwegian "får" is a sheep, and far more often a form of "få" (to get).
+    # French "porte" is a door, and a form of "porter" (to carry).
+    third = "third-person singular present indicative of"
     pages = Pages(
         {
-            "får": page(
-                "other",
-                "Norwegian Bokmål",
-                ("Noun", ["a " + link("sheep")]),
-                ("Verb", [form_of("present of", "få", "nb")]),
-            ),
-            "få": page("other", "Norwegian Bokmål", ("Verb", ["to " + link("get") + ", " + link("receive")])),
+            "porte": page("fr", "French", ("Noun", [link("door")]), ("Verb", [form_of(third, "porter", "fr")])),
+            "porter": page("fr", "French", ("Verb", ["to " + link("carry") + ", to " + link("wear")])),
         }
     )
-    entry = look_up(pages, "får", "no")
-    assert (entry.meaning, entry.dictionary_form) == ("a sheep", None)
+    entry = look_up(pages, "porte", "fr")
+    assert (entry.meaning, entry.dictionary_form) == ("door", None)
     assert [(other.meaning, other.dictionary_form, other.form_of) for other in entry.alternatives] == [
-        ("to get, receive", "få", "present of få")
+        ("to carry, to wear", "porter", f"{third} porter")
     ]
-    assert pages.asked == ["får", "få"]
+    assert pages.asked == ["porte", "porter"]
     # The line it is sung in says which one it is.
-    assert dictionary.entry_for_line(entry, "get", "I get a letter from you").dictionary_form == "få"
-    assert dictionary.entry_for_line(entry, None, "A sheep in the field").dictionary_form is None
-    assert dictionary.entry_for_line(entry, None, "Nothing to go by").meaning == "a sheep"
+    assert dictionary.entry_for_line(entry, "wears", "She wears a red dress").dictionary_form == "porter"
+    assert dictionary.entry_for_line(entry, None, "Knocking on your door").dictionary_form is None
+    assert dictionary.entry_for_line(entry, None, "Nothing to go by").meaning == "door"
 
 
 def test_another_spelling_waits_behind_the_words_own_forms() -> None:
@@ -316,6 +313,7 @@ def test_another_spelling_waits_behind_the_words_own_forms() -> None:
     )
     entry = look_up(pages, "kan", "no")
     assert (entry.meaning, entry.dictionary_form) == ("to be able to", "kunne")
+    assert pages.asked == ["kan"]  # its meaning is on the page: nothing more to ask
     # Where another spelling is all the page has, it is followed like any other form.
     pages = Pages(
         {

@@ -1,0 +1,93 @@
+"""Meanings checked by hand lead a common word's entry, and the dictionary's own stays beside it."""
+
+import asyncio
+
+import httpx
+import pytest
+
+from app.services import dictionary, meaning_checks
+from app.services.chinese import lookup_chinese
+from app.services.dictionary import CHECKED_BY_HAND, WordEntry, entry_for_line, with_fixed_meaning
+from app.services.word_overrides import FIXED_MEANINGS, fixed_meaning
+from tests.test_dictionary_reading import Pages, form_of, link, page
+
+
+def test_a_checked_meaning_needs_no_dictionary() -> None:
+    entry = with_fixed_meaning(None, "å", "no")
+    assert entry.meaning == "to (before a verb)"
+    assert (entry.source, entry.dictionary_form, entry.alternatives) == (CHECKED_BY_HAND, None, ())
+    # Words are matched as they are written in a line, whatever their capitals.
+    assert with_fixed_meaning(None, "Å", "no").meaning == entry.meaning
+    # A word with nothing checked keeps the dictionary's answer, or its lack of one.
+    plain = WordEntry(meaning="house")
+    assert with_fixed_meaning(plain, "hus", "no") is plain
+    assert with_fixed_meaning(None, "hus", "no") is None
+    assert fixed_meaning("å", "sv") is None
+
+
+def test_the_dictionarys_own_answer_stays_for_the_line_to_choose() -> None:
+    # "får": the dictionary says a sheep, then a form of "få", which it lists first as "few".
+    pages = Pages(
+        {
+            "får": page("other", "Norwegian Bokmål", ("Noun", ["a " + link("sheep")]), ("Verb", [form_of("present of", "få", "nb")])),
+            "få": page("other", "Norwegian Bokmål", ("Determiner", [link("few")]), ("Verb", ["to " + link("get")])),
+        }
+    )
+    entry = asyncio.run(dictionary.lookup_entry(pages, "får", "no"))
+    assert (entry.meaning, entry.dictionary_form, entry.form_of) == ("to get, receive", "få", "form of få")
+    assert [other.meaning for other in entry.alternatives] == ["a sheep", "to get, receive; few"]
+    assert entry_for_line(entry, None, "A sheep in the field").meaning == "a sheep"
+    assert entry_for_line(entry, "get", "I get a letter").meaning == "to get, receive"
+    assert entry_for_line(entry, None, "Nothing to go by").meaning == "to get, receive"
+
+
+def test_a_form_of_a_checked_word_takes_its_checked_meaning() -> None:
+    # "skjedde" has nothing checked, but it is a form of "skje", which the dictionary opens as "a spoon".
+    pages = Pages(
+        {
+            "skjedde": page("other", "Norwegian Bokmål", ("Verb", [form_of("past of", "skje", "nb")])),
+            "skje": page("other", "Norwegian Bokmål", ("Noun", ["a " + link("spoon")])),
+        }
+    )
+    entry = asyncio.run(dictionary.lookup_entry(pages, "skjedde", "no"))
+    assert (entry.first_sense, entry.dictionary_form) == ("to happen", "skje")
+    assert "a spoon" in entry.glosses  # still there for a line about a spoon
+
+
+def test_a_checked_meaning_is_given_when_the_dictionary_cannot_be_reached(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def refused(self, url, **_):
+        return httpx.Response(429, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", refused)
+    dictionary._cache.pop(("no", "å"), None)
+    assert asyncio.run(dictionary.lookup_word("å", "no")).meaning == "to (before a verb)"
+    # Not remembered: the dictionary's own senses are fetched once it answers again.
+    assert ("no", "å") not in dictionary._cache
+    assert asyncio.run(dictionary.lookup_word("hus", "no")) is None
+
+
+def test_every_checked_meaning_is_fit_for_a_card() -> None:
+    for language, words in FIXED_MEANINGS.items():
+        for word, fixed in words.items():
+            where = f"{language} {word}"
+            assert word == word.strip().lower() and word, where
+            meaning, base = fixed_meaning(word, language)
+            senses = meaning.split("; ")
+            assert 1 <= len(senses) <= 4, where
+            for sense in senses:
+                assert sense == sense.strip() and sense, where
+                assert len(sense) <= 40 and not sense.endswith("."), where
+            assert meaning_checks.meaning_problems(meaning) == [], where
+            if base is not None:
+                assert base and base == base.strip() and base.lower() != word, where
+                assert not isinstance(fixed, str), where
+
+
+def test_chinese_words_the_sweep_found_wrong() -> None:
+    # 当 was "dong", the sound of a bell listed before the word; 老 opened with a long note
+    # on its use before surnames; 也 carried its label.
+    assert lookup_chinese("当").first_sense == "to be"
+    assert with_fixed_meaning(lookup_chinese("老"), "老", "zh").first_sense == "old"
+    assert lookup_chinese("也").first_sense == "also"
+    # A word that is only a sound keeps its meaning.
+    assert lookup_chinese("咚").first_sense.startswith("boom")

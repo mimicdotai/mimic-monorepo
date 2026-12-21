@@ -126,9 +126,19 @@ def lookup_chinese(word: str) -> WordEntry | None:
     wanted = _numbered_pinyin(word)
     # "的" is "de" far more often than "dì" (bull's-eye): take the entry that is read the usual way,
     # then the one that says the most, not whichever the dictionary lists first.
+    # 当 is listed first as the sound of a bell ("dong") and then, read the same, as "to be":
+    # the sound waits behind a word.
+    def is_sound(item) -> bool:
+        return item[1][0].startswith("(onom.")
+
+    has_word = any(item[0] == wanted and not is_sound(item) and item[1][0][:1].islower() for item in entries if item[1])
     ranked = sorted(
         entries,
-        key=lambda item: (item[0] != wanted, not _usable(item[1]) or item[1][0].lower().startswith(_POINTERS)),
+        key=lambda item: (
+            item[0] != wanted,
+            not _usable(item[1]) or item[1][0].lower().startswith(_POINTERS),
+            has_word and is_sound(item),
+        ),
     )
     senses: list[str] = []
     for pinyin, raw in ranked:
