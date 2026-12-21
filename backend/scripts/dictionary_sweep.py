@@ -11,8 +11,9 @@ result is a table of what a card would show for each word and what looks wrong w
     uv run --with wordfreq python -c "from wordfreq import top_n_list; print('\\n'.join(top_n_list('fr', 500)))"
 
 Answers are kept in ``--cache``, so a second run (after a fix to the dictionary code) asks
-the dictionaries nothing and shows at once what the fix changed. The dictionaries are free
-services with limits: the sweep waits as long as they ask when they say "too many requests".
+the dictionaries nothing and shows at once what the fix changed; ``--offline`` makes sure of
+it. The dictionaries are free services with limits: the sweep waits as long as they ask when
+they say "too many requests".
 """
 
 import argparse
@@ -45,11 +46,14 @@ class RememberingClient(httpx.AsyncClient):
     Requests go out one at a time with a pause between them, and a busy service is waited for.
     """
 
-    def __init__(self, cache: Path | None, spacing: float, user_agent: str | None) -> None:
+    def __init__(
+        self, cache: Path | None, spacing: float, user_agent: str | None, offline: bool = False
+    ) -> None:
         super().__init__(timeout=REQUEST_TIMEOUT_SECONDS)
         self._cache = cache
         self._spacing = spacing
         self._user_agent = user_agent
+        self._offline = offline
         self._turn = asyncio.Lock()
         self.asked = 0
         if cache is not None:
@@ -67,6 +71,8 @@ class RememberingClient(httpx.AsyncClient):
         if kept is not None and kept.exists():
             saved = json.loads(kept.read_text(encoding="utf-8"))
             return httpx.Response(saved["status"], text=saved["text"], request=request)
+        if self._offline:
+            raise httpx.RequestError("not kept, and the sweep is offline", request=request)
         if self._user_agent:
             headers = {**(headers or {}), "User-Agent": self._user_agent}
         async with self._turn:
@@ -116,15 +122,18 @@ def read_words(path: Path, limit: int) -> list[str]:
 async def look_up(client: httpx.AsyncClient, word: str, language: str) -> dictionary.WordEntry | None:
     """The entry a card for this word would be made from."""
     if language == "ja":
-        # A sung form is looked up by its dictionary form first, as cards do.
-        from app.services.lyric_tokens import tokenize_japanese_line
+        # A sung form is looked up by its dictionary form first, and of words written the
+        # same the one of its kind is taken, as cards do.
+        from app.services.lyric_tokens import japanese_word_kind, tokenize_japanese_line
 
         tokens = tokenize_japanese_line(word)
         base = tokens[0].base if len(tokens) == 1 and tokens[0].base != word else None
+        kind = japanese_word_kind(word)
         if base:
             entry = await dictionary.lookup_entry(client, base, language)
             if entry is not None:
-                return entry
+                return dictionary.entry_for_kind(entry, kind)
+        return dictionary.entry_for_kind(await dictionary.lookup_entry(client, word, language), kind)
     return await dictionary.lookup_entry(client, word, language)
 
 
@@ -134,7 +143,7 @@ async def sweep(args: argparse.Namespace) -> int:
     counts: Counter[str] = Counter()
     flagged = unchecked = 0
     async with RememberingClient(
-        Path(args.cache) if args.cache else None, args.spacing, args.user_agent
+        Path(args.cache) if args.cache else None, args.spacing, args.user_agent, args.offline
     ) as client:
         for rank, word in enumerate(words, start=1):
             try:
@@ -185,6 +194,11 @@ def main() -> int:
     parser.add_argument("--spacing", type=float, default=0.5, help="seconds between two requests")
     parser.add_argument("--user-agent", default="", help="sent instead of the app's own, when given")
     parser.add_argument("--show", type=int, default=40, help="how many flagged words to print")
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="ask the dictionaries nothing: only kept answers are used (to see what a code change does)",
+    )
     return asyncio.run(sweep(parser.parse_args()))
 
 

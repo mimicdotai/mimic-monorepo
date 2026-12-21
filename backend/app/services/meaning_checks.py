@@ -9,6 +9,10 @@ words (``scripts/dictionary_sweep.py``), over saved cards and over reported ones
 
 import re
 
+from app.services.dictionary import EDITOR_NOTE as _EDITOR_NOTE
+from app.services.dictionary import FORM_POINTER as _FORM_POINTER
+from app.services.dictionary import INFLECTION_LIST as _INFLECTION_LIST
+from app.services.dictionary import LETTER_SENSE as _LETTER
 from app.services.dictionary import WordEntry
 
 NO_ENTRY = "not in the dictionary"
@@ -30,33 +34,6 @@ SERIOUS = frozenset({NO_MEANING, FORM_POINTER, LETTER, EDITOR_NOTE})
 # A card's meaning is read at a glance; longer than this and it is a paragraph.
 LONGEST_MEANING = 70
 
-# Words that describe a form, not a meaning: with "of <word>" at the end they make a pointer
-# ("genitive singular of дом (dom)"). "piece of cake" has none of them and is a meaning.
-_GRAMMAR_WORDS = (
-    "abbreviation|ablative|accusative|acronym|active|adessive|adverbial|allative|alternative|apocopic|"
-    "attributive|augmentative|case|clipping|clitic|combining|comparative|conditional|conjugation|"
-    "construct|contraction|dated|dative|declension|definite|diminutive|elative|ellipsis|essive|feminine|"
-    "form|forms|future|genitive|gerund|illative|imperative|imperfect|imperfective|indefinite|indicative|"
-    "inessive|infinitive|inflection|initialism|instrumental|locative|masculine|misspelling|mutation|"
-    "neuter|nominative|nonstandard|oblique|participle|partitive|passive|past|perfective|person|plural|"
-    "possessive|prepositional|present|preterite|reading|romanization|romanisation|singular|spelling|"
-    "subjunctive|superlative|supine|synonym|tense|translative|variant|vocative"
-)
-_FORM_POINTER = re.compile(
-    rf"\b(?:{_GRAMMAR_WORDS})\b[^;]*\bof:?\s+\S+(?:\s\S+)?(?:\s*\([^()]*\))?\s*[.:]?\s*$",
-    re.IGNORECASE,
-)
-_INFLECTION_LIST = re.compile(r"^\s*inflection of\b", re.IGNORECASE)
-_LETTER = re.compile(
-    r"\bletter of the\b[^;]*\balphabet\b|\bname of the\b[^;]*\bletter\b|\bletter\b[^;]*\bscript\b|"
-    r"\bsyllabic block\b|\b(?:hiragana|katakana|hangul|kana) (?:syllable|letter|character)\b",
-    re.IGNORECASE,
-)
-_EDITOR_NOTE = re.compile(
-    r"rfdef|needs a (?:translation|definition)|please (?:help|add)|this term needs|"
-    r"definition (?:is )?(?:missing|needed)|request for",
-    re.IGNORECASE,
-)
 _LEADING_LABEL = re.compile(r"^\s*\(([^()]{1,90})\)\s*\S")
 _OLD_LABELS = re.compile(r"\b(?:archaic|obsolete|dated|rare|historical|no longer|old-fashioned)\b", re.IGNORECASE)
 _NAME = re.compile(
@@ -122,8 +99,8 @@ def entry_problems(word: str, language: str, entry: WordEntry | None) -> list[st
 
 
 def _answers_another_word(word: str, entry: WordEntry) -> bool:
-    """A Japanese word sung in kana, answered with a word written in kanji, while the
-    dictionary also has the kana word itself: the kana word is the likelier one."""
-    if not _KANA_ONLY.match(word) or entry.dictionary_form in (None, word):
+    """A Japanese word sung in kana, answered with a word that is written in kanji, while the
+    dictionary also has a word that is written in kana: that one is the likelier."""
+    if not _KANA_ONLY.match(word) or entry.kana_word or entry.dictionary_form in (None, word):
         return False
-    return any(other.dictionary_form == word for other in entry.alternatives)
+    return any(other.kana_word for other in entry.alternatives)

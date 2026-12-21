@@ -29,6 +29,13 @@ _VARIANT_PAIR = re.compile(r"([㐀-鿿]+)\|[㐀-鿿]+")
 # Senses that point at another entry tell a learner nothing on their own.
 _POINTERS = ("variant of", "old variant of", "erhua variant of", "see ", "see also ", "surname ", "used in ")
 _CONTENT_KINDS = {"noun", "verb", "adjective", "adverb", "pronoun", "phrase"}
+# Labels that say what kind of word it is, not what it means: "(bound form) up" is "up" on a
+# card. Labels that tell senses apart ("(literary)", "(coll.)", "(math.)") stay.
+_GRAMMAR_LABEL = re.compile(
+    r"^\((?:adverb|adjective|noun|verb|pronoun|conjunction|preposition|interjection|classifier|specifier|"
+    r"prefix|suffix|bound form|attributive|transitive|intransitive|onom\.)\)\s*(?=\S)"
+)
+_OLD_SENSE = re.compile(r"^\((?:old|archaic|arch\.)\)")
 
 
 def has_han(text: str) -> bool:
@@ -97,14 +104,17 @@ def _cedict() -> dict[str, tuple[tuple[str, tuple[str, ...]], ...]]:
 
 
 def _tidy(sense: str) -> str:
-    """A dictionary sense without its cross-reference clutter ("個|个[ge4]" -> "個")."""
-    return _VARIANT_PAIR.sub(r"\1", _PINYIN_NOTE.sub("", sense)).strip()
+    """A dictionary sense without its cross-reference clutter ("個|个[ge4]" -> "個") and
+    without a label for its kind of word ("(adverb) also" -> "also")."""
+    return _GRAMMAR_LABEL.sub("", _VARIANT_PAIR.sub(r"\1", _PINYIN_NOTE.sub("", sense)).strip())
 
 
 def _usable(senses: tuple[str, ...]) -> list[str]:
     kept = [sense for sense in senses if not _CLASSIFIER_NOTE.match(sense)]
     plain = [sense for sense in kept if not sense.lower().startswith(_POINTERS)]
-    return [_tidy(sense) for sense in (plain or kept) if _tidy(sense)]
+    tidied = [tidy for sense in (plain or kept) if (tidy := _tidy(sense))]
+    # A sense no longer in use waits behind the ones that are.
+    return [s for s in tidied if not _OLD_SENSE.match(s)] + [s for s in tidied if _OLD_SENSE.match(s)]
 
 
 @lru_cache(maxsize=4096)

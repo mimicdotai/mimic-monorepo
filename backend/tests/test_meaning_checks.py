@@ -52,7 +52,7 @@ def test_a_missing_word_and_an_empty_meaning():
 
 
 def test_a_kana_word_answered_with_a_kanji_word_is_named():
-    beside = WordEntry(meaning="near; beside", dictionary_form="そば", reading="そば")
+    beside = WordEntry(meaning="near; beside", dictionary_form="そば", reading="そば", kana_word=True)
     buckwheat = WordEntry(meaning="buckwheat", dictionary_form="蕎麦", reading="そば", alternatives=(beside,))
     assert checks.OTHER_WORD in checks.entry_problems("そば", "ja", buckwheat)
     assert checks.OTHER_WORD not in checks.entry_problems("蕎麦", "ja", buckwheat)

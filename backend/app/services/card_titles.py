@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.flashcard import Flashcard
 from app.services.dictionary_forms import BASE_FORM_LANGUAGES, base_forms
-from app.services.dictionary import entry_for_line, first_sense, lookup_word
+from app.services.dictionary import entry_for_kind, entry_for_line, first_sense, lookup_word
 from app.services.flashcard_generation import (
     LEMMA_LANGUAGES,
     is_transliteration,
@@ -138,19 +138,22 @@ async def repair_mismarked_meanings(session: AsyncSession) -> int:
     return repaired
 
 
-# Cards made before the line was used to tell apart words written the same.
-HOMOGRAPH_BEFORE = datetime(2026, 12, 23, tzinfo=UTC)
+# Cards made before the line was used to tell apart words written the same: first by what
+# the line means, later also by the kind of word it is in the line.
+HOMOGRAPH_BEFORE = datetime(2027, 1, 5, tzinfo=UTC)
 _KANA_ONLY = re.compile(r"[ぁ-ゖァ-ヺー]+")
 
 
 async def repair_homograph_meanings(session: AsyncSession) -> int:
     """Give Japanese word cards the meaning of the word that was sung, where the dictionary's
-    first entry was another word written the same (そば as "buckwheat" in "by your side").
+    first entry was another word written the same (そば as "buckwheat" in "by your side", に
+    as "two" where it is the particle).
 
     Only words written in kana can be two words, and only a meaning that came from that first
     entry is replaced, so a meaning the user typed themselves is left alone. Returns how many
     were repaired."""
     from app.services.flashcard_generation import sense_in_translation
+    from app.services.lyric_tokens import japanese_word_kind
 
     rows = await session.execute(
         select(Flashcard).where(
@@ -162,7 +165,7 @@ async def repair_homograph_meanings(session: AsyncSession) -> int:
     repaired = 0
     for card in rows.scalars().all():
         word = (card.front_word or "").strip()
-        if not _KANA_ONLY.fullmatch(word) or not card.example_translation:
+        if not _KANA_ONLY.fullmatch(word):
             continue
         entry = await lookup_word(word, "ja")
         await asyncio.sleep(LOOKUP_SPACING_SECONDS)
@@ -172,14 +175,19 @@ async def repair_homograph_meanings(session: AsyncSession) -> int:
         from_first = {entry.first_sense, *senses, *(first_sense(sense) for sense in senses)}
         if card.meaning.strip() not in from_first:
             continue
-        chosen = entry_for_line(entry, None, card.example_translation)
-        if chosen is None or chosen is entry:
+        of_kind = entry_for_kind(entry, japanese_word_kind(word, card.example_lyric))
+        chosen = entry_for_line(of_kind, None, card.example_translation)
+        if chosen is None or (chosen.dictionary_form, chosen.meaning) == (entry.dictionary_form, entry.meaning):
             continue
-        card.meaning = sense_in_translation(chosen.glosses, chosen.first_sense, card.example_translation)
+        card.meaning = sense_in_translation(chosen.glosses, chosen.first_sense, card.example_translation or "")
         if entry.dictionary_form and chosen.dictionary_form and card.notes:
-            card.notes = card.notes.replace(
-                f"Dictionary form: {entry.dictionary_form}", f"Dictionary form: {chosen.dictionary_form}"
-            )
+            was = f"Dictionary form: {entry.dictionary_form}"
+            if chosen.dictionary_form == word:
+                # The word is its own dictionary form (に the particle): nothing to note.
+                kept = [line for line in card.notes.splitlines() if line.strip() != was]
+                card.notes = "\n".join(kept) or None
+            else:
+                card.notes = card.notes.replace(was, f"Dictionary form: {chosen.dictionary_form}")
         repaired += 1
     if repaired:
         await session.commit()

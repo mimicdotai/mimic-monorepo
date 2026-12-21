@@ -42,6 +42,31 @@ WIKTIONARY_LANGUAGE_KEYS = {
     "fi": ("fi",),
     "zh": ("zh",),
 }
+# The names Wiktionary files each language under. Its answer keys most languages by their
+# code but puts some under "other" (both written forms of Norwegian), so entries are found by
+# name first.
+WIKTIONARY_LANGUAGE_NAMES = {
+    "fr": ("French",),
+    "it": ("Italian",),
+    "no": ("Norwegian Bokmål", "Norwegian", "Norwegian Nynorsk"),
+    "ne": ("Nepali",),
+    "ja": ("Japanese",),
+    "es": ("Spanish",),
+    "pt": ("Portuguese",),
+    "de": ("German",),
+    "ru": ("Russian",),
+    "uk": ("Ukrainian",),
+    "ko": ("Korean",),
+    "nl": ("Dutch",),
+    "pl": ("Polish",),
+    "tr": ("Turkish",),
+    "vi": ("Vietnamese",),
+    "sv": ("Swedish",),
+    "da": ("Danish",),
+    "id": ("Indonesian",),
+    "fi": ("Finnish",),
+    "zh": ("Chinese",),
+}
 # Korean writes particles onto the end of a word (사랑 + 을). When the word as written has no
 # entry, it is tried again without one of these endings, longest first.
 KOREAN_PARTICLES = (
@@ -60,6 +85,9 @@ MAX_CACHE_ENTRIES = 5000
 
 _TAG = re.compile(r"<[^>]+>")
 _SPACES = re.compile(r"\s+")
+_UNSPOKEN = re.compile(r"<(style|sup|script)\b[^>]*>.*?</\1>", re.DOTALL | re.IGNORECASE)
+# Marks that take no room on the page: direction marks and joiners.
+_INVISIBLE = {code: None for code in (0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x2060, 0xFEFF)}
 _EDGE_PUNCTUATION = " \t\n.,;:!?¡¿\"'“”‘’«»()[]{}…—–-、。！？「」『』・"
 
 
@@ -74,6 +102,18 @@ class WordEntry:
     # Other words written or read exactly the same (そば is buckwheat 蕎麦, and "beside" 側).
     # The line a word is sung in says which one it is.
     alternatives: tuple["WordEntry", ...] = ()
+    # The kinds of word the dictionary says it is, named as the lyrics name them ("noun",
+    # "particle", ...). に sung as a particle is not 二, "two".
+    kinds: tuple[str, ...] = ()
+    # Japanese: the word is normally written in kana, whatever kanji the dictionary lists.
+    kana_word: bool = False
+    # What the dictionary says of a word that is only a form of another ("third-person
+    # singular present of sein"). Set when the meaning given here is that other word's.
+    form_of: str | None = None
+    # The words a page names before any meaning of its own ("die": a form of "der"), for
+    # looking those up, and whether naming them is all the page does.
+    points_to: tuple[str, ...] = ()
+    only_points: bool = False
 
     @property
     def first_sense(self) -> str:
@@ -119,10 +159,37 @@ def _headers() -> dict[str, str]:
 
 
 def _plain(text: str) -> str:
-    return _SPACES.sub(" ", html.unescape(_TAG.sub("", text))).strip()
+    # A style sheet or a footnote mark inside the text is not part of what it says.
+    text = _UNSPOKEN.sub("", text)
+    return _SPACES.sub(" ", html.unescape(_TAG.sub("", text)).translate(_INVISIBLE)).strip()
 
 
-MAX_ALTERNATIVES = 4
+MAX_ALTERNATIVES = 6
+_KANA_ALONE = "Usually written using kana alone"
+
+
+def _jisho_kind(part: str) -> str | None:
+    """Jisho's name for a part of speech as the kind of word the lyrics show for it."""
+    name = part.strip().lower()
+    if name.startswith(("auxiliary", "particle", "copula")):
+        return "particle"  # the lyrics call verb endings (た, ます, たい) particles too
+    if name.startswith("pronoun"):
+        return "pronoun"
+    if name.startswith(("noun or verb acting prenominally", "pre-noun adjectival")) or "adjective" in name:
+        return "adjective"
+    if name.startswith(("noun", "numeric", "counter", "adverbial noun", "temporal noun", "proper noun")):
+        return "noun"
+    if name.startswith("adverb"):
+        return "adverb"
+    if name.startswith("conjunction"):
+        return "conjunction"
+    if name.startswith("interjection"):
+        return "interjection"
+    if name.startswith(("prefix", "suffix")):
+        return "other"
+    if "verb" in name:
+        return "verb"
+    return None
 
 
 def _jisho_entry(entry: object) -> WordEntry | None:
@@ -132,10 +199,24 @@ def _jisho_entry(entry: object) -> WordEntry | None:
     form = forms[0] if isinstance(forms[0], dict) else {}
     meanings: list[str] = []
     glosses: list[str] = []
-    for sense in entry.get("senses") or []:
-        definitions = sense.get("english_definitions") if isinstance(sense, dict) else None
+    kinds: list[str] = []
+    kana_word = not form.get("word")
+    first = True
+    senses = [sense for sense in entry.get("senses") or [] if isinstance(sense, dict)]
+    # An encyclopedia's line about the thing ("Paddy field" after "rice field") is not a
+    # meaning of the word; it is only used where the dictionary has nothing else.
+    own = [sense for sense in senses if "Wikipedia definition" not in (sense.get("parts_of_speech") or [])]
+    for sense in own or senses:
+        definitions = sense.get("english_definitions")
         if not definitions:
             continue
+        parts = [str(part) for part in sense.get("parts_of_speech") or []]
+        # Jisho names no part of speech for an exclamation (これ, "hey!").
+        found = [_jisho_kind(part) for part in parts] if parts or not first else ["interjection"]
+        kinds.extend(kind for kind in found if kind and kind not in kinds)
+        if first and _KANA_ALONE in (sense.get("tags") or []):
+            kana_word = True
+        first = False
         glosses.extend(str(item) for item in definitions)
         if len(meanings) < MAX_MEANINGS:
             meanings.append(", ".join(str(item) for item in definitions[:3]))
@@ -147,6 +228,8 @@ def _jisho_entry(entry: object) -> WordEntry | None:
         reading=form.get("reading") or None,
         dictionary_form=form.get("word") or form.get("reading") or None,
         source="Jisho",
+        kinds=tuple(kinds),
+        kana_word=kana_word,
     )
 
 
@@ -177,6 +260,24 @@ def parse_jisho(payload: object, word: str | None = None) -> WordEntry | None:
     return replace(main, alternatives=tuple(others[:MAX_ALTERNATIVES])) if others else main
 
 
+def entry_for_kind(entry: WordEntry | None, kind: str | None) -> WordEntry | None:
+    """The word that was sung, going by the kind of word it is in its line.
+
+    Jisho answers に with 二 ("two") and て with 手 ("hand"): sung as particles, they are the
+    particles, which the dictionary lists further down. The first entry stays unless it cannot
+    be this kind of word and another one written the same can. After that only words of the
+    same kind are left to choose between by the line's meaning.
+    """
+    if entry is None or not kind or not entry.kinds:
+        return entry
+    same_kind = tuple(other for other in entry.alternatives if kind in other.kinds)
+    if kind in entry.kinds:
+        return replace(entry, alternatives=same_kind) if entry.alternatives else entry
+    if not same_kind:
+        return entry
+    return replace(same_kind[0], alternatives=same_kind[1:])
+
+
 def entry_for_line(entry: WordEntry | None, said: str | None, translation: str | None) -> WordEntry | None:
     """The word that was sung, where the dictionary has several written the same.
 
@@ -198,22 +299,188 @@ def entry_for_line(entry: WordEntry | None, said: str | None, translation: str |
     return entry
 
 
+# --- Wiktionary --------------------------------------------------------------------------------
+#
+# A page lists a word's definitions in the order its editors wrote them, which is not the
+# order a learner needs. The letter of the alphabet comes before the word ("de" is first the
+# name of the letter D), and a form of another word says only that ("plural of le"). Each
+# definition is read for what it is, and the ones with a meaning are put first.
+
+# Words that describe a form, not a meaning: with "of <word>" after them they make a pointer
+# ("genitive singular of дом"). "piece of cake" has none of them and is a meaning.
+GRAMMAR_WORDS = (
+    "abbreviation|ablative|accusative|acronym|active|adessive|adverbial|allative|alternative|apocopic|"
+    "attributive|augmentative|case|clipping|clitic|combining|comparative|conditional|conjugation|"
+    "construct|contraction|dated|dative|declension|definite|diminutive|elative|ellipsis|essive|feminine|"
+    "form|forms|future|genitive|gerund|illative|imperative|imperfect|imperfective|indefinite|indicative|"
+    "inessive|infinitive|inflection|initialism|instrumental|locative|masculine|misspelling|mutation|"
+    "neuter|nominative|nonstandard|oblique|participle|partitive|passive|past|perfective|person|plural|"
+    "possessive|prepositional|present|preterite|reading|romanization|romanisation|singular|spelling|"
+    "subjunctive|superlative|supine|synonym|tense|translative|variant|vocative"
+)
+FORM_POINTER = re.compile(
+    rf"\b(?:{GRAMMAR_WORDS})\b[^;]*\bof:?\s+\S+(?:\s\S+)?(?:\s*\([^()]*\))?\s*[.:]?\s*$",
+    re.IGNORECASE,
+)
+INFLECTION_LIST = re.compile(r"^\s*inflection of\b", re.IGNORECASE)
+LETTER_SENSE = re.compile(
+    r"\bletter of the\b[^;]*\balphabet\b|\bname of the\b[^;]*\bletter\b|\bletter\b[^;]*\bscript\b|"
+    r"\ba letter used in\b|\b(?:represented|denoted) by th(?:is|e) letter\b|\bsyllabic block\b|"
+    r"\b(?:hiragana|katakana|hangul|kana) (?:syllable|letter|character)\b",
+    re.IGNORECASE,
+)
+EDITOR_NOTE = re.compile(
+    r"rfdef|needs a (?:translation|definition)|please (?:help|add)|this term needs|"
+    r"definition (?:is )?(?:missing|needed)|request for",
+    re.IGNORECASE,
+)
+# Parts of a page that are about the writing, not about a word.
+_WRITING_PARTS = frozenset({"letter", "symbol", "syllable", "character", "diacritical mark", "punctuation mark"})
+_POINTER_START = re.compile(rf"^(?:[\w/’'-]+\s+){{0,8}}?(?:{GRAMMAR_WORDS})\b[^;:]*\bof\b", re.IGNORECASE)
+_NESTED_LIST = re.compile(r"<(ol|ul|dl)\b[^>]*>(?:(?!<\1\b).)*?</\1>", re.DOTALL | re.IGNORECASE)
+_MENTION_SPAN = re.compile(r'<span\b[^>]*\bclass="[^"]*\b(?:form-of-definition|use-with-mention)\b[^"]*"[^>]*>', re.IGNORECASE)
+_GLOSS_SPAN = re.compile(r'<span\b[^>]*\bclass="[^"]*\bmention-gloss\b(?!-)[^"]*"[^>]*>', re.IGNORECASE)
+_SPAN_TAG = re.compile(r"<(/?)span\b[^>]*>", re.IGNORECASE)
+# A word of the language itself inside a definition: the word a form points at.
+_MENTIONED_WORD = re.compile(
+    r'<(?:i|span|b|strong)\b[^>]*\blang="[^"]*"[^>]*>\s*<a\b[^>]*>(.*?)</a>', re.DOTALL | re.IGNORECASE
+)
+# "[with dative] in, inside": the grammar note is not part of the meaning.
+_BRACKET_NOTE = re.compile(r"^\s*\[[^\[\]]{0,40}\]\s*")
+_LEADING_BRACKETS = re.compile(r"^\s*(?:\([^()]*\)\s*)+")
+MAX_BASES = 2
+
+
+@dataclass(frozen=True)
+class _Sense:
+    text: str
+    kind: str = "gloss"  # "gloss", "pointer" (only names another word), "letter" or "note"
+    bases: tuple[str, ...] = ()
+    form: str = ""
+
+
+def _span_parts(markup: str, opening: re.Match) -> tuple[str, str, str]:
+    """What stands before, inside and after the span that opens at ``opening``."""
+    depth = 1
+    for tag in _SPAN_TAG.finditer(markup, opening.end()):
+        depth += -1 if tag.group(1) else 1
+        if depth == 0:
+            return markup[: opening.start()], markup[opening.end() : tag.start()], markup[tag.end() :]
+    return markup[: opening.start()], markup[opening.end() :], ""
+
+
+def _has_words(text: str) -> bool:
+    return any(char.isalnum() for char in text)
+
+
+def _gloss_after(tail: str, marks: str = ":;") -> str:
+    """A meaning written after a description: "plural of le: the" -> "the"."""
+    rest = _LEADING_BRACKETS.sub("", tail)
+    found = re.search(rf"[{marks}]\s*(.+)$", rest, re.DOTALL)
+    gloss = found.group(1).strip(" .;:,") if found else ""
+    # "contraction of de + a; feminine singular of do" goes on describing: no meaning yet.
+    return gloss if _has_words(gloss) and not _POINTER_START.search(gloss) else ""
+
+
+def _wiktionary_sense(markup: str, part_of_speech: str) -> _Sense | None:
+    """One definition as the app can use it, or None when it says nothing on its own."""
+    markup = _UNSPOKEN.sub("", markup)
+    while _NESTED_LIST.search(markup):
+        markup = _NESTED_LIST.sub(" ", markup)  # the forms listed under "inflection of der:"
+    text = _BRACKET_NOTE.sub("", _plain(markup))
+    if not _has_words(text):
+        return None
+    if EDITOR_NOTE.search(text):
+        return _Sense(text, kind="note")
+    writing = part_of_speech.strip().lower() in _WRITING_PARTS
+
+    opening = _MENTION_SPAN.search(markup)
+    if opening is not None:
+        before, inside, after = _span_parts(markup, opening)
+        head = _BRACKET_NOTE.sub("", _plain(before)).strip(" ;:,")
+        said = _plain(inside)
+        marked_form = "form-of-definition" in opening.group(0)
+        bases = tuple(dict.fromkeys(base for found in _MENTIONED_WORD.finditer(inside) if (base := _plain(found.group(1)))))
+        if marked_form or (bases and _POINTER_START.search(said)):
+            if _has_words(head):
+                return _Sense(head)  # "that; whom; accusative masculine singular of der"
+            gloss = _gloss_after(_plain(after))
+            if not gloss and (quoted := _GLOSS_SPAN.search(inside)) is not None:
+                gloss = _plain(_span_parts(inside, quoted)[1])  # masculine plural of el (“the”)
+            form = said.strip(" :")
+            if gloss:
+                return _Sense(gloss, bases=bases, form=form)
+            if not bases:
+                return None  # one line of a list of forms ("accusative masculine singular")
+            return _Sense(text.strip(" :"), kind="pointer", bases=bases, form=form)
+        if writing or LETTER_SENSE.search(said):
+            return _Sense(text, kind="letter")
+        # A description in place of a translation, with the translation beside it:
+        # "masculine singular definite article; the", "of; 's; used after the thing owned".
+        if _has_words(head):
+            return _Sense(head)
+        gloss = _gloss_after(_plain(after), marks=":;,")
+        if gloss:
+            return _Sense(gloss)
+    if writing or LETTER_SENSE.search(text):
+        return _Sense(text, kind="letter")
+    if INFLECTION_LIST.search(text) or FORM_POINTER.search(text):
+        # Written out without the dictionary's own marks: the word after "of" is the other word.
+        named = re.search(r"\bof:?\s+([^\s:;,()“”]+)", text)
+        return _Sense(text.strip(" :"), kind="pointer", bases=(named.group(1),) if named else (), form=text.strip(" :"))
+    return _Sense(text)
+
+
+def _language_entries(payload: dict, language: str) -> list[list[dict]]:
+    """The page's entries for a language: one list for each name it may be filed under."""
+    every = [entry for group in payload.values() if isinstance(group, list) for entry in group if isinstance(entry, dict)]
+    found = [
+        [entry for entry in every if entry.get("language") == name]
+        for name in WIKTIONARY_LANGUAGE_NAMES.get(language, ())
+    ]
+    found += [
+        [entry for entry in payload.get(key) or [] if isinstance(entry, dict)]
+        for key in WIKTIONARY_LANGUAGE_KEYS.get(language, (language,))
+    ]
+    return [entries for entries in found if entries]
+
+
 def parse_wiktionary(payload: object, language: str) -> WordEntry | None:
+    """A word's entry from Wiktionary's answer: its meanings first, then what it is a form of,
+    and last the letter of the alphabet it may also be."""
     if not isinstance(payload, dict):
         return None
-    for key in WIKTIONARY_LANGUAGE_KEYS.get(language, (language,)):
-        meanings: list[str] = []
-        for entry in payload.get(key) or []:
-            for definition in (entry.get("definitions") or []) if isinstance(entry, dict) else []:
-                text = _plain(str(definition.get("definition") or "")) if isinstance(definition, dict) else ""
-                if text and text not in meanings:
-                    meanings.append(text)
-                if len(meanings) >= MAX_MEANINGS:
-                    break
-            if len(meanings) >= MAX_MEANINGS:
-                break
-        if meanings:
-            return WordEntry(meaning="; ".join(meanings), source="Wiktionary", glosses=tuple(meanings))
+    for entries in _language_entries(payload, language):
+        senses: list[_Sense] = []
+        for entry in entries:
+            part = str(entry.get("partOfSpeech") or "")
+            for definition in entry.get("definitions") or []:
+                markup = str(definition.get("definition") or "") if isinstance(definition, dict) else ""
+                sense = _wiktionary_sense(markup, part)
+                if sense is not None and sense.kind != "note" and sense.text not in [each.text for each in senses]:
+                    senses.append(sense)
+        real = [sense for sense in senses if sense.kind == "gloss"]
+        pointers = [sense for sense in senses if sense.kind == "pointer"]
+        ordered = real + pointers + [sense for sense in senses if sense.kind == "letter"]
+        if not ordered:
+            continue
+        first = ordered[0]
+        # "les" is "the", and a form of "le": said on the card as its dictionary form. A
+        # contraction is a word of its own ("du" is not a form of "de").
+        one_base = first.bases[0] if len(first.bases) == 1 and "contraction" not in first.form.lower() else None
+        # The words the page names before it gives any meaning of its own: "die" is first a
+        # form of "der", and only then "which". Those are looked up for their meaning.
+        told = [sense for sense in senses if sense.kind in ("gloss", "pointer")]
+        leading = told[: told.index(real[0])] if real else pointers
+        return WordEntry(
+            meaning="; ".join(sense.text for sense in ordered[:MAX_MEANINGS]),
+            source="Wiktionary",
+            glosses=tuple(sense.text for sense in ordered[:MAX_GLOSSES]),
+            dictionary_form=one_base if real else None,
+            form_of=first.form if real and one_base else None,
+            points_to=tuple(dict.fromkeys(base for sense in leading for base in sense.bases))[:MAX_BASES],
+            only_points=not real and bool(pointers),
+        )
     return None
 
 
@@ -224,22 +491,102 @@ async def _lookup_japanese(client: httpx.AsyncClient, word: str) -> WordEntry | 
     return parse_jisho(response.json(), word)
 
 
-async def _lookup_wiktionary(client: httpx.AsyncClient, word: str, language: str) -> WordEntry | None:
+def _wiktionary_headers() -> dict[str, str]:
+    """Wikimedia asks callers to say who they are and where to reach them; callers that do
+    not are held to a far lower limit."""
+    settings = get_settings()
+    home = (settings.public_api_url or "").rstrip("/")
+    contact = settings.support_email or (f"{home}/privacy" if home else "language learning app")
+    return {"User-Agent": f"MimicLyrics/1.0 ({contact})"}
+
+
+# Words written with their article or pronoun joined on: l'amour, d'accord, qu'il, dell'anima.
+_ELIDED = re.compile(r"^[^\W\d_]{1,4}'(?=[^\W\d_]{2,})")
+
+
+def _wiktionary_candidates(word: str, language: str) -> list[str]:
+    """The spellings to ask for, most likely first."""
+    word = word.replace("’", "'").replace("ʼ", "'")
     candidates = [word] if word == word.lower() else [word, word.lower()]
     if language == "ko":
         candidates += korean_stems(word)[:3]
     elif language == "de" and word[:1].islower():
         candidates.append(word.capitalize())  # German nouns are filed with a capital
-    for candidate in candidates:
-        url = WIKTIONARY_DEFINITION_URL.format(word=quote(candidate, safe=""))
-        response = await client.get(url, headers=_headers())
-        if response.status_code == 404:
+    if language in ("fr", "it") and _ELIDED.match(word):
+        candidates.append(_ELIDED.sub("", word).lower())  # l'amour is found under amour
+    return list(dict.fromkeys(candidates))
+
+
+async def _wiktionary_page(client: httpx.AsyncClient, title: str) -> object | None:
+    """The definitions on one page, or None when there is no such page."""
+    url = WIKTIONARY_DEFINITION_URL.format(word=quote(title, safe=""))
+    response = await client.get(url, headers=_wiktionary_headers())
+    if response.status_code == 404:
+        return None
+    # "Too many requests" is no answer: raised, so it is not remembered as "no such word".
+    response.raise_for_status()
+    return response.json()
+
+
+async def _followed(client: httpx.AsyncClient, pointer: WordEntry, title: str, language: str) -> WordEntry:
+    """The entry of the word a page points at, for a page that only says "plural of chat".
+
+    A form can be a form of two words ("fue" is of "ir" and of "ser"): the second is kept as
+    another word written the same, for the line it is sung in to choose between them.
+    """
+    said = next((gloss for gloss in pointer.glosses if FORM_POINTER.search(gloss) or INFLECTION_LIST.search(gloss)), None)
+    found: list[WordEntry] = []
+    for base in pointer.points_to:
+        if base.lower() == title.lower():
             continue
-        # "Too many requests" is no answer: raised, so it is not remembered as "no such word".
-        response.raise_for_status()
-        entry = parse_wiktionary(response.json(), language)
-        if entry is not None:
-            return entry
+        entry = await _page_entry(client, base, language)
+        if entry is None or entry.only_points:
+            continue  # the other word is not there, or is itself only a form
+        found.append(
+            replace(entry, dictionary_form=base, form_of=said or f"form of {base}", alternatives=(), points_to=())
+        )
+    own = replace(pointer, points_to=())
+    if not found:
+        return own
+    if pointer.only_points:
+        return replace(found[0], alternatives=tuple(found[1:]))
+    # The page has a meaning of its own as well ("die" is also "which"): another word
+    # written the same, for the line to choose.
+    return replace(found[0], alternatives=(*found[1:], own))
+
+
+def _split_page_title(title: str, language: str) -> str | None:
+    """Where Wiktionary keeps a language's entry when a page grew too long to be one page:
+    "a" has only English, and Spanish is on "a/languages M to Z"."""
+    names = WIKTIONARY_LANGUAGE_NAMES.get(language)
+    if not names or len(title) > 2:
+        return None
+    return f"{title}/languages {'A to L' if names[0][:1].upper() <= 'L' else 'M to Z'}"
+
+
+async def _page_entry(client: httpx.AsyncClient, title: str, language: str) -> WordEntry | None:
+    """What one page says of a word in this language."""
+    payload = await _wiktionary_page(client, title)
+    if payload is None:
+        return None
+    entry = parse_wiktionary(payload, language)
+    if entry is None and (elsewhere := _split_page_title(title, language)):
+        rest = await _wiktionary_page(client, elsewhere)
+        entry = parse_wiktionary(rest, language) if rest is not None else None
+    return entry
+
+
+async def _lookup_wiktionary(client: httpx.AsyncClient, word: str, language: str) -> WordEntry | None:
+    for candidate in _wiktionary_candidates(word, language):
+        entry = await _page_entry(client, candidate, language)
+        if entry is None:
+            continue
+        if entry.points_to:
+            entry = await _followed(client, entry, candidate, language)
+        elif candidate != word and candidate.lower() != word.lower() and entry.dictionary_form is None:
+            # Found under another spelling (amour for l'amour): that is its dictionary form.
+            entry = replace(entry, dictionary_form=candidate)
+        return entry
     return None
 
 
