@@ -12,6 +12,7 @@ from app.config import get_settings
 from app.db.session import async_session_factory
 from app.logging_config import setup_logging
 from app.services.card_titles import (
+    repair_homograph_meanings,
     repair_mismarked_meanings,
     repair_spelled_out_meanings,
     retitle_old_cards,
@@ -48,6 +49,7 @@ async def _retitle_old_cards() -> None:
             await retitle_old_cards(session)
             await repair_spelled_out_meanings(session)
             await repair_mismarked_meanings(session)
+            await repair_homograph_meanings(session)
     except Exception:  # noqa: BLE001 - the cards simply keep their titles
         logger.exception("Retitling older cards failed")
 

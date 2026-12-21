@@ -8,7 +8,7 @@ left for the user to complete.
 import html
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from urllib.parse import quote
 
 import httpx
@@ -71,6 +71,9 @@ class WordEntry:
     source: str = ""
     # Every meaning found, for matching against a translation (``meaning`` is the short form).
     glosses: tuple[str, ...] = ()
+    # Other words written or read exactly the same (そば is buckwheat 蕎麦, and "beside" 側).
+    # The line a word is sung in says which one it is.
+    alternatives: tuple["WordEntry", ...] = ()
 
     @property
     def first_sense(self) -> str:
@@ -79,12 +82,18 @@ class WordEntry:
 
 
 _REMARK = re.compile(r"\s*\(([^()]*)\)")
+_LATIN_NAME = re.compile(r"[A-Z][a-z]+ [a-z]+(?: (?:var\. |subsp\. )?[a-z]+)?")
 
 
 def without_usage_remarks(sense: str) -> str:
     """A sense without its long bracketed usage remark: "to be (followed by substantives only)"
     -> "to be". Short brackets that tell senses apart ("bank (of a river)") stay."""
-    trimmed = _REMARK.sub(lambda found: "" if len(found.group(1).split()) > 3 else found.group(0), sense)
+    def dropped(found: re.Match) -> str:
+        remark = found.group(1)
+        # Long remarks go, and so does a plant's or animal's Latin name ("Fagopyrum esculentum").
+        return "" if len(remark.split()) > 3 or _LATIN_NAME.fullmatch(remark) else found.group(0)
+
+    trimmed = _REMARK.sub(dropped, sense)
     # Jisho writes a gap to fill as "...": "appearing ..., looking ..." reads better without.
     trimmed = re.sub(r"\s*(\.\.\.|…)", "", trimmed)
     trimmed = " ".join(trimmed.split()).strip(" ,;")
@@ -113,14 +122,12 @@ def _plain(text: str) -> str:
     return _SPACES.sub(" ", html.unescape(_TAG.sub("", text))).strip()
 
 
-def parse_jisho(payload: object) -> WordEntry | None:
-    entries = payload.get("data") if isinstance(payload, dict) else None
-    if not isinstance(entries, list) or not entries:
-        return None
-    entry = entries[0]
+MAX_ALTERNATIVES = 4
+
+
+def _jisho_entry(entry: object) -> WordEntry | None:
     if not isinstance(entry, dict):
         return None
-
     forms = entry.get("japanese") or [{}]
     form = forms[0] if isinstance(forms[0], dict) else {}
     meanings: list[str] = []
@@ -141,6 +148,54 @@ def parse_jisho(payload: object) -> WordEntry | None:
         dictionary_form=form.get("word") or form.get("reading") or None,
         source="Jisho",
     )
+
+
+def _is_written_as(entry: object, word: str) -> bool:
+    """Whether the entry is this very word: one of its spellings or readings is the word."""
+    if not isinstance(entry, dict):
+        return False
+    return any(
+        isinstance(form, dict) and word in (form.get("word"), form.get("reading"))
+        for form in entry.get("japanese") or []
+    )
+
+
+def parse_jisho(payload: object, word: str | None = None) -> WordEntry | None:
+    """The first entry found. With ``word``, the other entries written or read exactly like it
+    are kept as alternatives."""
+    entries = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(entries, list) or not entries:
+        return None
+    main = _jisho_entry(entries[0])
+    if main is None or not word:
+        return main
+    others = [
+        other
+        for entry in entries[1:]
+        if _is_written_as(entry, word) and (other := _jisho_entry(entry)) is not None
+    ]
+    return replace(main, alternatives=tuple(others[:MAX_ALTERNATIVES])) if others else main
+
+
+def entry_for_line(entry: WordEntry | None, said: str | None, translation: str | None) -> WordEntry | None:
+    """The word that was sung, where the dictionary has several written the same.
+
+    The first entry stays unless the translated line agrees with another one and not with it:
+    first going by the word's own place in the translation, then by the whole line.
+    """
+    from app.services.word_match import find_translation_matches
+
+    if entry is None or not entry.alternatives:
+        return entry
+    for evidence in (said, translation):
+        if not evidence:
+            continue
+        if find_translation_matches(evidence, [entry.meaning, *entry.glosses]):
+            return entry
+        for other in entry.alternatives:
+            if find_translation_matches(evidence, [other.meaning, *other.glosses]):
+                return other
+    return entry
 
 
 def parse_wiktionary(payload: object, language: str) -> WordEntry | None:
@@ -166,7 +221,7 @@ async def _lookup_japanese(client: httpx.AsyncClient, word: str) -> WordEntry | 
     response = await client.get(JISHO_SEARCH_URL, params={"keyword": word}, headers=_headers())
     if response.is_error:
         return None
-    return parse_jisho(response.json())
+    return parse_jisho(response.json(), word)
 
 
 async def _lookup_wiktionary(client: httpx.AsyncClient, word: str, language: str) -> WordEntry | None:
