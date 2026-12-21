@@ -1,0 +1,391 @@
+"""How a Wiktionary page is read. The answers here are cut down from real ones: the sweep of
+the most common words found each of these shapes giving a wrong meaning."""
+
+import asyncio
+
+import httpx
+
+from app.services import dictionary
+from app.services.dictionary import parse_wiktionary
+
+PAGE = "https://en.wiktionary.org/api/rest_v1/page/definition/"
+
+
+def link(word: str) -> str:
+    return f'<a rel="mw:WikiLink" href="/wiki/{word}" title="{word}">{word}</a>'
+
+
+def mention(word: str, language: str, gloss: str | None = None) -> str:
+    """The word a form points at, the way the dictionary marks it."""
+    quoted = (
+        ' <span class="mention-gloss-paren annotation-paren">(</span><span class="mention-gloss-double-quote">“</span>'
+        f'<span class="mention-gloss">{gloss}</span><span class="mention-gloss-double-quote">”</span>'
+        '<span class="mention-gloss-paren annotation-paren">)</span>'
+        if gloss
+        else ""
+    )
+    return (
+        f'<span class="form-of-definition-link"><i class="Latn mention" lang="{language}">'
+        f'<a rel="mw:WikiLink" href="/wiki/{word}#X" title="{word}">{word}</a></i>{quoted}</span>'
+    )
+
+
+def form_of(text: str, word: str, language: str, gloss: str | None = None, after: str = "") -> str:
+    return f'<span class="form-of-definition use-with-mention" about="#mwt1">{text} {mention(word, language, gloss)}</span>{after}'
+
+
+def described(text: str) -> str:
+    return f'<span class="use-with-mention" about="#mwt2" typeof="mw:Transclusion">{text}</span>'
+
+
+def page(key: str, language: str, *parts: tuple[str, list[str]]) -> dict:
+    return {
+        key: [
+            {"partOfSpeech": part, "language": language, "definitions": [{"definition": text} for text in definitions]}
+            for part, definitions in parts
+        ]
+    }
+
+
+LETTER_D = (
+    described(f"The name of the {link('Latin script')} letter <i class=\"Latn mention\" lang=\"es\">{link('D')}</i>.")
+    + '<link rel="mw:PageProp/Category" href="./Category:es:Latin_letter_names#DE">'
+)
+
+
+def test_the_word_comes_before_the_letter_it_also_names() -> None:
+    # Spanish "de" was "The name of the Latin script letter D."
+    entry = parse_wiktionary(page("es", "Spanish", ("Noun", [LETTER_D]), ("Preposition", [link("of"), link("from")])), "es")
+    assert entry.meaning == "of; from"
+    assert entry.glosses == ("of", "from")
+
+
+def test_a_page_that_is_only_a_letter_still_says_so() -> None:
+    entry = parse_wiktionary(page("fr", "French", ("Letter", [described("The twelfth letter of the French alphabet.")])), "fr")
+    assert entry.meaning == "The twelfth letter of the French alphabet."
+    assert not entry.only_points
+
+
+def test_a_form_that_carries_its_meaning_gives_it() -> None:
+    # French "les": plural of le: the
+    les = parse_wiktionary(page("fr", "French", ("Article", [form_of("plural of", "le", "fr", after=": " + link("the"))])), "fr")
+    assert (les.meaning, les.dictionary_form, les.form_of) == ("the", "le", "plural of le")
+    assert les.points_to == ()
+    # Spanish "los": masculine plural of el (“the”)
+    los = parse_wiktionary(page("es", "Spanish", ("Article", [form_of("masculine plural of", "el", "es", gloss="the")])), "es")
+    assert (los.meaning, los.dictionary_form) == ("the", "el")
+
+
+def test_a_contraction_is_a_word_of_its_own() -> None:
+    # Portuguese "da": contraction of de + a, literally “of/from the”
+    markup = (
+        '<span class="form-of-definition use-with-mention">contraction of '
+        + mention("de", "pt")
+        + " + "
+        + mention("a", "pt")
+        + ', literally <span class="mention-gloss-double-quote">“</span><span class="mention-gloss">of/from the </span>'
+        '<span class="mention-gloss-double-quote">”</span></span>'
+    )
+    entry = parse_wiktionary(page("pt", "Portuguese", ("Contraction", ["", markup])), "pt")
+    assert entry.meaning == "of/from the"
+    assert entry.dictionary_form is None
+
+
+def test_a_description_gives_way_to_the_translation_beside_it() -> None:
+    # Spanish "el": masculine singular definite article; the
+    el = parse_wiktionary(
+        page("es", "Spanish", ("Article", [described("masculine singular definite article") + "; " + link("the")])), "es"
+    )
+    assert el.meaning == "the"
+    # German "der": nominative masculine singular definite article, the
+    der = parse_wiktionary(
+        page("de", "German", ("Article", [described("nominative masculine singular definite article") + ", " + link("the")])),
+        "de",
+    )
+    assert der.meaning == "the"
+    # Italian "di" has the translation written after its description.
+    di = parse_wiktionary(
+        page("it", "Italian", ("Preposition", [described("used to indicate possession") + "; " + link("of") + "; " + link("'s")])),
+        "it",
+    )
+    assert di.first_sense == "of"
+    # A description with nothing beside it is all there is to say.
+    only = parse_wiktionary(page("es", "Spanish", ("Particle", [described("introduces a question")])), "es")
+    assert only.meaning == "introduces a question"
+
+
+def test_style_sheets_and_empty_labels_leave_no_text_behind() -> None:
+    # German "in" came out as the text of a style sheet.
+    markup = (
+        '<style data-mw-deduplicate="TemplateStyles:r1">.mw-parser-output .object-usage-tag{font-style:italic}</style>'
+        '<span class="usage-label-sense" about="#mwt3"></span> [with dative] ' + link("in") + ", " + link("inside")
+    )
+    entry = parse_wiktionary(page("de", "German", ("Preposition", [markup])), "de")
+    assert entry.meaning == "in, inside"
+
+
+def test_norwegian_is_found_where_the_dictionary_files_it() -> None:
+    # Both written forms of Norwegian arrive under "other", beside every language without a code.
+    payload = {
+        "other": [
+            {"partOfSpeech": "Conjunction", "language": "Old Norse", "definitions": [{"definition": link("also")}]},
+            {"partOfSpeech": "Conjunction", "language": "Norwegian Nynorsk", "definitions": [{"definition": link("og")}]},
+            {"partOfSpeech": "Conjunction", "language": "Norwegian Bokmål", "definitions": [{"definition": link("and")}]},
+        ],
+        "sv": [{"partOfSpeech": "Conjunction", "language": "Swedish", "definitions": [{"definition": "and (old spelling)"}]}],
+    }
+    assert parse_wiktionary(payload, "no").meaning == "and"
+    assert parse_wiktionary(payload, "sv").meaning == "and (old spelling)"
+    assert parse_wiktionary(payload, "da") is None
+    # With no Bokmål entry, Nynorsk answers.
+    del payload["other"][2]
+    assert parse_wiktionary(payload, "no").meaning == "og"
+
+
+def test_the_list_under_inflection_of_is_one_pointer() -> None:
+    # German "den": "inflection of der:" with its forms listed under it, and again one by one.
+    forms = '<span class="form-of-definition use-with-mention">accusative masculine singular</span>'
+    head = (
+        '<span class="form-of-definition use-with-mention" about="#mwt4">inflection of '
+        + mention("der", "de")
+        + f':</span><span about="#mwt4"> </span><ol about="#mwt4"><li>{forms}</li><li>{forms}</li></ol>'
+    )
+    entry = parse_wiktionary(page("de", "German", ("Article", [head, forms, forms])), "de")
+    assert entry.meaning == "inflection of der"
+    assert entry.only_points and entry.points_to == ("der",)
+
+
+def test_notes_under_a_table_are_not_meanings() -> None:
+    # Russian "я": the notes under its table of forms arrive as definitions.
+    entry = parse_wiktionary(
+        page(
+            "ru",
+            "Russian",
+            ("Letter", [described("The thirty-third letter of the Russian alphabet, written in the Cyrillic script.")]),
+            (
+                "Pronoun",
+                [
+                    link("I") + ' <span class="mention-gloss-paren">(</span><span class="mention-gloss">first-person '
+                    'singular subject pronoun</span><span class="mention-gloss-paren">)</span>',
+                    "The prepositional case is never used without a preposition.",
+                    "Instrumental forms ending in -ю are either dated, poetic, or dialectal.",
+                ],
+            ),
+        ),
+        "ru",
+    )
+    assert entry.first_sense == "I"
+    assert "prepositional" not in entry.meaning.split("; ")[0]
+    assert "letter" not in entry.meaning
+    # The first line under a part of speech is always a definition, however it is written.
+    only = parse_wiktionary(page("ru", "Russian", ("Particle", ["Used to mark a question in formal speech."])), "ru")
+    assert only.meaning == "Used to mark a question in formal speech"
+    # A definition that opens with its meaning is one too: Norwegian "jeg".
+    jeg = parse_wiktionary(
+        page(
+            "other",
+            "Norwegian Bokmål",
+            ("Pronoun", [link("I") + "; the first-person singular personal pronoun, used by a speaker to refer to themselves."]),
+            ("Noun", [link("self"), link("I") + "; the first-person pronoun, said of a narrator in a book."]),
+        ),
+        "no",
+    )
+    assert jeg.first_sense == "I"
+    assert len(jeg.glosses) == 3
+
+
+def test_a_closing_full_stop_is_dropped_from_a_meaning() -> None:
+    entry = parse_wiktionary(page("other", "Norwegian Bokmål", ("Numeral", ["one; the cardinal number 1.", "such a; what a."])), "no")
+    assert entry.meaning == "one; the cardinal number 1; such a; what a"
+    assert parse_wiktionary(page("fr", "French", ("Noun", ["cats, dogs, etc."])), "fr").meaning == "cats, dogs, etc."
+    assert parse_wiktionary(page("fr", "French", ("Noun", ["the U.S."])), "fr").meaning == "the U.S."
+
+
+class Pages:
+    """Stands in for the dictionary: answers by page title, and remembers what was asked."""
+
+    def __init__(self, pages: dict[str, dict | int]) -> None:
+        self.pages = pages
+        self.asked: list[str] = []
+        self.headers: list[dict] = []
+
+    async def get(self, url: str, headers: dict | None = None, **_):
+        from urllib.parse import unquote
+
+        title = unquote(url.removeprefix(PAGE))
+        self.asked.append(title)
+        self.headers.append(headers or {})
+        answer = self.pages.get(title, 404)
+        request = httpx.Request("GET", url)
+        if isinstance(answer, int):
+            return httpx.Response(answer, request=request)
+        return httpx.Response(200, json=answer, request=request)
+
+
+def look_up(pages: Pages, word: str, language: str):
+    return asyncio.run(dictionary.lookup_entry(pages, word, language))
+
+
+def test_a_page_that_only_names_another_word_is_answered_with_that_word() -> None:
+    pages = Pages(
+        {
+            "chats": page("fr", "French", ("Noun", [form_of("plural of", "chat", "fr")])),
+            "chat": page("fr", "French", ("Noun", [link("cat")])),
+        }
+    )
+    entry = look_up(pages, "chats", "fr")
+    assert (entry.meaning, entry.dictionary_form, entry.form_of) == ("cat", "chat", "plural of chat")
+    assert pages.asked == ["chats", "chat"]
+
+
+def test_a_form_of_two_words_keeps_both_for_the_line_to_choose() -> None:
+    # Portuguese "vendo": seeing (ver), and I sell (vender).
+    pages = Pages(
+        {
+            "vendo": page(
+                "pt",
+                "Portuguese",
+                ("Verb", [form_of("gerund of", "ver", "pt"), form_of("first-person singular present indicative of", "vender", "pt")]),
+            ),
+            "ver": page("pt", "Portuguese", ("Verb", ["to " + link("see")])),
+            "vender": page("pt", "Portuguese", ("Verb", ["to " + link("sell")])),
+        }
+    )
+    entry = look_up(pages, "vendo", "pt")
+    assert (entry.meaning, entry.dictionary_form, entry.form_of) == ("to see", "ver", "gerund of ver")
+    assert [(other.meaning, other.dictionary_form) for other in entry.alternatives] == [("to sell", "vender")]
+    assert dictionary.entry_for_line(entry, None, "I sell flowers by the road").dictionary_form == "vender"
+    assert dictionary.entry_for_line(entry, None, "Seeing you again").dictionary_form == "ver"
+
+
+def test_a_form_listed_before_the_words_own_meaning_is_followed_and_the_meaning_kept() -> None:
+    # German "die" is first a form of "der" (the), and further down "which, who".
+    pages = Pages(
+        {
+            "die": page(
+                "de",
+                "German",
+                ("Article", [form_of("nominative/accusative singular feminine of", "der", "de")]),
+                ("Pronoun", [link("which") + "; " + link("who")]),
+            ),
+            "der": page("de", "German", ("Article", [described("definite article") + ", " + link("the")])),
+        }
+    )
+    entry = look_up(pages, "die", "de")
+    assert (entry.meaning, entry.dictionary_form) == ("the", "der")
+    assert [other.meaning for other in entry.alternatives] == ["which; who"]
+    assert dictionary.entry_for_line(entry, None, "The one who knows").meaning == "which; who"
+
+
+def test_a_words_own_meaning_stays_first_and_the_word_it_is_a_form_of_is_kept_beside_it() -> None:
+    # Norwegian "får" is a sheep, and far more often a form of "få" (to get).
+    pages = Pages(
+        {
+            "får": page(
+                "other",
+                "Norwegian Bokmål",
+                ("Noun", ["a " + link("sheep")]),
+                ("Verb", [form_of("present of", "få", "nb")]),
+            ),
+            "få": page("other", "Norwegian Bokmål", ("Verb", ["to " + link("get") + ", " + link("receive")])),
+        }
+    )
+    entry = look_up(pages, "får", "no")
+    assert (entry.meaning, entry.dictionary_form) == ("a sheep", None)
+    assert [(other.meaning, other.dictionary_form, other.form_of) for other in entry.alternatives] == [
+        ("to get, receive", "få", "present of få")
+    ]
+    assert pages.asked == ["får", "få"]
+    # The line it is sung in says which one it is.
+    assert dictionary.entry_for_line(entry, "get", "I get a letter from you").dictionary_form == "få"
+    assert dictionary.entry_for_line(entry, None, "A sheep in the field").dictionary_form is None
+    assert dictionary.entry_for_line(entry, None, "Nothing to go by").meaning == "a sheep"
+
+
+def test_another_spelling_waits_behind_the_words_own_forms() -> None:
+    # Norwegian "kan": a superseded spelling of "khan" is listed before "present of kunne".
+    pages = Pages(
+        {
+            "kan": page(
+                "other",
+                "Norwegian Bokmål",
+                ("Noun", [form_of("superseded spelling of", "khan", "nb")]),
+                ("Verb", [form_of("present of", "kunne", "nb", gloss="to be able to")]),
+            ),
+        }
+    )
+    entry = look_up(pages, "kan", "no")
+    assert (entry.meaning, entry.dictionary_form) == ("to be able to", "kunne")
+    # Where another spelling is all the page has, it is followed like any other form.
+    pages = Pages(
+        {
+            "colour": page("fr", "French", ("Noun", [form_of("obsolete spelling of", "couleur", "fr")])),
+            "couleur": page("fr", "French", ("Noun", [link("colour")])),
+        }
+    )
+    assert look_up(pages, "colour", "fr").meaning == "colour"
+
+
+def test_a_pointer_whose_word_cannot_be_found_stays_as_it_is() -> None:
+    pages = Pages({"chats": page("fr", "French", ("Noun", [form_of("plural of", "chat", "fr")]))})
+    entry = look_up(pages, "chats", "fr")
+    assert entry.meaning == "plural of chat"
+    assert entry.only_points
+    # A pointer at a page that is itself only a pointer is not followed further.
+    pages = Pages(
+        {
+            "a": page("fr", "French", ("Noun", [form_of("plural of", "b", "fr")])),
+            "b": page("fr", "French", ("Noun", [form_of("alternative form of", "c", "fr")])),
+            "c": page("fr", "French", ("Noun", [link("sea")])),
+        }
+    )
+    assert look_up(pages, "a", "fr").meaning == "plural of b"
+    assert pages.asked == ["a", "b"]
+
+
+def test_a_page_too_long_to_be_one_page_is_read_where_the_language_was_moved() -> None:
+    # "a" holds only English: the other languages are on "a/languages A to L" and "... M to Z".
+    english = page("en", "English", ("Article", ["one"]))
+    pages = Pages(
+        {
+            "a": english,
+            "a/languages M to Z": page("es", "Spanish", ("Preposition", [link("to")])),
+            "a/languages A to L": page("it", "Italian", ("Preposition", [link("in") + ", " + link("at")])),
+        }
+    )
+    assert look_up(pages, "a", "es").meaning == "to"
+    assert pages.asked == ["a", "a/languages M to Z"]
+    assert look_up(pages, "a", "it").meaning == "in, at"
+    # Longer words are never split up this way, so nothing more is asked for them.
+    pages = Pages({"casa": english})
+    assert look_up(pages, "casa", "es") is None
+    assert pages.asked == ["casa"]
+
+
+def test_a_word_with_its_article_joined_on_is_found_without_it() -> None:
+    pages = Pages({"amour": page("fr", "French", ("Noun", [link("love")]))})
+    entry = look_up(pages, "l’amour", "fr")
+    assert (entry.meaning, entry.dictionary_form) == ("love", "amour")
+    assert pages.asked == ["l'amour", "amour"]
+    # Only where the language writes them joined: Spanish has no such words.
+    pages = Pages({})
+    assert look_up(pages, "l'amor", "es") is None
+    assert pages.asked == ["l'amor"]
+
+
+def test_the_dictionary_is_told_who_is_asking() -> None:
+    # Wikimedia holds callers that do not say who they are to a few requests a minute.
+    pages = Pages({"amour": page("fr", "French", ("Noun", [link("love")]))})
+    look_up(pages, "amour", "fr")
+    agent = pages.headers[0]["User-Agent"]
+    assert agent.startswith("MimicLyrics/") and "(" in agent
+
+
+def test_a_busy_dictionary_is_an_error_not_a_missing_word() -> None:
+    pages = Pages({"amour": 429})
+    try:
+        look_up(pages, "amour", "fr")
+    except httpx.HTTPStatusError as refused:
+        assert refused.response.status_code == 429
+    else:
+        raise AssertionError("a refused request must not read as: no such word")

@@ -86,6 +86,7 @@ MAX_CACHE_ENTRIES = 5000
 _TAG = re.compile(r"<[^>]+>")
 _SPACES = re.compile(r"\s+")
 _UNSPOKEN = re.compile(r"<(style|sup|script)\b[^>]*>.*?</\1>", re.DOTALL | re.IGNORECASE)
+_BREAK = re.compile(r"<br\b[^>]*>|</(?:p|div|li|dd|dt|td|th|tr)>", re.IGNORECASE)
 # Marks that take no room on the page: direction marks and joiners.
 _INVISIBLE = {code: None for code in (0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x2060, 0xFEFF)}
 _EDGE_PUNCTUATION = " \t\n.,;:!?¡¿\"'“”‘’«»()[]{}…—–-、。！？「」『』・"
@@ -110,9 +111,12 @@ class WordEntry:
     # What the dictionary says of a word that is only a form of another ("third-person
     # singular present of sein"). Set when the meaning given here is that other word's.
     form_of: str | None = None
-    # The words a page names before any meaning of its own ("die": a form of "der"), for
-    # looking those up, and whether naming them is all the page does.
+    # The words a page says this one is a form of ("die": a form of "der"), for looking
+    # those up; whether it names them before any meaning of its own; and whether naming them
+    # is all the page does.
     points_to: tuple[str, ...] = ()
+    points_as: tuple[str, ...] = ()  # what the page calls it, for each: "present of få"
+    points_first: bool = False
     only_points: bool = False
 
     @property
@@ -159,8 +163,9 @@ def _headers() -> dict[str, str]:
 
 
 def _plain(text: str) -> str:
-    # A style sheet or a footnote mark inside the text is not part of what it says.
-    text = _UNSPOKEN.sub("", text)
+    # A style sheet or a footnote mark inside the text is not part of what it says, and a
+    # line break stands between two words.
+    text = _BREAK.sub(" ", _UNSPOKEN.sub("", text))
     return _SPACES.sub(" ", html.unescape(_TAG.sub("", text)).translate(_INVISIBLE)).strip()
 
 
@@ -326,7 +331,8 @@ INFLECTION_LIST = re.compile(r"^\s*inflection of\b", re.IGNORECASE)
 LETTER_SENSE = re.compile(
     r"\bletter of the\b[^;]*\balphabet\b|\bname of the\b[^;]*\bletter\b|\bletter\b[^;]*\bscript\b|"
     r"\ba letter used in\b|\b(?:represented|denoted) by th(?:is|e) letter\b|\bsyllabic block\b|"
-    r"\b(?:hiragana|katakana|hangul|kana) (?:syllable|letter|character)\b",
+    r"\b(?:hiragana|katakana|hangul|kana) (?:syllable|letter|character)\b|"
+    r"^(?:the )?(?:name of )?(?:the )?letter \S{1,3}\.?$",
     re.IGNORECASE,
 )
 EDITOR_NOTE = re.compile(
@@ -351,12 +357,27 @@ _LEADING_BRACKETS = re.compile(r"^\s*(?:\([^()]*\)\s*)+")
 MAX_BASES = 2
 
 
+# Another way of writing a word, mostly one no longer in use: "kan" is a superseded spelling
+# of "khan" and, far more often, a form of "kunne". Such a line waits behind the others.
+_OTHER_SPELLING = re.compile(
+    r"\b(?:alternative|obsolete|archaic|dated|rare|superseded|nonstandard|uncommon|former|eye dialect|"
+    r"pronunciation)\b[^;]*\b(?:spelling|form|variant)s? of\b|\bmisspelling of\b",
+    re.IGNORECASE,
+)
+
+
 @dataclass(frozen=True)
 class _Sense:
     text: str
-    kind: str = "gloss"  # "gloss", "pointer" (only names another word), "letter" or "note"
+    # "gloss"; "remark" (a sentence about the word); "pointer" (only names another word);
+    # "letter"; or "note" (an editor's request, never shown).
+    kind: str = "gloss"
     bases: tuple[str, ...] = ()
     form: str = ""
+
+    @property
+    def weak(self) -> bool:
+        return bool(self.form and _OTHER_SPELLING.search(self.form))
 
 
 def _span_parts(markup: str, opening: re.Match) -> tuple[str, str, str]:
@@ -373,6 +394,23 @@ def _has_words(text: str) -> bool:
     return any(char.isalnum() for char in text)
 
 
+def _is_remark(text: str) -> bool:
+    """A full sentence about the word ("The prepositional case is never used without a
+    preposition."), where a meaning is a few words with no full stop. The notes under a
+    table of forms arrive as definitions and read like this. "I; the first-person singular
+    pronoun, used by a speaker." opens with its meaning and is one."""
+    if not (text[:1].isupper() and text.endswith(".")) or text.endswith("etc."):
+        return False
+    return len(re.split(r"[;,:]", text, maxsplit=1)[0].split()) >= 4
+
+
+def _tidy_gloss(text: str) -> str:
+    """A meaning without the full stop some pages end it with ("one; the cardinal number 1.")."""
+    if text.endswith(".") and not text.endswith(("..", "etc.")) and not re.search(r"\.[A-Za-z]\.$", text):
+        return text[:-1].rstrip()
+    return text
+
+
 def _gloss_after(tail: str, marks: str = ":;") -> str:
     """A meaning written after a description: "plural of le: the" -> "the"."""
     rest = _LEADING_BRACKETS.sub("", tail)
@@ -382,8 +420,11 @@ def _gloss_after(tail: str, marks: str = ":;") -> str:
     return gloss if _has_words(gloss) and not _POINTER_START.search(gloss) else ""
 
 
-def _wiktionary_sense(markup: str, part_of_speech: str) -> _Sense | None:
-    """One definition as the app can use it, or None when it says nothing on its own."""
+def _wiktionary_sense(markup: str, part_of_speech: str, first: bool = True) -> _Sense | None:
+    """One definition as the app can use it, or None when it says nothing on its own.
+
+    ``first`` is whether it is the first definition under its part of speech: that one is
+    always a definition, where a later one may be a note from under a table."""
     markup = _UNSPOKEN.sub("", markup)
     while _NESTED_LIST.search(markup):
         markup = _NESTED_LIST.sub(" ", markup)  # the forms listed under "inflection of der:"
@@ -428,7 +469,7 @@ def _wiktionary_sense(markup: str, part_of_speech: str) -> _Sense | None:
         # Written out without the dictionary's own marks: the word after "of" is the other word.
         named = re.search(r"\bof:?\s+([^\s:;,()“”]+)", text)
         return _Sense(text.strip(" :"), kind="pointer", bases=(named.group(1),) if named else (), form=text.strip(" :"))
-    return _Sense(text)
+    return _Sense(text, kind="remark") if not first and _is_remark(text) else _Sense(_tidy_gloss(text))
 
 
 def _language_entries(payload: dict, language: str) -> list[list[dict]]:
@@ -454,31 +495,51 @@ def parse_wiktionary(payload: object, language: str) -> WordEntry | None:
         senses: list[_Sense] = []
         for entry in entries:
             part = str(entry.get("partOfSpeech") or "")
+            first_of_part = True
             for definition in entry.get("definitions") or []:
                 markup = str(definition.get("definition") or "") if isinstance(definition, dict) else ""
-                sense = _wiktionary_sense(markup, part)
-                if sense is not None and sense.kind != "note" and sense.text not in [each.text for each in senses]:
+                sense = _wiktionary_sense(markup, part, first_of_part)
+                if sense is None:
+                    continue
+                first_of_part = False
+                if sense.kind != "note" and sense.text not in [each.text for each in senses]:
                     senses.append(sense)
-        real = [sense for sense in senses if sense.kind == "gloss"]
-        pointers = [sense for sense in senses if sense.kind == "pointer"]
-        ordered = real + pointers + [sense for sense in senses if sense.kind == "letter"]
-        if not ordered:
+
+        def of(kind: str, weak: bool) -> list[_Sense]:
+            return [sense for sense in senses if sense.kind == kind and sense.weak == weak]
+
+        # A sentence about the word stands in for a meaning only where the page has no other,
+        # and another spelling's meaning ("khan") comes after the word's own.
+        real = of("gloss", False) + of("remark", False) + of("gloss", True)
+        pointers = of("pointer", False) + of("pointer", True)
+        # What is shown is the best the page has: its meanings, or else what it is a form
+        # of, or else the letter it is. A meaning is not followed by "plural of ..." or by
+        # the letter's description.
+        shown = real or pointers or of("letter", False)
+        if not shown:
             continue
-        first = ordered[0]
+        first = shown[0]
         # "les" is "the", and a form of "le": said on the card as its dictionary form. A
         # contraction is a word of its own ("du" is not a form of "de").
         one_base = first.bases[0] if len(first.bases) == 1 and "contraction" not in first.form.lower() else None
-        # The words the page names before it gives any meaning of its own: "die" is first a
-        # form of "der", and only then "which". Those are looked up for their meaning.
-        told = [sense for sense in senses if sense.kind in ("gloss", "pointer")]
-        leading = told[: told.index(real[0])] if real else pointers
+        # The words it is a form of are looked up too: "får" is a sheep, and far more often
+        # a form of "få", to get. Where the page names them before any meaning of its own
+        # ("die": a form of "der", and only then "which"), that word's meaning comes first.
+        told = [sense for sense in senses if sense.kind in ("gloss", "remark", "pointer") and not sense.weak]
+        own_first = next((index for index, sense in enumerate(told) if sense.kind != "pointer"), None)
+        named: dict[str, str] = {}
+        for sense in of("pointer", False) if real else pointers:
+            for base in sense.bases:
+                named.setdefault(base, sense.form or sense.text)
         return WordEntry(
-            meaning="; ".join(sense.text for sense in ordered[:MAX_MEANINGS]),
+            meaning="; ".join(sense.text for sense in shown[:MAX_MEANINGS]),
             source="Wiktionary",
-            glosses=tuple(sense.text for sense in ordered[:MAX_GLOSSES]),
+            glosses=tuple(sense.text for sense in shown[:MAX_GLOSSES]),
             dictionary_form=one_base if real else None,
             form_of=first.form if real and one_base else None,
-            points_to=tuple(dict.fromkeys(base for sense in leading for base in sense.bases))[:MAX_BASES],
+            points_to=tuple(named)[:MAX_BASES],
+            points_as=tuple(named.values())[:MAX_BASES],
+            points_first=bool(real) and own_first not in (None, 0),
             only_points=not real and bool(pointers),
         )
     return None
@@ -529,30 +590,33 @@ async def _wiktionary_page(client: httpx.AsyncClient, title: str) -> object | No
 
 
 async def _followed(client: httpx.AsyncClient, pointer: WordEntry, title: str, language: str) -> WordEntry:
-    """The entry of the word a page points at, for a page that only says "plural of chat".
+    """The entry with the words it is a form of looked up.
 
-    A form can be a form of two words ("fue" is of "ir" and of "ser"): the second is kept as
-    another word written the same, for the line it is sung in to choose between them.
+    A page that only says "plural of chat" is answered with the meaning of "chat". A form of
+    two words ("vendo": of "ver" and of "vender") keeps the second as another word written
+    the same, and so does a page with a meaning of its own ("får": a sheep, and a form of
+    "få"): the line a word is sung in chooses between them.
     """
-    said = next((gloss for gloss in pointer.glosses if FORM_POINTER.search(gloss) or INFLECTION_LIST.search(gloss)), None)
     found: list[WordEntry] = []
-    for base in pointer.points_to:
+    for base, said in zip(pointer.points_to, pointer.points_as, strict=False):
         if base.lower() == title.lower():
             continue
         entry = await _page_entry(client, base, language)
         if entry is None or entry.only_points:
             continue  # the other word is not there, or is itself only a form
         found.append(
-            replace(entry, dictionary_form=base, form_of=said or f"form of {base}", alternatives=(), points_to=())
+            replace(
+                entry, dictionary_form=base, form_of=said or f"form of {base}", alternatives=(), points_to=(), points_as=()
+            )
         )
-    own = replace(pointer, points_to=())
+    own = replace(pointer, points_to=(), points_as=())
     if not found:
         return own
     if pointer.only_points:
         return replace(found[0], alternatives=tuple(found[1:]))
-    # The page has a meaning of its own as well ("die" is also "which"): another word
-    # written the same, for the line to choose.
-    return replace(found[0], alternatives=(*found[1:], own))
+    if pointer.points_first:
+        return replace(found[0], alternatives=(*found[1:], own))
+    return replace(own, alternatives=tuple(found))
 
 
 def _split_page_title(title: str, language: str) -> str | None:
