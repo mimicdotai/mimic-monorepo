@@ -110,7 +110,12 @@ export function useLyricWordInfo(spotifyTrackId: string | undefined, enabled: bo
           }
         }
       } catch {
-        // No colours is fine; the lyrics work without them.
+        // The lyrics work without colours, but a failed request (a slow or restarting
+        // server) is asked again a few times rather than leaving them off.
+        polls += 1;
+        if (!cancelled && polls < MAX_POLLS) {
+          timer = setTimeout(ask, POLL_MS);
+        }
       }
     };
     void ask();

@@ -3,6 +3,7 @@
 Other languages are split on spaces by the app itself and need nothing from here.
 """
 
+import threading
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -46,6 +47,9 @@ class LyricToken:
     ease: str | None = None
 
 
+_tokenizer_lock = threading.Lock()
+
+
 @lru_cache(maxsize=1)
 def _tokenizer():
     return Dictionary(dict="small").tokenizer(mode=SplitMode.C)
@@ -61,6 +65,13 @@ def _has_letters(text: str) -> bool:
 
 def tokenize_japanese_line(line: str) -> list[LyricToken]:
     """Words of one line; joining their ``text`` gives the line back exactly."""
+    # The tokenizer refuses to be used by two requests at once (it raises), and a song's
+    # words and its romanisation are asked for at the same moment, so they take turns.
+    with _tokenizer_lock:
+        return _japanese_line_tokens(line)
+
+
+def _japanese_line_tokens(line: str) -> list[LyricToken]:
     tokens: list[LyricToken] = []
     previous_inflected = False
     previous_kind = ""
