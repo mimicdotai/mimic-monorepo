@@ -243,6 +243,18 @@ async def _lookup_wiktionary(client: httpx.AsyncClient, word: str, language: str
     return None
 
 
+async def lookup_entry(client: httpx.AsyncClient, word: str, language: str) -> WordEntry | None:
+    """The entry for a word, asked of its dictionary now: nothing is remembered, and a failed
+    request is raised. ``lookup_word`` is this with a memory and without the errors."""
+    if language == "zh":
+        from app.services.chinese import lookup_chinese  # a local dictionary, no request made
+
+        return lookup_chinese(word)
+    if language == "ja":
+        return await _lookup_japanese(client, word)
+    return await _lookup_wiktionary(client, word, language)
+
+
 async def lookup_word(word: str, language: str) -> WordEntry | None:
     """Dictionary entry for a single word, or None when nothing was found or the service failed."""
     cleaned = word.strip().strip(_EDGE_PUNCTUATION)
@@ -254,14 +266,7 @@ async def lookup_word(word: str, language: str) -> WordEntry | None:
 
     try:
         async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS) as client:
-            if language == "zh":
-                from app.services.chinese import lookup_chinese  # a local dictionary, no request made
-
-                entry = lookup_chinese(cleaned)
-            elif language == "ja":
-                entry = await _lookup_japanese(client, cleaned)
-            else:
-                entry = await _lookup_wiktionary(client, cleaned, language)
+            entry = await lookup_entry(client, cleaned, language)
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("Dictionary look-up failed (%s): %r", language, exc)
         return None  # not cached: the service may be back in a moment
