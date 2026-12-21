@@ -18,7 +18,20 @@ from app.services.card_titles import (
     retitle_old_cards,
 )
 from app.services.lyrics_removal import clear_removed_lyrics
-from app.routers import apple, auth, dictionary, flashcards, google, lyrics, playlists, public, site, songs, tracks
+from app.routers import (
+    apple,
+    auth,
+    card_reports,
+    dictionary,
+    flashcards,
+    google,
+    lyrics,
+    playlists,
+    public,
+    site,
+    songs,
+    tracks,
+)
 
 setup_logging()
 logger = logging.getLogger(__name__)
@@ -77,11 +90,13 @@ app.include_router(google.router)
 app.include_router(playlists.router)
 app.include_router(tracks.router)
 app.include_router(lyrics.router)
+app.include_router(card_reports.router)
 app.include_router(flashcards.router)
 app.include_router(dictionary.router)
 app.include_router(songs.router)
 app.include_router(public.router)
 app.include_router(site.router)
+app.include_router(card_reports.pages)
 
 
 @app.get("/health")

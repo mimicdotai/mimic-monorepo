@@ -24,6 +24,9 @@ EXPLAINS = "explains the word instead of translating it"
 MARKUP = "left-over markup"
 OTHER_WORD = "the dictionary answered with another word"
 
+# What makes a meaning no use on a card. The rest only makes it untidy.
+SERIOUS = frozenset({NO_MEANING, FORM_POINTER, LETTER, EDITOR_NOTE})
+
 # A card's meaning is read at a glance; longer than this and it is a paragraph.
 LONGEST_MEANING = 70
 
@@ -96,6 +99,11 @@ def meaning_problems(meaning: str | None) -> list[str]:
     if _MARKUP.search(first):
         found.append(MARKUP)
     return found
+
+
+def serious(problems: list[str]) -> list[str]:
+    """Of the problems found, the ones that make the meaning no use on a card."""
+    return [problem for problem in problems if problem in SERIOUS]
 
 
 def card_meaning(entry: WordEntry | None) -> str:

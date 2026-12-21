@@ -31,6 +31,7 @@ from pydantic import Field  # noqa: E402
 from sqlalchemy import delete  # noqa: E402
 
 from app.db.models import Feedback  # noqa: E402
+from app.services.card_reports import unlink_account  # noqa: E402
 from app.services.flashcard_settings import FlashcardSettings, load_settings  # noqa: E402
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -253,6 +254,8 @@ async def delete_account(
         session.add(
             Feedback(source="account_deleted", category=body.reason, message=body.details.strip())
         )
+    # What the user said about a card stays as a word's fault to fix, without the account.
+    await unlink_account(session, user_id)
     # Everything that belongs to the user is removed with it by the database.
     await session.execute(delete(User).where(User.id == user_id))
     await session.commit()
