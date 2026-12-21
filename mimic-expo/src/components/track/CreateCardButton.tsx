@@ -29,9 +29,9 @@ export function CreateCardButton({
 
   return (
     <Pressable
-      className={`h-[58px] flex-1 flex-row items-center justify-center px-3 active:opacity-80 disabled:opacity-60 ${
-        ready ? "bg-white" : "border border-[#444444]"
-      }`}
+      className={`h-[58px] flex-1 flex-row items-center px-3 active:opacity-80 disabled:opacity-60 ${
+        ready && !isGenerating ? "justify-start" : "justify-center"
+      } ${ready ? "bg-white" : "border border-[#444444]"}`}
       disabled={isGenerating}
       onPress={onPress}
       accessibilityRole="button"
@@ -44,7 +44,8 @@ export function CreateCardButton({
       ) : ready ? (
         <>
           <FontAwesome5 name="plus" size={14} color="#000000" />
-          <View className="ml-3 flex-shrink">
+          {/* From the left edge and across the whole button, so the meaning has the most room. */}
+          <View className="ml-3 flex-1">
             <Text className="text-[16px] font-bold text-black">Create flash card</Text>
             <Text className="text-[13px] text-[#444444]" numberOfLines={1}>
               {detail}
