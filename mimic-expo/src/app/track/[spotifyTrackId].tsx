@@ -389,9 +389,6 @@ export default function TrackDetailScreen() {
           {activeTab === "lyrics" ? (
             stanzas.length > 0 ? (
               <View onLayout={onLyricsLayout}>
-                {showSongButtons && !songButtonsPinned ? (
-                  <View className="mb-6">{songButtons}</View>
-                ) : null}
                 {showLyricsHelp ? (
                   <Text className="mb-6 text-[16px] leading-7 text-[#888888]">
                     Tap a word to select it. Press and hold, then drag, to select
@@ -401,6 +398,9 @@ export default function TrackDetailScreen() {
                   </Text>
                 ) : null}
 
+                {showSongButtons && !songButtonsPinned ? (
+                  <View className="mb-3">{songButtons}</View>
+                ) : null}
                 {spotifyTrackId ? (
                   <AddKeyWordsButton
                     spotifyTrackId={spotifyTrackId}
