@@ -10,10 +10,8 @@ words (``scripts/dictionary_sweep.py``), over saved cards and over reported ones
 import re
 
 from app.services.dictionary import EDITOR_NOTE as _EDITOR_NOTE
-from app.services.dictionary import FORM_POINTER as _FORM_POINTER
-from app.services.dictionary import INFLECTION_LIST as _INFLECTION_LIST
 from app.services.dictionary import LETTER_SENSE as _LETTER
-from app.services.dictionary import WordEntry
+from app.services.dictionary import LONGEST_SENSE, WordEntry, points_at_a_form
 
 NO_ENTRY = "not in the dictionary"
 NO_MEANING = "no meaning"
@@ -31,8 +29,7 @@ OTHER_WORD = "the dictionary answered with another word"
 # What makes a meaning no use on a card. The rest only makes it untidy.
 SERIOUS = frozenset({NO_MEANING, FORM_POINTER, LETTER, EDITOR_NOTE})
 
-# A card's meaning is read at a glance; longer than this and it is a paragraph.
-LONGEST_MEANING = 70
+LONGEST_MEANING = LONGEST_SENSE
 
 _LEADING_LABEL = re.compile(r"^\s*\(([^()]{1,90})\)\s*\S")
 # "(literary) but" opens with a label. "(once) again" and "(in the) past" open with words that
@@ -72,7 +69,7 @@ def meaning_problems(meaning: str | None) -> list[str]:
         found.append(EDITOR_NOTE)
     if _LETTER.search(first):
         found.append(LETTER)
-    elif _INFLECTION_LIST.search(first) or _FORM_POINTER.search(first):
+    elif points_at_a_form(first):
         found.append(FORM_POINTER)
     if _NAME.search(first):
         found.append(NAME)

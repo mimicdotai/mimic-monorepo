@@ -72,6 +72,17 @@ FIXED_MEANINGS: dict[str, dict[str, Fixed]] = {
         "klare": "to manage, be able to",
         "klarer": ("to manage, be able to", "klare"),
     },
+    # Japanese words are looked up by their dictionary form, so that is what is listed. Each
+    # of these is written in kana in a song, and the dictionary answers with a word that is
+    # written in kanji: くれる as 暮れる (to get dark), せい as 姓 (surname).
+    "ja": {
+        "くれる": "to give (to me); to do (for me)",
+        "やめる": "to stop, to quit",
+        "おる": "to be, to exist",
+        "ば": "if, when",
+        "ねえ": "hey; right?, isn't it?",
+        "せい": "fault, cause; because of",
+    },
     "zh": {
         # The dictionary opens with a long note on 老 before surnames ("老王").
         "老": "old; experienced; always",

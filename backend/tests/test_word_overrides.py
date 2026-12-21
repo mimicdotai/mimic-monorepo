@@ -91,3 +91,27 @@ def test_chinese_words_the_sweep_found_wrong() -> None:
     assert lookup_chinese("也").first_sense == "also"
     # A word that is only a sound keeps its meaning.
     assert lookup_chinese("咚").first_sense.startswith("boom")
+
+
+def test_a_checked_japanese_meaning_is_not_undone_by_the_kind_of_word() -> None:
+    # くれる: the dictionary's first entry is 暮れる (to get dark); 呉れる is written in kana.
+    from app.services.dictionary import entry_for_kind, parse_jisho
+
+    answer = {
+        "data": [
+            {
+                "japanese": [{"word": "暮れる", "reading": "くれる"}],
+                "senses": [{"english_definitions": ["to get dark"], "parts_of_speech": ["Ichidan verb"]}],
+            },
+            {
+                "japanese": [{"word": "呉れる", "reading": "くれる"}],
+                "senses": [{"english_definitions": ["to give"], "parts_of_speech": ["Ichidan verb"]}],
+            },
+        ]
+    }
+    entry = with_fixed_meaning(parse_jisho(answer, "くれる"), "くれる", "ja")
+    assert entry_for_kind(entry, "verb").first_sense == "to give (to me)"
+    assert [other.dictionary_form for other in entry.alternatives] == ["暮れる", "呉れる"]
+    assert entry_for_line(entry, None, "The day is getting dark").dictionary_form == "暮れる"
+    # Written in kanji it is that word, with nothing checked.
+    assert with_fixed_meaning(parse_jisho(answer, "暮れる"), "暮れる", "ja").first_sense == "to get dark"

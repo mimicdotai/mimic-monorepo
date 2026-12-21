@@ -81,6 +81,7 @@ def korean_stems(word: str) -> list[str]:
     return [word[: -len(ending)] for ending in KOREAN_PARTICLES if word.endswith(ending) and len(word) > len(ending)]
 REQUEST_TIMEOUT_SECONDS = 8.0
 MAX_MEANINGS = 3
+CHECKED_BY_HAND = "Mimic"  # the source of a meaning from word_overrides.py
 MAX_GLOSSES = 30
 MAX_CACHE_ENTRIES = 5000
 
@@ -145,6 +146,24 @@ def without_usage_remarks(sense: str) -> str:
     return trimmed or sense
 
 
+# A card's meaning is read at a glance; longer than this and it is a paragraph.
+LONGEST_SENSE = 70
+
+
+def fitting(sense: str) -> str:
+    """A sense cut to what a card can show, where it runs on: "water, a liquid that is
+    transparent, colorless, odorless, and tasteless in its pure form" -> "water, a liquid
+    that is transparent, colorless, odorless". Cut between its parts, never inside one."""
+    if len(sense) <= LONGEST_SENSE:
+        return sense
+    kept: list[str] = []
+    for part in sense.split(", "):
+        if len(", ".join([*kept, part])) > LONGEST_SENSE:
+            break
+        kept.append(part)
+    return ", ".join(kept) if kept else sense
+
+
 def all_senses(meaning: str) -> str:
     """Every sense of an entry, each tidied the way a card's first sense is."""
     return "; ".join(without_usage_remarks(sense) for sense in meaning.split("; ") if sense.strip())
@@ -153,7 +172,7 @@ def all_senses(meaning: str) -> str:
 def first_sense(meaning: str) -> str:
     """Senses are joined with "; " - keep the first ("to go, to move; to proceed" -> "to go, to move")."""
     first = meaning.split("; ", 1)[0].strip() or meaning.strip()
-    return without_usage_remarks(first)
+    return fitting(without_usage_remarks(first))
 
 
 _cache: dict[tuple[str, str], WordEntry | None] = {}
@@ -352,10 +371,43 @@ _SPAN_TAG = re.compile(r"<(/?)span\b[^>]*>", re.IGNORECASE)
 _MENTIONED_WORD = re.compile(
     r'<(?:i|span|b|strong)\b[^>]*\blang="[^"]*"[^>]*>\s*<a\b[^>]*>(.*?)</a>', re.DOTALL | re.IGNORECASE
 )
-# "[with dative] in, inside": the grammar note is not part of the meaning.
-_BRACKET_NOTE = re.compile(r"^\s*\[[^\[\]]{0,40}\]\s*")
+# "[with dative] in, inside", "to go [with à ‘to a location’]", "month [from c. 1100]": a note
+# on grammar or on the word's age is not part of the meaning. "from […] onward" is.
+_SQUARE_NOTE = re.compile(
+    r"^\s*\[[^\[\]]*\]\s*|\s*\[[^\[\]]*\]\s*$|"
+    r"\s*\[\s*(?:with\b|\+|from\b|c\.|circa\b|since\b|until\b|early\b|mid\b|late\b|\d)[^\[\]]*\]",
+    re.IGNORECASE,
+)
+_GAP = re.compile(r"\[\s*(?:…|\.\.\.)\s*\]")
+# "(Can we verify this sense?)": a question from the dictionary's editors to each other.
+_MAINTENANCE_SPAN = re.compile(r'<span\b[^>]*\bclass="[^"]*\bmaintenance-line\b[^"]*"[^>]*>', re.IGNORECASE)
+_EDITORS_QUESTION = re.compile(r"\(\s*Can we [^()]*\?\s*\)", re.IGNORECASE)
 _LEADING_BRACKETS = re.compile(r"^\s*(?:\([^()]*\)\s*)+")
+# What opens an explanation and not a translation: "feminine of beau, used before a vowel".
+_EXPLAINING = re.compile(
+    r"^(?:used|use|see|especially|chiefly|now|also|as|when|only|but|and|or|which|that|with|in|after|before|if|"
+    r"often|usually|generally|not|e\.g\.|i\.e\.|compare|from|for)\b",
+    re.IGNORECASE,
+)
 MAX_BASES = 2
+
+
+def _said(markup: str) -> str:
+    """What a piece of a definition says, without the notes that are not part of its meaning."""
+    text = _EDITORS_QUESTION.sub(" ", _plain(markup))
+    text = _GAP.sub("…", text)
+    previous = None
+    while previous != text:
+        previous, text = text, _SQUARE_NOTE.sub(" ", text)
+    return _SPACES.sub(" ", text).strip()
+
+
+def points_at_a_form(text: str) -> bool:
+    """Whether a line only names another word ("plural of chat", "inflection of der:").
+
+    What it says in brackets does not count: "my (used before masculine nouns regardless of
+    gender)" and "well (adverbial form of bueno)" are meanings."""
+    return bool(INFLECTION_LIST.search(text) or FORM_POINTER.search(_REMARK.sub("", text)))
 
 
 # Another way of writing a word, mostly one no longer in use: "kan" is a superseded spelling
@@ -406,10 +458,14 @@ def _is_remark(text: str) -> bool:
 
 
 def _tidy_gloss(text: str) -> str:
-    """A meaning without the full stop some pages end it with ("one; the cardinal number 1.")."""
+    """A meaning without the full stop some pages end it with ("one; the cardinal number 1."),
+    and with nothing in its brackets that would be read as the start of another sense."""
     if text.endswith(".") and not text.endswith(("..", "etc.")) and not re.search(r"\.[A-Za-z]\.$", text):
-        return text[:-1].rstrip()
-    return text
+        text = text[:-1].rstrip()
+    # Senses are kept apart with "; ": inside brackets it would cut one in two.
+    text = _REMARK.sub(lambda found: found.group(0).replace(";", ","), text)
+    # A sense that runs on is cut to its first parts, each sense on its own.
+    return "; ".join(fitting(sense) if len(without_usage_remarks(sense)) > LONGEST_SENSE else sense for sense in text.split("; "))
 
 
 def _gloss_after(tail: str, marks: str = ":;") -> str:
@@ -417,6 +473,12 @@ def _gloss_after(tail: str, marks: str = ":;") -> str:
     rest = _LEADING_BRACKETS.sub("", tail)
     found = re.search(rf"[{marks}]\s*(.+)$", rest, re.DOTALL)
     gloss = found.group(1).strip(" .;:,") if found else ""
+    if not found and marks == ":;" and rest.startswith(","):
+        # "apocopic form of tuyo, your": the meaning follows a comma, where what follows is
+        # not more description ("feminine of beau, used before a vowel").
+        gloss = rest.strip(" .;:,")
+        if _EXPLAINING.search(gloss) or len(gloss.split()) > 8:
+            return ""
     # "contraction of de + a; feminine singular of do" goes on describing: no meaning yet.
     return gloss if _has_words(gloss) and not _POINTER_START.search(gloss) else ""
 
@@ -429,7 +491,10 @@ def _wiktionary_sense(markup: str, part_of_speech: str, first: bool = True) -> _
     markup = _UNSPOKEN.sub("", markup)
     while _NESTED_LIST.search(markup):
         markup = _NESTED_LIST.sub(" ", markup)  # the forms listed under "inflection of der:"
-    text = _BRACKET_NOTE.sub("", _plain(markup))
+    while (question := _MAINTENANCE_SPAN.search(markup)) is not None:
+        before, _, after = _span_parts(markup, question)
+        markup = f"{before} {after}"
+    text = _said(markup)
     if not _has_words(text):
         return None
     if EDITOR_NOTE.search(text):
@@ -439,19 +504,19 @@ def _wiktionary_sense(markup: str, part_of_speech: str, first: bool = True) -> _
     opening = _MENTION_SPAN.search(markup)
     if opening is not None:
         before, inside, after = _span_parts(markup, opening)
-        head = _BRACKET_NOTE.sub("", _plain(before)).strip(" ;:,")
+        head = _said(before).strip(" ;:,")
         said = _plain(inside)
         marked_form = "form-of-definition" in opening.group(0)
         bases = tuple(dict.fromkeys(base for found in _MENTIONED_WORD.finditer(inside) if (base := _plain(found.group(1)))))
         if marked_form or (bases and _POINTER_START.search(said)):
             if _has_words(head):
-                return _Sense(head)  # "that; whom; accusative masculine singular of der"
-            gloss = _gloss_after(_plain(after))
+                return _Sense(_tidy_gloss(head))  # "that; whom; accusative masculine singular of der"
+            gloss = _gloss_after(_said(after))
             if not gloss and (quoted := _GLOSS_SPAN.search(inside)) is not None:
                 gloss = _plain(_span_parts(inside, quoted)[1])  # masculine plural of el (“the”)
             form = said.strip(" :")
             if gloss:
-                return _Sense(gloss, bases=bases, form=form)
+                return _Sense(_tidy_gloss(gloss), bases=bases, form=form)
             if not bases:
                 return None  # one line of a list of forms ("accusative masculine singular")
             return _Sense(text.strip(" :"), kind="pointer", bases=bases, form=form)
@@ -460,13 +525,13 @@ def _wiktionary_sense(markup: str, part_of_speech: str, first: bool = True) -> _
         # A description in place of a translation, with the translation beside it:
         # "masculine singular definite article; the", "of; 's; used after the thing owned".
         if _has_words(head):
-            return _Sense(head)
-        gloss = _gloss_after(_plain(after), marks=":;,")
+            return _Sense(_tidy_gloss(head))
+        gloss = _gloss_after(_said(after), marks=":;,")
         if gloss:
-            return _Sense(gloss)
+            return _Sense(_tidy_gloss(gloss))
     if writing or LETTER_SENSE.search(text):
         return _Sense(text, kind="letter")
-    if INFLECTION_LIST.search(text) or FORM_POINTER.search(text):
+    if points_at_a_form(text):
         # Written out without the dictionary's own marks: the word after "of" is the other word.
         named = re.search(r"\bof:?\s+([^\s:;,()“”]+)", text)
         return _Sense(text.strip(" :"), kind="pointer", bases=(named.group(1),) if named else (), form=text.strip(" :"))
@@ -522,7 +587,9 @@ def parse_wiktionary(payload: object, language: str) -> WordEntry | None:
         first = shown[0]
         # "les" is "the", and a form of "le": said on the card as its dictionary form. A
         # contraction is a word of its own ("du" is not a form of "de").
-        one_base = first.bases[0] if len(first.bases) == 1 and "contraction" not in first.form.lower() else None
+        # So is the short form a word takes before a noun: "mi" is not a form of "mío" to learn.
+        own_word = re.search(r"\b(?:contraction|apocopic)\b", first.form, re.IGNORECASE)
+        one_base = first.bases[0] if len(first.bases) == 1 and not own_word else None
         # The words it is a form of are looked up too: "får" is a sheep, and far more often
         # a form of "få", to get. Where the page names them before any meaning of its own
         # ("die": a form of "der", and only then "which"), that word's meaning comes first.
@@ -563,7 +630,7 @@ def _wiktionary_headers() -> dict[str, str]:
 
 
 # Words written with their article or pronoun joined on: l'amour, d'accord, qu'il, dell'anima.
-_ELIDED = re.compile(r"^[^\W\d_]{1,4}'(?=[^\W\d_]{2,})")
+_ELIDED = re.compile(r"^[^\W\d_]{1,7}'(?=[^\W\d_])")
 
 
 def _wiktionary_candidates(word: str, language: str) -> list[str]:
@@ -576,6 +643,8 @@ def _wiktionary_candidates(word: str, language: str) -> list[str]:
         candidates.append(word.capitalize())  # German nouns are filed with a capital
     if language in ("fr", "it") and _ELIDED.match(word):
         candidates.append(_ELIDED.sub("", word).lower())  # l'amour is found under amour
+    if word[:1].islower():
+        candidates.append(word.capitalize())  # a name, in lyrics written without capitals: "paris"
     return list(dict.fromkeys(candidates))
 
 
@@ -603,13 +672,14 @@ async def _followed(client: httpx.AsyncClient, pointer: WordEntry, title: str, l
         if base.lower() == title.lower():
             continue
         entry = await _page_entry(client, base, language)
-        if entry is None or entry.only_points:
-            continue  # the other word is not there, or is itself only a form
         checked = fixed_meaning(base, language)
-        if checked is not None and checked[1] is None:
+        if checked is not None:
             # The word it is a form of is one whose meaning was checked by hand.
             senses = tuple(checked[0].split("; "))
-            entry = replace(entry, meaning=checked[0], glosses=(*senses, *entry.glosses)[:MAX_GLOSSES])
+            rest = () if entry is None or entry.only_points else entry.glosses
+            entry = WordEntry(meaning=checked[0], source=CHECKED_BY_HAND, glosses=(*senses, *rest)[:MAX_GLOSSES])
+        if entry is None or entry.only_points:
+            continue  # the other word is not there, or is itself only a form
         found.append(
             replace(
                 entry, dictionary_form=base, form_of=said or f"form of {base}", alternatives=(), points_to=(), points_as=()
@@ -658,9 +728,6 @@ async def _lookup_wiktionary(client: httpx.AsyncClient, word: str, language: str
             entry = replace(entry, dictionary_form=candidate)
         return entry
     return None
-
-
-CHECKED_BY_HAND = "Mimic"
 
 
 def with_fixed_meaning(entry: WordEntry | None, word: str, language: str) -> WordEntry | None:

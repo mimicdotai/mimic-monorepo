@@ -357,7 +357,7 @@ def test_a_page_too_long_to_be_one_page_is_read_where_the_language_was_moved() -
     # Longer words are never split up this way, so nothing more is asked for them.
     pages = Pages({"casa": english})
     assert look_up(pages, "casa", "es") is None
-    assert pages.asked == ["casa"]
+    assert pages.asked == ["casa", "Casa"]
 
 
 def test_a_word_with_its_article_joined_on_is_found_without_it() -> None:
@@ -368,7 +368,115 @@ def test_a_word_with_its_article_joined_on_is_found_without_it() -> None:
     # Only where the language writes them joined: Spanish has no such words.
     pages = Pages({})
     assert look_up(pages, "l'amor", "es") is None
-    assert pages.asked == ["l'amor"]
+    assert pages.asked == ["l'amor", "L'amor"]
+    # A short word after the apostrophe is one too: "n'a" is "a", a form of "avoir".
+    pages = Pages({"a": page("fr", "French", ("Verb", [form_of("third-person singular present indicative of", "avoir", "fr")])),
+                   "avoir": page("fr", "French", ("Verb", ["to " + link("have")]))})
+    assert look_up(pages, "n'a", "fr").meaning == "to have"
+
+
+def test_a_name_written_without_its_capital_is_found() -> None:
+    pages = Pages({"France": page("fr", "French", ("Proper noun", [link("France")]))})
+    assert look_up(pages, "france", "fr").meaning == "France"
+    assert pages.asked == ["france", "France"]
+
+
+def test_notes_that_are_not_part_of_a_meaning_are_left_out() -> None:
+    style = '<style data-mw-deduplicate="TemplateStyles:r1">.mw-parser-output .defdate{font-size:smaller}</style>'
+    pages = Pages(
+        {
+            # French "aller": the grammar it takes, in square brackets after the meaning.
+            "aller": page("fr", "French", ("Verb", ["to " + link("go") + " [<i>with</i> <b>à</b> <small>‘to a location’</small>]"])),
+            # French "mois": when the word was first written down.
+            "mois": page("fr", "French", ("Noun", [link("month") + f' {style}<span class="defdate">[from c. 1100]</span>'])),
+            # French "dès": a gap to fill is part of the meaning.
+            "dès": page("fr", "French", ("Preposition", [link("from") + " […] onward"])),
+            # Spanish "muy": a question the editors ask each other, before the meaning.
+            "muy": page(
+                "es",
+                "Spanish",
+                (
+                    "Adverb",
+                    [
+                        '<span class="maintenance-line">(<span id="rfv-sense-notice-es-"></span>Can we '
+                        + link("verify")
+                        + "<sup>(+)</sup> this sense?)</span> "
+                        + form_of("apocopic form of", "mucho", "es")
+                        + "; "
+                        + link("very")
+                    ],
+                ),
+            ),
+        }
+    )
+    assert look_up(pages, "aller", "fr").meaning == "to go"
+    assert look_up(pages, "mois", "fr").meaning == "month"
+    assert look_up(pages, "dès", "fr").meaning == "from … onward"
+    very = look_up(pages, "muy", "es")
+    # The short form a word takes before another is a word of its own, not a form to learn.
+    assert (very.meaning, very.dictionary_form) == ("very", None)
+
+
+def test_what_stands_in_brackets_does_not_make_a_meaning_a_pointer() -> None:
+    pages = Pages(
+        {
+            # French "mon": a remark that happens to end "... of gender".
+            "mon": page(
+                "fr",
+                "French",
+                ("Determiner", [link("my") + " (used to qualify masculine nouns and vowel-initial words regardless of gender)"]),
+            ),
+            # Spanish "bien": the remark names the word it comes from.
+            "bien": page("es", "Spanish", ("Adverb", [link("well") + " (adverbial form of <i>bueno</i>)"])),
+            # French "ne": a remark with a semicolon in it is still one sense.
+            "ne": page(
+                "fr",
+                "French",
+                ("Particle", [link("not") + " (used alone to negate a verb, now chiefly with only a few verbs; see usage notes)", "no"]),
+            ),
+        }
+    )
+    mine = look_up(pages, "mon", "fr")
+    assert (mine.first_sense, mine.only_points, mine.points_to) == ("my", False, ())
+    well = look_up(pages, "bien", "es")
+    assert (well.first_sense, well.points_to) == ("well", ())
+    assert pages.asked == ["mon", "bien"]  # nothing to follow
+    no = look_up(pages, "ne", "fr")
+    assert (no.first_sense, len(no.glosses)) == ("not", 2)
+
+
+def test_a_meaning_after_a_comma_is_read_and_more_description_is_not() -> None:
+    pages = Pages(
+        {
+            # Spanish "tu": "apocopic form of tuyo, your".
+            "tu": page("es", "Spanish", ("Determiner", [form_of("apocopic form of", "tuyo", "es") + ", " + link("your")])),
+            "tus": page("es", "Spanish", ("Determiner", [form_of("plural of", "tu", "es")])),
+            "bel": page("fr", "French", ("Adjective", [form_of("masculine singular of", "beau", "fr") + ", used before a vowel"])),
+            "beau": page("fr", "French", ("Adjective", [link("beautiful")])),
+        }
+    )
+    yours = look_up(pages, "tu", "es")
+    assert (yours.meaning, yours.dictionary_form, yours.only_points) == ("your", None, False)
+    assert pages.asked == ["tu"]
+    plural = look_up(pages, "tus", "es")
+    assert (plural.meaning, plural.dictionary_form) == ("your", "tu")
+    fine = look_up(pages, "bel", "fr")
+    assert (fine.meaning, fine.dictionary_form) == ("beautiful", "beau")
+
+
+def test_a_sense_that_runs_on_is_cut_between_its_parts() -> None:
+    long = (
+        link("water")
+        + ", a liquid that is transparent, colorless, odorless, and tasteless in its pure form, the primary "
+        "constituent of lakes, rivers, seas, and oceans"
+    )
+    pages = Pages({"eau": page("fr", "French", ("Noun", [long, link("rain")]))})
+    entry = look_up(pages, "eau", "fr")
+    assert entry.glosses == ("water, a liquid that is transparent, colorless, odorless", "rain")
+    assert len(entry.first_sense) <= dictionary.LONGEST_SENSE
+    # One long part cannot be cut: it stays, for the sweep to name.
+    assert dictionary.fitting("x" * 80) == "x" * 80
+    assert dictionary.fitting("he, him, masculine personal third person subject and disjunctive pronoun") == "he, him"
 
 
 def test_the_dictionary_is_told_who_is_asking() -> None:
