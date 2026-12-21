@@ -474,6 +474,10 @@ export default function HomeScreen() {
   // What the playlists held when they were last shown, to notice a song saved elsewhere.
   const shownPlaylists = useRef("");
   const homeLoaded = useRef(false);
+  const shownPlaylistId = useRef<string | null>(null);
+  useEffect(() => {
+    shownPlaylistId.current = selectedPlaylistId;
+  }, [selectedPlaylistId]);
   useEffect(() => {
     shownPlaylists.current = playlists
       .map((playlist) => `${playlist.id}:${playlist.track_count}`)
@@ -489,16 +493,21 @@ export default function HomeScreen() {
       fetchPlaylists()
         .then(async (latest) => {
           const now = latest.map((playlist) => `${playlist.id}:${playlist.track_count}`).join(",");
-          if (cancelled || now === shownPlaylists.current) {
+          const chosen = await getSelectedPlaylistId();
+          // Saving a found song chooses the playlist of found songs, to show it here.
+          const choseAnother = chosen !== shownPlaylistId.current;
+          if (cancelled || (now === shownPlaylists.current && !choseAnother)) {
             return;
           }
           setPlaylists(latest);
-          const current = await getSelectedPlaylistId();
-          const stillThere = current && latest.some((playlist) => playlist.id === current);
+          const stillThere = chosen && latest.some((playlist) => playlist.id === chosen);
           if (stillThere) {
-            await loadPlaylistTracks(current);
+            await loadPlaylistTracks(chosen);
           } else if (latest.length > 0) {
             await showPlaylistForLanguage(latest, null, { offerStarter: false });
+          } else {
+            setTracks([]);
+            setSelectedPlaylistIdState(null);
           }
         })
         .catch(() => {});

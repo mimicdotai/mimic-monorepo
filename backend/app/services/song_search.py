@@ -44,7 +44,10 @@ class FoundSong:
     duration_ms: int | None
     # Lyrics in the study language are stored. False: not looked up yet.
     has_lyrics: bool = True
+    # In one of the learner's playlists other than the one of found songs.
     in_library: bool = False
+    # In the learner's playlist of found songs, where it can be taken out again.
+    saved: bool = False
 
 
 def _like(query: str) -> str:
@@ -70,21 +73,36 @@ def rank(query: str, song: FoundSong) -> tuple[int, int, str]:
         place = 1
     else:
         place = 2
-    return (place, 0 if song.in_library else 1, title)
+    return (place, 0 if song.in_library or song.saved else 1, title)
 
 
-async def _own(session: AsyncSession, user: User) -> tuple[set[str], set[tuple[str, str]]]:
+@dataclass
+class Own:
+    """The learner's songs: by id and by title and artist, and which are found songs."""
+
+    ids: set[str]
+    keys: set[tuple[str, str]]
+    found_ids: set[str]
+    found_keys: set[tuple[str, str]]
+
+    def mark(self, song: "FoundSong") -> None:
+        key = _song_key(song.name, song.artists)
+        song.saved = song.spotify_track_id in self.found_ids or key in self.found_keys
+        song.in_library = not song.saved and (song.spotify_track_id in self.ids or key in self.keys)
+
+
+async def _own(session: AsyncSession, user: User) -> Own:
     rows = await session.execute(
-        select(PlaylistTrack.spotify_track_id, PlaylistTrack.name, PlaylistTrack.artists)
+        select(PlaylistTrack.spotify_track_id, PlaylistTrack.name, PlaylistTrack.artists, Playlist.spotify_id)
         .join(Playlist, Playlist.id == PlaylistTrack.playlist_id)
         .where(Playlist.user_id == user.id)
     )
-    ids: set[str] = set()
-    keys: set[tuple[str, str]] = set()
-    for track_id, name, artists in rows.all():
-        ids.add(track_id)
-        keys.add(_song_key(name, artists))
-    return ids, keys
+    own = Own(set(), set(), set(), set())
+    for track_id, name, artists, playlist_id in rows.all():
+        found = (playlist_id or "").startswith(FOUND_PREFIX)
+        (own.found_ids if found else own.ids).add(track_id)
+        (own.found_keys if found else own.keys).add(_song_key(name, artists))
+    return own
 
 
 def _as_found(track, *, has_lyrics: bool = True) -> FoundSong:
@@ -122,9 +140,9 @@ async def search_collection(
         )
         for track in rows.scalars().all():
             songs.setdefault(_song_key(track.name, track.artists), _as_found(track))
-    own_ids, own_keys = await _own(session, user)
-    for key, song in songs.items():
-        song.in_library = song.spotify_track_id in own_ids or key in own_keys
+    own = await _own(session, user)
+    for song in songs.values():
+        own.mark(song)
     return sorted(songs.values(), key=lambda song: rank(query, song))[:limit]
 
 
@@ -203,28 +221,44 @@ async def search_service(session: AsyncSession, user: User, language: str, query
 async def search(session: AsyncSession, user: User, language: str, query: str, limit: int) -> list[FoundSong]:
     found = await search_collection(session, user, language, query, limit)
     if len(found) < FEW_RESULTS and len(query) >= 2 and user.music_service in ("spotify", "apple_music"):
-        own_ids, own_keys = await _own(session, user)
+        own = await _own(session, user)
         seen = {_song_key(song.name, song.artists) for song in found}
         for song in await search_service(session, user, language, query):
             key = _song_key(song.name, song.artists)
             if key in seen:
                 continue
             seen.add(key)
-            song.in_library = song.spotify_track_id in own_ids or key in own_keys
+            own.mark(song)
             found.append(song)
     return found[:limit]
+
+
+async def found_songs(session: AsyncSession, user: User, language: str) -> list[FoundSong]:
+    """The songs the learner has kept from searching, newest first."""
+    rows = await session.execute(
+        select(PlaylistTrack)
+        .join(Playlist, Playlist.id == PlaylistTrack.playlist_id)
+        .where(Playlist.user_id == user.id, Playlist.spotify_id == f"{FOUND_PREFIX}{language}")
+        .order_by(PlaylistTrack.position.desc())
+    )
+    songs = [_as_found(track) for track in rows.scalars().all()]
+    for song in songs:
+        song.saved = True
+    return songs
 
 
 async def popular(session: AsyncSession, user: User, language: str, limit: int) -> list[FoundSong]:
     """Songs to start from: the ones most learners have, then what the charts brought, less the
     learner's own."""
-    own_ids, own_keys = await _own(session, user)
+    own = await _own(session, user)
     songs: dict[tuple[str, str], FoundSong] = {}
 
     def add(track) -> None:
         key = _song_key(track.name, track.artists)
-        if track.spotify_track_id in own_ids or key in own_keys:
+        if track.spotify_track_id in own.ids or key in own.keys:
             return
+        if track.spotify_track_id in own.found_ids or key in own.found_keys:
+            return  # shown with the learner's found songs instead
         songs.setdefault(key, _as_found(track))
 
     held = func.count(func.distinct(PlaylistTrack.playlist_id))
@@ -234,7 +268,7 @@ async def popular(session: AsyncSession, user: User, language: str, limit: int) 
         .where(*_usable_lyrics(language), generator._playable(user))
         .group_by(PlaylistTrack.spotify_track_id)
         .order_by(held.desc(), PlaylistTrack.spotify_track_id)
-        .limit(limit * 2)
+        .limit(limit * 2 + len(own.found_ids))
     )
     order = [track_id for (track_id,) in ranked.all()]
     if order:
@@ -360,3 +394,31 @@ async def save_song(session: AsyncSession, user: User, language: str, track_id: 
         playlist.synced_at = now
     await session.commit()
     return playlist
+
+
+async def remove_song(session: AsyncSession, user: User, language: str, track_id: str) -> bool:
+    """Take a song out of the learner's playlist of found songs. False when it was not in it.
+
+    The playlist goes too once its last song is taken out.
+    """
+    playlist = await session.scalar(
+        select(Playlist).where(Playlist.user_id == user.id, Playlist.spotify_id == f"{FOUND_PREFIX}{language}")
+    )
+    if playlist is None:
+        return False
+    rows = await session.execute(select(PlaylistTrack).where(PlaylistTrack.playlist_id == playlist.id))
+    tracks = list(rows.scalars().all())
+    mine = [track for track in tracks if track.spotify_track_id == track_id]
+    if not mine:
+        return False
+    for track in mine:
+        await session.delete(track)
+    left = len(tracks) - len(mine)
+    if left:
+        playlist.track_count = left
+        playlist.synced_at = datetime.now(UTC)
+    else:
+        await session.flush()
+        await session.delete(playlist)
+    await session.commit()
+    return True

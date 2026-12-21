@@ -19,6 +19,7 @@ import {
 } from "../../components/track/LyricsTranslationControls";
 import { FlashcardPreviewModal } from "../../components/flashcards/FlashcardPreviewModal";
 import {
+  FollowButton,
   LineButtons,
   TappableLyrics,
   TrackFlashcardsSection,
@@ -56,6 +57,8 @@ import { useFlashcardSettings } from "../../lib/api/account";
 import { CreateCardButton } from "../../components/track/CreateCardButton";
 import { useLyricWordInfo } from "../../lib/lyrics/wordTypes";
 import { LyricsCredit } from "../../components/track/LyricsCredit";
+import { openInStreaming, streamingServiceOf } from "../../lib/music/openInService";
+import { musicServiceBadge, useMusicService } from "../../lib/music/service";
 
 const NO_CARDS: Flashcard[] = [];
 
@@ -73,6 +76,7 @@ export default function TrackDetailScreen() {
   }>();
 
   const spotifyTrackId = params.spotifyTrackId;
+  const musicService = useMusicService();
 
   const [lyrics, setLyrics] = useState<Lyrics | null>(null);
   const [activeTab, setActiveTab] = useState<SongDetailTab>("lyrics");
@@ -266,6 +270,23 @@ export default function TrackDetailScreen() {
       : selection.translation;
 
 
+  // The streaming app the song lives in, for opening it there.
+  const streaming = musicServiceBadge(streamingServiceOf(musicService, spotifyTrackId ?? ""));
+  const handleOpenInStreaming = async () => {
+    if (!spotifyTrackId) {
+      return;
+    }
+    if (follow.playing) {
+      follow.onToggle(); // not two players at once
+    }
+    if (!(await openInStreaming(musicService, spotifyTrackId))) {
+      Alert.alert(
+        `Could not open ${streaming.name}`,
+        "This song could not be found there, or the app could not be opened.",
+      );
+    }
+  };
+
   return (
     <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
       <View className="flex-row items-center justify-between px-4 py-4">
@@ -308,6 +329,32 @@ export default function TrackDetailScreen() {
       <View className="px-4">
         <SongDetailTabs activeTab={activeTab} onTabChange={setActiveTab} />
       </View>
+
+      {/* Outside the scrolling lyrics, so the song can be stopped from anywhere in them. */}
+      {activeTab === "lyrics" && !isLoading && !loadError && stanzas.length > 0 && spotifyTrackId ? (
+        <View className="flex-row items-stretch px-4 pt-3">
+          {follow.available ? (
+            <View className="mr-3 flex-1">
+              <FollowButton follow={follow} />
+            </View>
+          ) : null}
+          <Pressable
+            className={`flex-row items-center justify-center border border-[#333333] active:opacity-70 ${
+              follow.available ? "w-12" : "flex-1 py-3"
+            }`}
+            onPress={handleOpenInStreaming}
+            accessibilityRole="button"
+            accessibilityLabel={`Open the song in ${streaming.name}`}
+          >
+            <FontAwesome5 name={streaming.icon} size={follow.available ? 20 : 16} color="#ffffff" brand />
+            {follow.available ? null : (
+              <Text className="ml-3 text-[15px] font-bold text-white">
+                Open in {streaming.name}
+              </Text>
+            )}
+          </Pressable>
+        </View>
+      ) : null}
 
       {isLoading ? (
         <View className="flex-1 items-center justify-center">
@@ -367,6 +414,7 @@ export default function TrackDetailScreen() {
                   onRangeSelect={handleRangeSelect}
                   onDragActiveChange={scrollLock.setScrollLocked}
                   follow={follow}
+                  followButtonOutside
                   focus={focus}
                   title={trackName === "Song" ? null : trackName}
                   titleTranslation={translation.titleTranslation}

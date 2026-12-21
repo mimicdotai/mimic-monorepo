@@ -15,9 +15,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { TrackImage } from "../components/track/TrackImage";
 import { ApiError } from "../lib/api/client";
+import { setSelectedPlaylistId } from "../lib/onboarding/preferences";
 import {
   fetchPopularSongs,
   prepareSong,
+  removeSavedSong,
   saveSong,
   searchSongs,
   type FoundSong,
@@ -46,14 +48,16 @@ function SongRow({
   isOpening,
   isSaved,
   onOpen,
-  onSave,
+  onToggleSaved,
 }: {
   song: FoundSong;
   isOpening: boolean;
   isSaved: boolean;
   onOpen: () => void;
-  onSave: () => void;
+  onToggleSaved: () => void;
 }) {
+  // In one of the person's own playlists: shown as kept, but it is not Mimic's to remove.
+  const isTicked = isSaved || song.in_library;
   return (
     <View className="mb-4 flex-row items-center">
       <Pressable
@@ -80,15 +84,21 @@ function SongRow({
       </Pressable>
       <Pressable
         className="ml-3 h-10 w-10 items-center justify-center rounded-full bg-[#222222] active:opacity-70"
-        onPress={onSave}
-        disabled={isSaved}
+        onPress={onToggleSaved}
         accessibilityRole="button"
-        accessibilityLabel={isSaved ? "In your playlists" : `Save ${song.name}`}
+        accessibilityState={{ selected: isTicked }}
+        accessibilityLabel={
+          isSaved
+            ? `Remove ${song.name} from your found songs`
+            : song.in_library
+              ? "In your playlists"
+              : `Save ${song.name}`
+        }
       >
         <FontAwesome5
-          name={isSaved ? "check" : "plus"}
+          name={isTicked ? "check" : "plus"}
           size={14}
-          color={isSaved ? "#1DB954" : "#ffffff"}
+          color={isSaved ? "#1DB954" : isTicked ? "#888888" : "#ffffff"}
         />
       </Pressable>
     </View>
@@ -101,11 +111,14 @@ export default function FindSongsScreen() {
   const params = useLocalSearchParams<{ q?: string }>();
   const [query, setQuery] = useState(params.q ?? "");
   const [popular, setPopular] = useState<FoundSong[] | null>(null);
+  // The songs kept from earlier searches, listed above the popular ones.
+  const [kept, setKept] = useState<FoundSong[]>([]);
   const [results, setResults] = useState<FoundSong[] | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [failed, setFailed] = useState(false);
   const [openingId, setOpeningId] = useState<string | null>(null);
-  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
+  // What the person changed on this screen: song id to "kept" or "taken out".
+  const [savedChanges, setSavedChanges] = useState<Map<string, boolean>>(new Map());
   // Songs that turned out to have no usable lyrics are taken off the list.
   const [droppedIds, setDroppedIds] = useState<Set<string>>(new Set());
   const latestSearch = useRef(0);
@@ -113,7 +126,10 @@ export default function FindSongsScreen() {
   const loadPopular = useCallback(() => {
     setFailed(false);
     fetchPopularSongs()
-      .then((data) => setPopular(data.songs))
+      .then((data) => {
+        setPopular(data.songs);
+        setKept(data.found ?? []);
+      })
       .catch((error) => {
         if (error instanceof ApiError && error.status === 401) {
           router.replace("/login");
@@ -194,17 +210,36 @@ export default function FindSongsScreen() {
     });
   };
 
-  const save = async (song: FoundSong) => {
-    setSavedIds((current) => new Set(current).add(song.spotify_track_id));
+  const isSaved = (song: FoundSong) => savedChanges.get(song.spotify_track_id) ?? song.saved;
+
+  const setSaved = (song: FoundSong, saved: boolean) =>
+    setSavedChanges((current) => new Map(current).set(song.spotify_track_id, saved));
+
+  /** The same button keeps a song and takes it out again. */
+  const toggleSaved = async (song: FoundSong) => {
+    const wasSaved = isSaved(song);
+    if (!wasSaved && song.in_library) {
+      Alert.alert(
+        "Already in your playlists",
+        "This song is in one of your own playlists. It can be removed there.",
+      );
+      return;
+    }
+    setSaved(song, !wasSaved);
     try {
-      await saveSong(song.spotify_track_id);
+      if (wasSaved) {
+        await removeSavedSong(song.spotify_track_id);
+      } else {
+        const { playlist_id } = await saveSong(song.spotify_track_id);
+        // Home opens on the playlist of found songs, where the song now is.
+        await setSelectedPlaylistId(playlist_id);
+      }
     } catch {
-      setSavedIds((current) => {
-        const next = new Set(current);
-        next.delete(song.spotify_track_id);
-        return next;
-      });
-      Alert.alert("Could not save the song", "Check your connection and try again.");
+      setSaved(song, wasSaved);
+      Alert.alert(
+        wasSaved ? "Could not remove the song" : "Could not save the song",
+        "Check your connection and try again.",
+      );
     }
   };
 
@@ -212,6 +247,7 @@ export default function FindSongsScreen() {
     (song) => !droppedIds.has(song.spotify_track_id),
   );
   const isLoading = trimmed ? isSearching && results === null : popular === null;
+  const keptShown = kept.filter((song) => !droppedIds.has(song.spotify_track_id));
 
   return (
     <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
@@ -258,6 +294,21 @@ export default function FindSongsScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
+        {!trimmed && keptShown.length > 0 ? (
+          <View className="mb-4">
+            <Text className="mb-4 text-[17px] font-bold text-white">Your found songs</Text>
+            {keptShown.map((song) => (
+              <SongRow
+                key={song.spotify_track_id}
+                song={song}
+                isOpening={openingId === song.spotify_track_id}
+                isSaved={isSaved(song)}
+                onOpen={() => open(song)}
+                onToggleSaved={() => toggleSaved(song)}
+              />
+            ))}
+          </View>
+        ) : null}
         {!trimmed ? (
           <Text className="mb-4 text-[17px] font-bold text-white">Popular songs to start with</Text>
         ) : null}
@@ -271,9 +322,9 @@ export default function FindSongsScreen() {
               key={song.spotify_track_id}
               song={song}
               isOpening={openingId === song.spotify_track_id}
-              isSaved={song.in_library || savedIds.has(song.spotify_track_id)}
+              isSaved={isSaved(song)}
               onOpen={() => open(song)}
-              onSave={() => save(song)}
+              onToggleSaved={() => toggleSaved(song)}
             />
           ))
         ) : (
