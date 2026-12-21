@@ -279,7 +279,11 @@ export default function TrackDetailScreen() {
     if (follow.playing) {
       follow.onToggle(); // not two players at once
     }
-    if (!(await openInStreaming(musicService, spotifyTrackId))) {
+    const words = {
+      name: trackName === "Song" ? null : trackName,
+      artist: artistName === "Artist" ? null : artistName,
+    };
+    if (!(await openInStreaming(musicService, spotifyTrackId, words))) {
       Alert.alert(
         `Could not open ${streaming.name}`,
         "This song could not be found there, or the app could not be opened.",
