@@ -147,6 +147,16 @@ Re-login with consent if scopes were added:
 http://127.0.0.1:8000/auth/spotify/login?consent=true&redirect_uri=acme://auth/callback
 ```
 
+## Public web pages
+
+Served by the API itself, for the app stores and the sign-in providers to link to:
+
+- `/` — home page: what Mimic is and what it reads from each music service
+- `/privacy` — privacy policy
+- `/terms` — terms of service
+- `/copyright` — credits, and how a rights holder asks for lyrics to be removed
+- `/health` — a one-line status answer
+
 ## Database schema
 
 | Table | Purpose |
