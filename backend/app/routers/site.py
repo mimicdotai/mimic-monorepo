@@ -1,5 +1,6 @@
 """Public web pages served next to the API (home page, privacy policy, terms, copyright)."""
 
+import re
 import uuid
 from html import escape
 from typing import Annotated
@@ -157,7 +158,7 @@ def render_privacy_page(support_email: str | None) -> str:
     )
 
 
-@router.get("/privacy", response_class=HTMLResponse)
+@router.api_route("/privacy", methods=["GET", "HEAD"], response_class=HTMLResponse)
 def privacy_policy() -> HTMLResponse:
     return HTMLResponse(render_privacy_page(get_settings().support_email))
 
@@ -470,7 +471,7 @@ def render_copyright_page(support_email: str | None) -> str:
     return _COPYRIGHT_PAGE.replace("__UPDATED__", "5 December 2026").replace("__CONTACT__", contact)
 
 
-@router.get("/copyright", response_class=HTMLResponse)
+@router.api_route("/copyright", methods=["GET", "HEAD"], response_class=HTMLResponse)
 def copyright_page() -> HTMLResponse:
     return HTMLResponse(render_copyright_page(get_settings().support_email))
 
@@ -499,11 +500,11 @@ _FOOTER = (
 )
 
 
-def _page(title: str, body: str) -> str:
+def _page(title: str, body: str, *, head: str = "") -> str:
     return (
         '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"<title>{escape(title)}</title>\n{_STYLE}\n</head>\n<body>\n<main>\n"
+        f"<title>{escape(title)}</title>\n{head}{_STYLE}\n</head>\n<body>\n<main>\n"
         f'<span class="brand">Mimic</span>\n{body}\n{_FOOTER}\n</main>\n</body>\n</html>\n'
     )
 
@@ -615,10 +616,29 @@ using Mimic after a change, the new terms apply.</p>
 TERMS_UPDATED = "20 December 2026"
 
 
-def render_home_page(support_email: str | None) -> str:
+def _site_verification_code(raw: str | None) -> str | None:
+    """The code alone, whether the variable holds the code or the whole tag Google shows."""
+    value = (raw or "").strip()
+    found = re.search(r'content="([^"]+)"', value)
+    if found:
+        value = found.group(1)
+    return value if re.fullmatch(r"[A-Za-z0-9_-]{10,100}", value) else None
+
+
+def render_home_page(support_email: str | None, site_verification: str | None = None) -> str:
     link = _contact_link(support_email)
     contact = f"Questions or feedback: {link}." if link else "Send feedback from <strong>Settings</strong> in the app."
-    return _page("Mimic: learn a language from the songs you love", _HOME_BODY.replace("__CONTACT__", contact))
+    code = _site_verification_code(site_verification)
+    head = f'<meta name="google-site-verification" content="{code}">\n' if code else ""
+    head += (
+        '<meta name="description" content="Mimic is a language-learning app that teaches through '
+        'the lyrics of the songs in your own playlists.">\n'
+    )
+    return _page(
+        "Mimic: learn a language from the songs you love",
+        _HOME_BODY.replace("__CONTACT__", contact),
+        head=head,
+    )
 
 
 def render_terms_page(support_email: str | None) -> str:
@@ -628,11 +648,18 @@ def render_terms_page(support_email: str | None) -> str:
     return _page("Mimic Terms of Service", body)
 
 
-@router.get("/", response_class=HTMLResponse)
+@router.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse)
 def home_page() -> HTMLResponse:
-    return HTMLResponse(render_home_page(get_settings().support_email))
+    settings = get_settings()
+    return HTMLResponse(render_home_page(settings.support_email, settings.google_site_verification))
 
 
-@router.get("/terms", response_class=HTMLResponse)
+@router.api_route("/terms", methods=["GET", "HEAD"], response_class=HTMLResponse)
 def terms_page() -> HTMLResponse:
     return HTMLResponse(render_terms_page(get_settings().support_email))
+
+
+@router.api_route("/robots.txt", methods=["GET", "HEAD"])
+def robots() -> Response:
+    # The pages are public; everything else on this address is the app's API.
+    return Response("User-agent: *\nAllow: /\n", media_type="text/plain")

@@ -122,6 +122,9 @@ class Settings(BaseSettings):
     # "Web application" OAuth client in the Google Cloud console.
     google_client_id: str | None = None
     google_client_secret: str | None = None
+    # The code Google Search Console gives to prove the website is ours ("HTML tag" method: the
+    # value of content="..."). Not a secret. Shown on the home page so Google can read it.
+    google_site_verification: str | None = None
 
     @property
     def google_configured(self) -> bool:
