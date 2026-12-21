@@ -78,3 +78,30 @@ def test_chinese_words_are_rated_by_how_plain_their_dictionary_entry_is() -> Non
     assert chinese_word_ease("Baby") is None
     tokens = {token.text: token for token in tokenize_chinese_line("我看月亮, Baby")}
     assert tokens["月亮"].ease == "clear" and tokens["Baby"].ease is None and tokens[","].ease is None
+
+
+def test_a_word_comes_before_a_name_an_abbreviation_or_a_sound() -> None:
+    # The sweep of common words found these led by what the dictionary happens to list first.
+    assert lookup_chinese("日").first_sense == "sun"  # was "abbr. for 日本, Japan"
+    assert lookup_chinese("中").first_sense == "within"  # was "China"
+    assert lookup_chinese("新").first_sense == "new"  # was "abbr. for Xinjiang or Singapore"
+    assert lookup_chinese("美").first_sense == "beautiful"  # was "the Americas (abbr. for 美洲)"
+    assert lookup_chinese("夏").first_sense == "summer"  # was "the Xia or Hsia dynasty"
+    assert lookup_chinese("当").first_sense == "to be"  # was "dong", the sound of a bell
+    # A word that is only a name, or only a sound, keeps its meaning.
+    assert lookup_chinese("中国").first_sense == "China"
+    assert lookup_chinese("当当").first_sense == "ding dong"
+    assert lookup_chinese("我").first_sense == "I"
+
+
+def test_two_characters_the_dictionary_lacks_are_split_at_a_small_word_of_grammar() -> None:
+    # 一个, 很大, 看着, 脸上 and 不敢 had no dictionary entry at all: tapping them found nothing.
+    line = "我看着你的脸上有一个很大的梦想谁都不敢说"
+    words = [token.text for token in tokenize_chinese_line(line)]
+    assert "".join(words) == line
+    for pair in ("看着", "脸上", "一个", "很大", "不敢"):
+        assert pair not in words
+        assert all(piece in words and lookup_chinese(piece) is not None for piece in pair)
+    # A pair the dictionary knows stays one word, and so does one with no word of grammar in it.
+    assert "梦想" in words
+    assert [token.text for token in tokenize_chinese_line("来说")] == ["来说"]
