@@ -292,6 +292,7 @@ export default function TrackDetailScreen() {
   const showSongButtons =
     activeTab === "lyrics" && !isLoading && !loadError && stanzas.length > 0 && Boolean(spotifyTrackId);
   const songButtonsPinned = showSongButtons && follow.available && follow.playing;
+  const tabs = <SongDetailTabs activeTab={activeTab} onTabChange={setActiveTab} />;
   const songButtons = (
     <View className="flex-row items-stretch">
       {follow.available ? (
@@ -356,11 +357,10 @@ export default function TrackDetailScreen() {
         </Pressable>
       </View>
 
-      <View className="px-4">
-        <SongDetailTabs activeTab={activeTab} onTabChange={setActiveTab} />
-      </View>
+      {/* The tabs scroll away with the page; they only sit here while there is no page to scroll. */}
+      {isLoading || loadError ? <View className="px-4">{tabs}</View> : null}
 
-      {songButtonsPinned ? <View className="px-4 pt-3">{songButtons}</View> : null}
+      {songButtonsPinned ? <View className="px-4 pb-3">{songButtons}</View> : null}
 
       {isLoading ? (
         <View className="flex-1 items-center justify-center">
@@ -380,18 +380,16 @@ export default function TrackDetailScreen() {
         </View>
       ) : (
         <ScrollView
-          className="flex-1 px-4 pt-6"
+          className="flex-1 px-4"
           contentContainerClassName="pb-6"
           showsVerticalScrollIndicator={false}
           ref={scrollLock.scrollRef}
           scrollEnabled={scrollLock.scrollEnabled}
         >
+          <View className="mb-6">{tabs}</View>
           {activeTab === "lyrics" ? (
             stanzas.length > 0 ? (
               <View onLayout={onLyricsLayout}>
-                {showSongButtons && !songButtonsPinned ? (
-                  <View className="mb-6">{songButtons}</View>
-                ) : null}
                 {showLyricsHelp ? (
                   <Text className="mb-6 text-[16px] leading-7 text-[#888888]">
                     Tap a word to select it. Press and hold, then drag, to select
@@ -401,6 +399,9 @@ export default function TrackDetailScreen() {
                   </Text>
                 ) : null}
 
+                {showSongButtons && !songButtonsPinned ? (
+                  <View className="mb-3">{songButtons}</View>
+                ) : null}
                 {spotifyTrackId ? (
                   <AddKeyWordsButton
                     spotifyTrackId={spotifyTrackId}
