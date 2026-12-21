@@ -22,6 +22,9 @@ type LineTokens = ReadonlyMap<string, LyricWordToken[]>;
 const tokenCache = new Map<string, LineTokens>();
 const romanizationCache = new Map<string, ReadonlyMap<string, string>>();
 
+// How long to wait before asking again after a failed request, per retry.
+const RETRY_DELAYS_MS = [2000, 5000, 10000, 20000];
+
 // Looking the same word up again costs a dictionary and a translator request each time.
 const matchCache = new Map<string, WordMatch>();
 const MATCH_CACHE_LIMIT = 300;
@@ -83,22 +86,34 @@ export function useLyricWordTools({
       return;
     }
     let cancelled = false;
-    fetchLyricsRomanization(spotifyTrackId)
-      .then((response) => {
-        const map = new Map<string, string>();
-        for (const line of response.lines) {
-          map.set(line.source, line.text);
-        }
-        romanizationCache.set(spotifyTrackId, map);
-        if (!cancelled) {
-          setRomanizations(map);
-        }
-      })
-      .catch(() => {
-        // An older server, or no connection: the lyrics are shown without it.
-      });
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let tries = 0;
+    const ask = () => {
+      tries += 1;
+      fetchLyricsRomanization(spotifyTrackId)
+        .then((response) => {
+          const map = new Map<string, string>();
+          for (const line of response.lines) {
+            map.set(line.source, line.text);
+          }
+          romanizationCache.set(spotifyTrackId, map);
+          if (!cancelled) {
+            setRomanizations(map);
+          }
+        })
+        .catch(() => {
+          // The lyrics are shown without it meanwhile; a failed request is asked again.
+          if (!cancelled && tries < RETRY_DELAYS_MS.length + 1) {
+            timer = setTimeout(ask, RETRY_DELAYS_MS[tries - 1]);
+          }
+        });
+    };
+    ask();
     return () => {
       cancelled = true;
+      if (timer) {
+        clearTimeout(timer);
+      }
     };
   }, [spotifyTrackId, hasLyrics, normalizedLanguage]);
 
@@ -114,22 +129,35 @@ export function useLyricWordTools({
     }
 
     let cancelled = false;
-    fetchLyricsTokens(spotifyTrackId)
-      .then((response) => {
-        const map = new Map<string, LyricWordToken[]>();
-        for (const line of response.lines) {
-          map.set(line.source, line.tokens);
-        }
-        tokenCache.set(spotifyTrackId, map);
-        if (!cancelled) {
-          setLineTokens(map);
-        }
-      })
-      .catch(() => {
-        // The lyrics still work with the built-in word splitting.
-      });
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let tries = 0;
+    const ask = () => {
+      tries += 1;
+      fetchLyricsTokens(spotifyTrackId)
+        .then((response) => {
+          const map = new Map<string, LyricWordToken[]>();
+          for (const line of response.lines) {
+            map.set(line.source, line.tokens);
+          }
+          tokenCache.set(spotifyTrackId, map);
+          if (!cancelled) {
+            setLineTokens(map);
+          }
+        })
+        .catch(() => {
+          // The lyrics still work with the built-in word splitting, but without the word
+          // colours, so a failed request (a slow or restarting server) is asked again.
+          if (!cancelled && tries < RETRY_DELAYS_MS.length + 1) {
+            timer = setTimeout(ask, RETRY_DELAYS_MS[tries - 1]);
+          }
+        });
+    };
+    ask();
     return () => {
       cancelled = true;
+      if (timer) {
+        clearTimeout(timer);
+      }
     };
   }, [spotifyTrackId, hasLyrics, normalizedLanguage]);
 

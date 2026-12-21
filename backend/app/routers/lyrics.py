@@ -243,10 +243,13 @@ async def get_track_lyrics_tokens(
     lyrics = result.scalar_one_or_none()
     if lyrics is None or not lyrics.lyrics_body:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lyrics not found")
+    # Off the event loop: splitting a whole song (and loading the dictionary the first time
+    # after a restart) would otherwise hold up every other request meanwhile.
+    lines = await run_in_threadpool(tokenize_lyrics, lyrics.lyrics_body, lyrics.lyrics_language)
     return LyricsTokensResponse(
         spotify_track_id=lyrics.spotify_track_id,
         language=lyrics.lyrics_language,
-        lines=[LyricLineTokens(**line) for line in tokenize_lyrics(lyrics.lyrics_body, lyrics.lyrics_language)],
+        lines=[LyricLineTokens(**line) for line in lines],
     )
 
 
@@ -313,7 +316,7 @@ async def get_track_word_types(
     language = (lyrics.lyrics_language or "").strip().lower()
     if language == "ja":
         # Ratings only, by dictionary form: the class of each word comes with the tokens.
-        keys = japanese_word_keys(lyrics.lyrics_body)
+        keys = await run_in_threadpool(japanese_word_keys, lyrics.lyrics_body)
     elif language in LANGUAGE_SECTIONS:
         keys = lyric_word_keys(lyrics.lyrics_body)
     else:
