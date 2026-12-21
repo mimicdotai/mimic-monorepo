@@ -9,12 +9,17 @@ export type FoundSong = {
   duration_ms: number | null;
   /** False: lyrics have not been looked up yet; `prepareSong` does that. */
   has_lyrics: boolean;
+  /** In one of the learner's playlists other than the one of found songs. */
   in_library: boolean;
+  /** In the learner's playlist of found songs, where it can be taken out again. */
+  saved: boolean;
 };
 
 export type FoundSongs = {
   language: string;
   songs: FoundSong[];
+  /** With the popular songs: the ones the learner has kept from searching. */
+  found?: FoundSong[];
 };
 
 export type PrepareStatus =
@@ -50,4 +55,11 @@ export function saveSong(
     `/songs/${encodeURIComponent(spotifyTrackId)}/save`,
     { method: "POST" },
   );
+}
+
+/** Takes the song out of the learner's playlist of found songs. */
+export function removeSavedSong(spotifyTrackId: string): Promise<void> {
+  return apiFetch<void>(`/songs/${encodeURIComponent(spotifyTrackId)}/save`, {
+    method: "DELETE",
+  });
 }

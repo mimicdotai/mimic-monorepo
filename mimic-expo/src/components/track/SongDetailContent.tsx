@@ -249,12 +249,42 @@ type TappableLyricsProps = {
   wordEase?: WordKinds | null;
   /** Playing the song with the line being sung lit up, where the song can be played. */
   follow?: FollowAlong;
+  /** The play button is shown by the page itself (kept in view above the lyrics). */
+  followButtonOutside?: boolean;
   /** A line to open the lyrics at, and the word in it to select (from the dictionary). */
   focus?: { lineId: string; word: string } | null;
   /** The song's title, shown above the first line, and its translation when shown. */
   title?: string | null;
   titleTranslation?: string | null;
 };
+
+/** Plays the song with the line being sung lit up, or stops it. */
+export function FollowButton({ follow }: { follow: FollowAlong }) {
+  return (
+    <Pressable
+      className={`flex-row items-center justify-center border py-3 active:opacity-70 ${
+        follow.playing ? "border-[#1DB954]" : "border-white"
+      }`}
+      onPress={follow.onToggle}
+      accessibilityRole="button"
+      accessibilityLabel={follow.playing ? "Stop the song" : "Play the song and follow the lyrics"}
+    >
+      <FontAwesome5
+        name={follow.playing ? "stop" : "play"}
+        size={13}
+        color={follow.playing ? "#1DB954" : "#ffffff"}
+      />
+      <Text
+        className={`ml-3 text-[15px] font-bold ${
+          follow.playing ? "text-[#1DB954]" : "text-white"
+        }`}
+        numberOfLines={1}
+      >
+        {follow.playing ? "Stop" : "Play and follow along"}
+      </Text>
+    </Pressable>
+  );
+}
 
 export function TappableLyrics({
   stanzas,
@@ -272,6 +302,7 @@ export function TappableLyrics({
   wordKinds,
   wordEase,
   follow,
+  followButtonOutside = false,
   focus,
   title,
   titleTranslation,
@@ -382,28 +413,10 @@ export function TappableLyrics({
         rootY.current = event.nativeEvent.layout.y;
       }}
     >
-      {follow?.available ? (
-        <Pressable
-          className={`mb-5 flex-row items-center justify-center border py-3 active:opacity-70 ${
-            follow.playing ? "border-[#1DB954]" : "border-white"
-          }`}
-          onPress={follow.onToggle}
-          accessibilityRole="button"
-          accessibilityLabel={follow.playing ? "Stop the song" : "Play the song and follow the lyrics"}
-        >
-          <FontAwesome5
-            name={follow.playing ? "stop" : "play"}
-            size={13}
-            color={follow.playing ? "#1DB954" : "#ffffff"}
-          />
-          <Text
-            className={`ml-3 text-[15px] font-bold ${
-              follow.playing ? "text-[#1DB954]" : "text-white"
-            }`}
-          >
-            {follow.playing ? "Stop" : "Play and follow along"}
-          </Text>
-        </Pressable>
+      {follow?.available && !followButtonOutside ? (
+        <View className="mb-5">
+          <FollowButton follow={follow} />
+        </View>
       ) : null}
       {hasRomanizations ? (
         <View className="mb-5 flex-row items-center justify-between border border-[#333333] px-3 py-2">

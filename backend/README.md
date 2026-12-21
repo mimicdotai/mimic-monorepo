@@ -155,10 +155,12 @@ study language.
 - `GET /songs/search?q=` — songs with lyrics in the language whose title or artist holds the
   text. Mimic's own collection is searched first; with few results, Apple Music or Spotify is
   asked as well, and those songs come back with `has_lyrics: false` until looked up.
-- `GET /songs/popular` — songs to start from that the learner does not have yet.
+- `GET /songs/popular` — songs to start from that the learner does not have yet, and in
+  `found` the songs kept from earlier searches.
 - `POST /songs/{id}/prepare` — looks the lyrics up if needed; answers `ready`, `no_lyrics`,
   `other_language`, `unknown_song` or `try_again`.
 - `POST /songs/{id}/save` — adds the song to the learner's "Found songs" playlist.
+- `DELETE /songs/{id}/save` — takes it out again; the playlist goes with its last song.
 
 ## Public web pages
 

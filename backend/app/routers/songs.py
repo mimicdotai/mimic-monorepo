@@ -26,11 +26,14 @@ class SongResponse(BaseModel):
     duration_ms: int | None = None
     has_lyrics: bool = True
     in_library: bool = False
+    saved: bool = False
 
 
 class SongsResponse(BaseModel):
     language: str
     songs: list[SongResponse]
+    # With the popular songs: the ones the learner has kept from searching.
+    found: list[SongResponse] = []
 
 
 class PrepareResponse(BaseModel):
@@ -85,7 +88,10 @@ async def popular_songs(
     songs = await song_search.popular(session, current_user, language, limit)
     if len(songs) < FEW_POPULAR:
         background_tasks.add_task(song_discovery.discover_task, current_user.id, language)
-    return _response(language, songs)
+    response = _response(language, songs)
+    kept = await song_search.found_songs(session, current_user, language)
+    response.found = [SongResponse(**vars(song)) for song in kept]
+    return response
 
 
 @router.post("/{spotify_track_id}/prepare", response_model=PrepareResponse)
@@ -111,3 +117,14 @@ async def save_song(
     if playlist is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Song not found")
     return SaveSongResponse(playlist_id=playlist.id, playlist_name=playlist.name)
+
+
+@router.delete("/{spotify_track_id}/save", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_saved_song(
+    spotify_track_id: str,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    """Take a song out of the learner's playlist of found songs."""
+    language = _study_language(current_user)
+    await song_search.remove_song(session, current_user, language, spotify_track_id)
