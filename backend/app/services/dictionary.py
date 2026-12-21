@@ -659,6 +659,33 @@ async def _wiktionary_page(client: httpx.AsyncClient, title: str) -> object | No
     return response.json()
 
 
+async def _base_entry(client: httpx.AsyncClient, base: str, language: str, seen: set[str]) -> tuple[str, WordEntry] | None:
+    """The word a form points at, with its meaning: (dictionary form, entry).
+
+    Where that word is itself only a form ("dies": another form of "dieses", which is a form
+    of "dieser"), the word it points at is taken, one step further and no more.
+    """
+    for _ in range(2):
+        if base.lower() in seen:
+            return None
+        seen.add(base.lower())
+        entry = await _page_entry(client, base, language)
+        checked = fixed_meaning(base, language)
+        if checked is not None:
+            # The word it is a form of is one whose meaning was checked by hand.
+            senses = tuple(checked[0].split("; "))
+            rest = () if entry is None or entry.only_points else entry.glosses
+            return base, WordEntry(meaning=checked[0], source=CHECKED_BY_HAND, glosses=(*senses, *rest)[:MAX_GLOSSES])
+        if entry is None:
+            return None
+        if not entry.only_points:
+            return base, entry
+        if not entry.points_to:
+            return None
+        base = entry.points_to[0]
+    return None
+
+
 async def _followed(client: httpx.AsyncClient, pointer: WordEntry, title: str, language: str) -> WordEntry:
     """The entry with the words it is a form of looked up.
 
@@ -668,21 +695,22 @@ async def _followed(client: httpx.AsyncClient, pointer: WordEntry, title: str, l
     "få"): the line a word is sung in chooses between them.
     """
     found: list[WordEntry] = []
+    seen = {title.lower()}
     for base, said in zip(pointer.points_to, pointer.points_as, strict=False):
-        if base.lower() == title.lower():
-            continue
-        entry = await _page_entry(client, base, language)
-        checked = fixed_meaning(base, language)
-        if checked is not None:
-            # The word it is a form of is one whose meaning was checked by hand.
-            senses = tuple(checked[0].split("; "))
-            rest = () if entry is None or entry.only_points else entry.glosses
-            entry = WordEntry(meaning=checked[0], source=CHECKED_BY_HAND, glosses=(*senses, *rest)[:MAX_GLOSSES])
-        if entry is None or entry.only_points:
-            continue  # the other word is not there, or is itself only a form
+        reached = await _base_entry(client, base, language, seen)
+        if reached is None:
+            continue  # the other word is not there, or leads nowhere
+        lemma, entry = reached
         found.append(
             replace(
-                entry, dictionary_form=base, form_of=said or f"form of {base}", alternatives=(), points_to=(), points_as=()
+                entry,
+                dictionary_form=lemma,
+                form_of=(said or f"form of {base}") if lemma == base else f"form of {lemma}",
+                alternatives=(),
+                points_to=(),
+                points_as=(),
+                points_first=False,
+                only_points=False,
             )
         )
     own = replace(pointer, points_to=(), points_as=())

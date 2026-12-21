@@ -329,16 +329,6 @@ def test_a_pointer_whose_word_cannot_be_found_stays_as_it_is() -> None:
     entry = look_up(pages, "chats", "fr")
     assert entry.meaning == "plural of chat"
     assert entry.only_points
-    # A pointer at a page that is itself only a pointer is not followed further.
-    pages = Pages(
-        {
-            "a": page("fr", "French", ("Noun", [form_of("plural of", "b", "fr")])),
-            "b": page("fr", "French", ("Noun", [form_of("alternative form of", "c", "fr")])),
-            "c": page("fr", "French", ("Noun", [link("sea")])),
-        }
-    )
-    assert look_up(pages, "a", "fr").meaning == "plural of b"
-    assert pages.asked == ["a", "b"]
 
 
 def test_a_page_too_long_to_be_one_page_is_read_where_the_language_was_moved() -> None:
@@ -495,3 +485,35 @@ def test_a_busy_dictionary_is_an_error_not_a_missing_word() -> None:
         assert refused.response.status_code == 429
     else:
         raise AssertionError("a refused request must not read as: no such word")
+
+
+def test_a_form_of_a_form_is_followed_one_step_further() -> None:
+    # German "dies": another form of "dieses", which is itself only a form of "dieser".
+    pages = Pages(
+        {
+            "dies": page("de", "German", ("Pronoun", [form_of("alternative form of", "dieses", "de")])),
+            "dieses": page("de", "German", ("Pronoun", [form_of("nominative neuter singular of", "dieser", "de")])),
+            "dieser": page("de", "German", ("Pronoun", [link("this") + ", " + link("that")])),
+        }
+    )
+    entry = look_up(pages, "dies", "de")
+    assert (entry.meaning, entry.dictionary_form, entry.form_of) == ("this, that", "dieser", "form of dieser")
+    assert pages.asked == ["dies", "dieses", "dieser"]
+    # Two steps and no more, and never round in a circle.
+    chain = {
+        "a1": page("de", "German", ("Noun", [form_of("plural of", "b1", "de")])),
+        "b1": page("de", "German", ("Noun", [form_of("plural of", "c1", "de")])),
+        "c1": page("de", "German", ("Noun", [form_of("plural of", "d1", "de")])),
+        "d1": page("de", "German", ("Noun", [link("end")])),
+    }
+    pages = Pages(chain)
+    assert look_up(pages, "a1", "de").meaning == "plural of b1"
+    assert pages.asked == ["a1", "b1", "c1"]
+    circle = Pages(
+        {
+            "x1": page("de", "German", ("Noun", [form_of("plural of", "y1", "de")])),
+            "y1": page("de", "German", ("Noun", [form_of("plural of", "x1", "de")])),
+        }
+    )
+    assert look_up(circle, "x1", "de").meaning == "plural of y1"
+    assert circle.asked == ["x1", "y1"]
