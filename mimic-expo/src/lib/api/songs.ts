@@ -1,0 +1,53 @@
+import { apiFetch } from "./client";
+
+/** A song found by searching, or offered as a popular one. */
+export type FoundSong = {
+  spotify_track_id: string;
+  name: string;
+  artists: string[];
+  album_name: string | null;
+  duration_ms: number | null;
+  /** False: lyrics have not been looked up yet; `prepareSong` does that. */
+  has_lyrics: boolean;
+  in_library: boolean;
+};
+
+export type FoundSongs = {
+  language: string;
+  songs: FoundSong[];
+};
+
+export type PrepareStatus =
+  | "ready"
+  | "no_lyrics"
+  | "other_language"
+  | "unknown_song"
+  | "try_again";
+
+/** Songs in the study language whose title or artist holds what was typed. */
+export function searchSongs(query: string): Promise<FoundSongs> {
+  return apiFetch<FoundSongs>(`/songs/search?q=${encodeURIComponent(query)}`);
+}
+
+/** Songs with lyrics in the study language that the learner does not have yet. */
+export function fetchPopularSongs(): Promise<FoundSongs> {
+  return apiFetch<FoundSongs>("/songs/popular");
+}
+
+/** Looks the song's lyrics up if needed and says whether it can be studied. */
+export function prepareSong(spotifyTrackId: string): Promise<{ status: PrepareStatus }> {
+  return apiFetch<{ status: PrepareStatus }>(
+    `/songs/${encodeURIComponent(spotifyTrackId)}/prepare`,
+    { method: "POST" },
+  );
+}
+
+/** Keeps the song in the learner's playlist of found songs. */
+export function saveSong(
+  spotifyTrackId: string,
+): Promise<{ playlist_id: string; playlist_name: string }> {
+  return apiFetch<{ playlist_id: string; playlist_name: string }>(
+    `/songs/${encodeURIComponent(spotifyTrackId)}/save`,
+    { method: "POST" },
+  );
+}

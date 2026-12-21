@@ -421,6 +421,11 @@ async def apple_music_song(
         select(PlaylistTrack).where(PlaylistTrack.spotify_track_id == spotify_track_id).limit(1)
     )
     if track is None:
+        # A song opened from search or the charts, in nobody's playlist yet.
+        from app.db.models import DiscoveredSong
+
+        track = await session.get(DiscoveredSong, spotify_track_id)
+    if track is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Track not found")
     storefront = await session.scalar(
         select(AppleMusicCredential.storefront).where(AppleMusicCredential.user_id == current_user.id)
