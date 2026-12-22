@@ -79,6 +79,13 @@ class Dictionary:
 
     async def get(self, url: str, *, params: dict | None = None, headers: dict | None = None) -> httpx.Response:
         request = httpx.Request("GET", url)
+        if params and "titles" in params:
+            # Which of these words there is a page for (asked of a Korean word).
+            there = [
+                {"title": title} if isinstance(self.pages.get(title), dict) else {"title": title, "missing": True}
+                for title in params["titles"].split("|")
+            ]
+            return httpx.Response(200, json={"query": {"pages": there}}, request=request)
         if params:
             self.asked.append(params["keyword"])
             return httpx.Response(200, json=self.searches.get(params["keyword"], {"data": []}), request=request)

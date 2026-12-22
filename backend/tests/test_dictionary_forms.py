@@ -5,6 +5,7 @@ from app.services.dictionary_forms import base_forms, choose_base
 
 KO_NOUN = "==Korean==\n===Noun===\n{{ko-noun}}\n# [[word]]\n"
 KO_VERB = "==Korean==\n===Verb===\n{{ko-verb}}\n# to [[walk]]\n"
+KO_PRONOUN = "==Korean==\n===Pronoun===\n{{ko-pronoun}}\n# [[we]]\n"
 
 
 def test_a_korean_particle_comes_off_when_the_dictionary_knows_the_word_without_it():
@@ -22,6 +23,43 @@ def test_a_verb_form_that_ends_like_a_particle_is_left_alone():
     assert choose_base("걸어가", {"걸어": KO_VERB}) == "걸어가"
     assert choose_base("사랑하는", {}) == "사랑하는"
     assert choose_base("사랑하고", {"사랑": KO_NOUN}) == "사랑하고"
+
+
+def test_a_korean_verb_form_that_looks_like_a_noun_with_a_particle_is_left_alone():
+    # 우는 is 울다 (to cry) with 는, though the dictionary has a page for the syllable 우.
+    assert choose_base("우는", {"우": KO_NOUN, "울다": KO_VERB}) == "우는"
+    assert choose_base("가는", {"가": KO_NOUN, "가다": KO_VERB}) == "가는"
+    # 자라고 is 자라다 (to grow) with 고 before it is 자 (a ruler) with 라고.
+    assert choose_base("자라고", {"자": KO_NOUN, "자라다": KO_VERB}) == "자라고"
+    assert choose_base("가지는", {"가지": KO_NOUN, "가지다": KO_VERB}) == "가지는"
+    # Without the verb in the dictionary, the particle comes off as before.
+    assert choose_base("가지는", {"가지": KO_NOUN}) == "가지"
+
+
+def test_a_korean_noun_sung_all_the_time_still_loses_its_particle():
+    assert choose_base("비는", {"비": KO_NOUN, "빌다": KO_VERB}) == "비"
+    assert choose_base("나를", {"나": KO_PRONOUN, "나르다": KO_VERB}) == "나"
+
+
+def test_a_particle_shortened_onto_a_korean_word_comes_off():
+    assert choose_base("우린", {"우리": KO_PRONOUN}) == "우리"
+    assert choose_base("노랠", {"노래": KO_NOUN}) == "노래"
+    assert choose_base("배운", {"배우": KO_NOUN, "배우다": KO_VERB}) == "배운"  # learned, and no actor
+
+
+def test_verbs_are_asked_about_only_for_a_word_that_could_lose_a_particle(monkeypatch):
+    dictionary_forms._cache.clear()
+    asked: list[str] = []
+
+    async def fake_fetch(titles):
+        asked.extend(titles)
+        return {"우": KO_NOUN, "울다": KO_VERB}, set(titles)
+
+    monkeypatch.setattr(dictionary_forms, "_fetch_all", fake_fetch)
+    assert asyncio.run(base_forms(["우는", "사랑했어요"], "ko")) == {"우는": "우는", "사랑했어요": "사랑했어요"}
+    assert "울다" in asked and "우" in asked
+    assert [title for title in asked if title.startswith("사랑")] == ["사랑했어요"]
+    dictionary_forms._cache.clear()
 
 
 def test_a_page_that_only_points_at_another_word_gives_that_word():

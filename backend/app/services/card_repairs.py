@@ -35,7 +35,6 @@ from app.db.models import CardRepair, Flashcard
 from app.services import meaning_checks
 from app.services.dictionary import (
     CHECKED_BY_HAND,
-    KOREAN_PARTICLES,
     REQUEST_TIMEOUT_SECONDS,
     WIKTIONARY_LANGUAGE_KEYS,
     WordEntry,
@@ -122,12 +121,20 @@ def first_definition_then(payload: object, language: str) -> str | None:
     return None
 
 
+# The Korean particles the old reading took off a word, in its order. Kept here as they were:
+# the list the dictionary reads by has grown since.
+_PARTICLES_THEN = (
+    "에서는", "에게서", "으로는", "이라고", "에서", "에게", "한테", "으로", "이랑", "처럼", "까지", "부터", "보다",
+    "마다", "라고", "하고", "은", "는", "이", "가", "을", "를", "의", "에", "도", "로", "와", "과", "만", "랑", "야",
+)
+
+
 def spellings_then(word: str, language: str) -> list[str]:
     """The pages the old reading asked for, in its order. The first one with a definition
     was the answer."""
     spellings = [word] if word == word.lower() else [word, word.lower()]
     if language == "ko":
-        stems = [word[: -len(end)] for end in KOREAN_PARTICLES if word.endswith(end) and len(word) > len(end)]
+        stems = [word[: -len(end)] for end in _PARTICLES_THEN if word.endswith(end) and len(word) > len(end)]
         spellings += stems[:3]
     elif language == "de" and word[:1].islower():
         spellings.append(word.capitalize())

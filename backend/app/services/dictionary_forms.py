@@ -3,13 +3,21 @@
 Korean writes particles onto the end of a word (낭만 + 을), Nepali its postpositions
 (घर + मा), and Turkish and Finnish their case endings (ev + de, talo + ssa). A card is
 titled with the word itself, so the ending comes off when the dictionary says what the word
-is without it. Only nouns and pronouns are changed: a verb stays as it is sung.
+is without it. Only nouns and pronouns are changed: a verb stays as it is sung, and the
+card names its dictionary form in a note.
 """
 
 import logging
 import re
 
-from app.services.dictionary import KOREAN_PARTICLES
+from app.services.korean import (
+    KOREAN_PARTICLES,
+    NounReading,
+    korean_particle_fits,
+    likely_first,
+    noun_readings,
+    verb_readings,
+)
 from app.services.word_types import LANGUAGE_SECTIONS, _fetch_all, parse_word_class
 
 logger = logging.getLogger(__name__)
@@ -18,6 +26,7 @@ BASE_FORM_LANGUAGES = frozenset({"ko", "ne", "tr", "fi"})
 
 # Only words that take such endings: a verb form that happens to end like one is left alone.
 _TAKES_ENDINGS = frozenset({"noun", "pronoun", "proper noun", "numeral"})
+_VERBS = frozenset({"verb", "adjective"})
 
 # Endings tried when the dictionary has no page for the word as sung, longest first.
 _NEPALI_ENDINGS = (
@@ -41,12 +50,6 @@ _ENDINGS = {
     "tr": _TURKISH_ENDINGS,
     "fi": _FINNISH_ENDINGS,
 }
-# Korean particles that only follow a word ending in a consonant, or only one ending in a vowel.
-# "말라고" is therefore no "말" + "라고": after the ㄹ of 말 the particle would be "이라고".
-_AFTER_CONSONANT = frozenset({"은", "이", "을", "과", "이랑", "이라고", "으로", "으로는"})
-_AFTER_VOWEL = frozenset({"는", "가", "를", "와", "랑", "라고", "야"})
-_RIEUL = 8
-
 # A Turkish or Finnish stem shorter than this is too likely to be another word.
 _SHORTEST_STEM = {"tr": 2, "fi": 3}
 MAX_STEMS = 4
@@ -57,22 +60,6 @@ _cache: dict[tuple[str, str], str] = {}
 _DEFINITION_LINE = re.compile(r"^#(?![#:*])\s*(.*)$", re.MULTILINE)
 _LABEL = re.compile(r"^\{\{(?:lb|label|lbl)\|[^{}]*\}\}\s*")
 _FORM_OF = r"^\{{\{{(?:infl of|inflection of|plural of|genitive of|accusative of|dative of)\|{language}\|([^|{{}}<]+)[^{{}}]*\}}\}}\s*\.?\s*$"
-
-
-def korean_particle_fits(stem: str, particle: str) -> bool:
-    """Whether the particle can follow the word, going by the sound the word ends in."""
-    last = ord(stem[-1]) - 0xAC00 if stem else -1
-    if not 0 <= last < 11172:
-        return True  # not a Korean syllable: nothing to go by
-    final = last % 28
-    if particle in _AFTER_CONSONANT:
-        # "으로" is "로" after ㄹ (길로), so it does not follow ㄹ either.
-        return final != 0 and not (particle.startswith("으로") and final == _RIEUL)
-    if particle in _AFTER_VOWEL:
-        return final == 0
-    if particle == "로":
-        return final in (0, _RIEUL)
-    return True
 
 
 def _stems(word: str, language: str) -> list[str]:
@@ -125,12 +112,49 @@ def page_word(title: str, wikitext: str | None, language: str) -> tuple[str, str
     return title, kind
 
 
+def _korean_nouns(word: str) -> list[NounReading]:
+    """The word read as a noun with a particle. "하고" also ends verbs (사랑하고), where it is
+    no particle, so it is not taken off."""
+    return [reading for reading in noun_readings(word) if reading.particle != "하고"]
+
+
+def _korean_base(word: str, pages: dict[str, str]) -> str:
+    """A Korean word without its particle, unless the dictionary has a verb the word is
+    likelier a form of: 우는 is 울다 (to cry) with 는, and not 우 with the particle 는."""
+    nouns: dict[NounReading, str] = {}
+    for reading in _korean_nouns(word):
+        found = page_word(reading.stem, pages.get(reading.stem), "ko")
+        if found is not None and found[1] in _TAKES_ENDINGS:
+            nouns[reading] = found[0]
+    verbs = [
+        reading
+        for reading in verb_readings(word)
+        if (found := page_word(reading.lemma, pages.get(reading.lemma), "ko")) is not None and found[1] in _VERBS
+    ]
+    likeliest = next(iter(likely_first(list(nouns), verbs)), None)
+    return nouns[likeliest] if isinstance(likeliest, NounReading) else word
+
+
+def _titles(word: str, language: str) -> list[str]:
+    """The pages that say what a word is: its own and the word without its ending, and for
+    Korean the verbs it could be a form of instead."""
+    if language != "ko":
+        return [word, *_stems(word, language)]
+    stems = [reading.stem for reading in _korean_nouns(word)]
+    # Only a word that could lose a particle is checked against verbs, and against the few
+    # that cover most of it: a verb that covers less never comes before the noun.
+    verbs = [reading.lemma for reading in verb_readings(word)[:MAX_STEMS]] if stems else []
+    return list(dict.fromkeys([word, *stems, *verbs]))
+
+
 def choose_base(word: str, pages: dict[str, str], language: str = "ko") -> str:
     """The word without its ending, going by the dictionary pages found for it."""
     own = page_word(word, pages.get(word), language)
     if own is not None:
         base, kind = own
         return base if kind in _TAKES_ENDINGS else word
+    if language == "ko":
+        return _korean_base(word, pages)
     for stem in _stems(word, language):
         found = page_word(stem, pages.get(stem), language)
         if found is not None and found[1] in _TAKES_ENDINGS:
@@ -150,7 +174,7 @@ async def base_forms(words: list[str], language: str) -> dict[str, str]:
 
     # The dictionary files a word in small letters; a line's first word is sung with a capital.
     looked_up = {word: (word.lower() if language in _SHORTEST_STEM else word) for word in todo}
-    titles_of = {word: [looked_up[word], *_stems(looked_up[word], language)] for word in todo}
+    titles_of = {word: _titles(looked_up[word], language) for word in todo}
     titles = list(dict.fromkeys(title for titles in titles_of.values() for title in titles))
     try:
         pages, asked = await _fetch_all(titles)
