@@ -652,6 +652,18 @@ def test_a_word_is_looked_up_as_it_is_written_not_as_the_dictionary_stresses_it(
     pages = Pages({"должны": page("ru", "Russian", ("Adjective", ["plural of до\u0301лжен"])), "должен": page("ru", "Russian", ("Adjective", ["must, obliged"]))})
     entry = look_up(pages, "должны", "ru")
     assert (entry.first_sense, entry.dictionary_form) == ("must, obliged", "должен")
+    # A short word's page is kept in parts, and the link leads to the part: the word is still "a".
+    ad = (
+        '<span class="form-of-definition use-with-mention">euphonic form of <span class="form-of-definition-link">'
+        '<i class="Latn mention" lang="it"><a rel="mw:WikiLink" href="/wiki/a/languages_A_to_L#Italian" title="a/languages A to L">a</a></i></span></span>'
+    )
+    pages = Pages({
+        "ad": page("it", "Italian", ("Preposition", [ad])),
+        "a": page("en", "English", ("Article", ["one"])),
+        "a/languages A to L": page("it", "Italian", ("Preposition", ["to, at, in"])),
+    })
+    entry = look_up(pages, "ad", "it")
+    assert (entry.first_sense, entry.dictionary_form) == ("to, at, in", "a")
     # A letter that is written with a mark of its own keeps it.
     pages = Pages({"моей": page("ru", "Russian", ("Pronoun", ["genitive of мой"])), "мой": page("ru", "Russian", ("Pronoun", ["my"]))})
     assert look_up(pages, "моей", "ru").dictionary_form == "мой"

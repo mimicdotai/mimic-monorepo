@@ -455,6 +455,8 @@ def _mentioned_word(found: re.Match) -> str:
     page = _LINKED_PAGE.search(found.group("link"))
     if page is not None:
         title = unquote(html.unescape(page.group(1))).replace("_", " ").strip()
+        # A page grown too long is kept in parts: "a/languages A to L" is still the word "a".
+        title = re.sub(r"/languages [A-Z] to [A-Z]$", "", title)
         if title and ":" not in title:  # not "Reconstruction:...", "Appendix:..."
             return title
     return _STRESS_MARK.sub("", _plain(found.group("text")))
