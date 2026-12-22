@@ -822,3 +822,19 @@ def test_what_is_said_about_a_word_after_its_translation_is_left_out() -> None:
     kept = ["formerly; used to", "used to form the passive"]
     entry = parse_wiktionary(page("id", "Indonesian", ("Adverb", kept)), "id")
     assert entry.glosses == ("formerly; used to", "used to form the passive")
+
+
+def test_a_german_word_written_with_ss_is_found_under_its_sharp_s() -> None:
+    # Swiss lyrics, and lines in capitals, write "heisst" and "grosse" for "heißt" and "große".
+    pages = Pages(
+        {
+            "heißt": page("de", "German", ("Verb", [form_of("third-person singular present", "heißen", "de")])),
+            "heißen": page("de", "German", ("Verb", ["to be called"])),
+        }
+    )
+    entry = asyncio.run(dictionary._lookup_wiktionary(pages, "heisst", "de"))
+    assert (entry.meaning, entry.dictionary_form) == ("to be called", "heißen")
+    assert pages.asked == ["heisst", "Heisst", "heißt", "heißen"]
+    assert "heißt" not in dictionary._wiktionary_candidates("heisst", "nl")
+    # A word that has a page as it is written is not asked for twice.
+    assert dictionary._wiktionary_candidates("wissen", "de")[0] == "wissen"

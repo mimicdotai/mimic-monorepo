@@ -74,7 +74,10 @@ def test_every_checked_meaning_is_fit_for_a_card() -> None:
         assert words, language
         for word, (meaning, base) in words.items():
             where = f"{language} {word}"
-            assert word == word.strip().lower() and word, where
+            assert word == word.strip() and word, where
+            if word != word.lower():
+                # Only a German noun is listed with its capital, beside the word in small letters.
+                assert language == "de" and word == word.capitalize() and word.lower() in words, where
             senses = meaning.split("; ")
             assert 1 <= len(senses) <= 4, where
             for sense in senses:
@@ -82,7 +85,7 @@ def test_every_checked_meaning_is_fit_for_a_card() -> None:
                 assert len(sense) <= 40 and not sense.endswith("."), where
             assert meaning_checks.meaning_problems(meaning) == [], where
             if base is not None:
-                assert base == base.strip() and base.lower() != word, where
+                assert base == base.strip() and base.lower() != word.lower(), where
 
 
 def test_every_line_of_the_checked_meanings_is_read() -> None:
@@ -187,3 +190,15 @@ def test_a_curly_apostrophe_is_an_apostrophe(monkeypatch: pytest.MonkeyPatch) ->
 
     monkeypatch.setattr(word_overrides, "checked_meanings", lambda language: {"quelqu'un": ("someone, somebody", None)})
     assert fixed_meaning("Quelqu’un", "fr") == ("someone, somebody", None)
+
+
+def test_a_german_noun_is_listed_with_its_capital(monkeypatch) -> None:
+    from app.services import word_overrides
+
+    known = {"weg": ("away, gone; way, path", None), "Weg": ("way, path; away, gone", None), "zeit": ("time", None)}
+    monkeypatch.setattr(word_overrides, "checked_meanings", lambda language: known if language == "de" else {})
+    assert fixed_meaning("Weg", "de") == ("way, path; away, gone", None)
+    assert fixed_meaning("weg", "de") == ("away, gone; way, path", None)
+    assert fixed_meaning("WEG", "de") == ("away, gone; way, path", None)  # shouted, not a noun
+    assert fixed_meaning("Zeit", "de") == ("time", None)  # one line serves both where they agree
+    assert fixed_meaning("Weg", "nl") is None

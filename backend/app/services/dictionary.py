@@ -866,8 +866,11 @@ def _wiktionary_candidates(word: str, language: str) -> list[str]:
     candidates = [word] if word == word.lower() else [word, word.lower()]
     if language == "ko":
         candidates += korean_stems(word)[:3]
-    elif language == "de" and word[:1].islower():
-        candidates.append(word.capitalize())  # German nouns are filed with a capital
+    elif language == "de":
+        if word[:1].islower():
+            candidates.append(word.capitalize())  # German nouns are filed with a capital
+        if "ss" in word.lower():
+            candidates.append(word.lower().replace("ss", "ß"))  # "heisst", as Swiss lyrics write "heißt"
     if language in ("fr", "it") and _ELIDED.match(word):
         candidates.append(_ELIDED.sub("", word).lower())  # l'amour is found under amour
     if word[:1].islower():

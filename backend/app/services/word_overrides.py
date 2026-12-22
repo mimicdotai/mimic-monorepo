@@ -15,7 +15,9 @@ The meanings are kept one language to a file in ``app/data/checked_meanings/<cod
 Senses are separated with "; " and the first one is what a card shows. The dictionary form is
 given only for a word that is a form of another ("går" is sung far more often as a form of
 "gå" than as the "går" of "i går", yesterday), and the meaning is then that word's. Lines
-that start with "#" are notes.
+that start with "#" are notes. Words are written in small letters; a German noun may be
+listed with its capital as well ("Weg": the way, beside "weg": away), and is then what the
+word means where it is written that way.
 
 Every line is there because the sweep of the most common words (scripts/dictionary_sweep.py)
 showed the dictionary leading with something else, or because someone pressed "This is
@@ -40,7 +42,7 @@ def checked_meanings(language: str) -> dict[str, tuple[str, str | None]]:
             continue
         word, meaning, base = (line.split("\t") + ["", ""])[:3]
         if word.strip() and meaning.strip():
-            found[word.strip().lower()] = (meaning.strip(), base.strip() or None)
+            found[word.strip()] = (meaning.strip(), base.strip() or None)
     return found
 
 
@@ -51,9 +53,14 @@ def checked_languages() -> list[str]:
 
 def fixed_meaning(word: str, language: str) -> tuple[str, str | None] | None:
     """(meaning, dictionary form or None) checked by hand for this word, if it has one."""
-    word = word.strip().lower().replace("’", "'").replace("ʼ", "'")  # quelqu’un as quelqu'un
+    word = word.strip().replace("’", "'").replace("ʼ", "'")  # quelqu’un as quelqu'un
+    known = checked_meanings(language)
+    if language == "de" and word[:1].isupper() and not word.isupper() and word in known:
+        # German writes a noun with a capital: "Weg" is the way, and "weg" is away.
+        return known[word]
+    word = word.lower()
     if language == "zh":
         from app.services.chinese import to_simplified  # 這樣 is listed as 这样
 
         word = to_simplified(word)
-    return checked_meanings(language).get(word)
+    return known.get(word)
