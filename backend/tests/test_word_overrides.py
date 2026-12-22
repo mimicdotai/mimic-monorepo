@@ -84,6 +84,9 @@ def test_every_checked_meaning_is_fit_for_a_card() -> None:
                 assert sense == sense.strip() and sense, where
                 assert len(sense) <= 40 and not sense.endswith("."), where
             assert meaning_checks.meaning_problems(meaning) == [], where
+            # What is written reaches the card: a bracket of more than three words would
+            # be dropped as a usage note, and "(Ukrainian currency)" as a Latin name.
+            assert dictionary.all_senses(meaning) == meaning, where
             if base is not None:
                 assert base == base.strip() and base.lower() != word.lower(), where
 
