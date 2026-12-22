@@ -199,12 +199,12 @@ def test_notes_under_a_table_are_not_meanings() -> None:
         "no",
     )
     assert jeg.first_sense == "I"
-    assert len(jeg.glosses) == 3
+    assert jeg.glosses == ("I", "self")  # what is said about the word is left out, and "I" is said once
 
 
 def test_a_closing_full_stop_is_dropped_from_a_meaning() -> None:
     entry = parse_wiktionary(page("other", "Norwegian Bokmål", ("Numeral", ["one; the cardinal number 1.", "such a; what a."])), "no")
-    assert entry.meaning == "one; the cardinal number 1; such a; what a"
+    assert entry.meaning == "one; such a; what a"
     assert parse_wiktionary(page("fr", "French", ("Noun", ["cats, dogs, etc."])), "fr").meaning == "cats, dogs, etc."
     assert parse_wiktionary(page("fr", "French", ("Noun", ["the U.S."])), "fr").meaning == "the U.S."
 
@@ -803,3 +803,22 @@ def test_the_editors_shorthand_is_not_part_of_a_meaning() -> None:
     # Italian "anno": year (all senses).
     entry = parse_wiktionary(page("it", "Italian", ("Noun", [link("year") + " (all senses)"])), "it")
     assert entry.meaning == "year"
+
+
+def test_what_is_said_about_a_word_after_its_translation_is_left_out() -> None:
+    # Norwegian "du": every sense is "you", and then a line on whom it is said to.
+    you = [
+        link("you") + "; the second-person singular personal pronoun",
+        link("you") + "; addressing something personified",
+        "oh, my, goodness; expressing surprise, delight or relief",
+    ]
+    entry = parse_wiktionary(page("other", "Norwegian Bokmål", ("Pronoun", you)), "no")
+    assert entry.glosses == ("you", "oh, my, goodness")
+    assert parse_wiktionary(page("other", "Norwegian Bokmål", ("Proper noun", ["Norway; a country in Scandinavia, Europe"])), "no").meaning == "Norway"
+    # A phrase of six words and more is a definition in English, not a translation.
+    entry = parse_wiktionary(page("other", "Norwegian Bokmål", ("Noun", ["a furrow; a groove made by a plough", "why; for what reason"])), "no")
+    assert entry.glosses == ("a furrow", "why")
+    # A second part that translates stays, and so does a line that is only a description.
+    kept = ["formerly; used to", "used to form the passive"]
+    entry = parse_wiktionary(page("id", "Indonesian", ("Adverb", kept)), "id")
+    assert entry.glosses == ("formerly; used to", "used to form the passive")

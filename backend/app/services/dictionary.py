@@ -439,6 +439,36 @@ _EXPLAINING = re.compile(
     r"often|usually|generally|not|e\.g\.|i\.e\.|compare|from|for)\b",
     re.IGNORECASE,
 )
+# What opens a description of a word after its translation: "and; joins words, phrases or
+# clauses", "Norway; a country in Scandinavia". ("formerly; used to" is a translation.)
+_DESCRIBES = re.compile(
+    r"^(?:used (?:to|as|in|for|with|after|before|when|by)\s+\S+\s+\S|"
+    r"(?:indicat|express|denot|introduc|emphasi[sz])(?:es|ing)\s|joins?\s+\S+\s+\S|"
+    r"(?:referring|refers) to\s|addressing\s|belonging to\b|designating\s|"
+    r"the (?:first|second|third)[- ]person\s|the (?:cardinal|ordinal) number\s|"
+    r"an? (?:country|city|town|river|state|region|province|municipality|county) (?:in|of|on)\s|"
+    r"(?:someone|something|one|a person) (?:who|that|which)\s|the (?:act|state|quality|process) of\s|"
+    r"(?:in|for|at|to|of|by) (?:what|which)\s|that which\s|pointing\s|joining\s|singles? out\s|forms? an?\s|"
+    r"referring back to\s|familiar address\s|any (?:person|thing|one)\s|"
+    r"(?:sometimes|especially|usually|often|typically|said of|preceding|implying|drawing attention|characteristic of)\s|"
+    r"used \w+ly\b|in the construction\s|at or in\s|in an? \w+ (?:question|clause|sentence|construction|expression)\b|"
+    r"(?:having|occurring|occupying|constituting)\s\S+\s\S|(?:greater|more|less|fewer) (?:in|than)\s|"
+    r"the (?:object|subject|possessive|neuter|feminine|masculine|plural|singular|definite|indefinite|reflexive|polite) )",
+    re.IGNORECASE,
+)
+
+
+def _describes(part: str) -> bool:
+    """Whether a later part of a definition says something about the word, where the part
+    before it translated it: "a furrow; a groove made by a plough". A translation is a few
+    words, or a list of them; a phrase of six words and more is a definition in English."""
+    if _DESCRIBES.search(part):
+        return True
+    while (bare := _REMARK.sub("", part)) != part:
+        part = bare
+    return any(len(words.split()) >= 6 for words in part.split(", "))
+
+
 MAX_BASES = 2
 # "To have", "A year": a meaning is not a sentence, and its first word takes no capital.
 _SENTENCE_START = re.compile(
@@ -582,7 +612,11 @@ def _tidy_gloss(text: str) -> str:
     # Senses are kept apart with "; ": inside brackets it would cut one in two.
     text = _REMARK.sub(lambda found: found.group(0).replace(";", ","), text)
     # A sense that runs on is cut to its first parts, each sense on its own.
-    senses = (fitting(sense) if len(without_usage_remarks(sense)) > LONGEST_SENSE else sense for sense in text.split("; "))
+    senses = [fitting(sense) if len(without_usage_remarks(sense)) > LONGEST_SENSE else sense for sense in text.split("; ")]
+    if len(senses) > 1 and not _DESCRIBES.search(senses[0]):
+        # "you; the second-person singular personal pronoun": the translation, without
+        # what is then said about the word.
+        senses = [senses[0], *(sense for sense in senses[1:] if not _describes(sense))]
     return "; ".join(_said_once(_SENTENCE_START.sub(lambda start: start.group(0).lower(), sense)) for sense in senses)
 
 
