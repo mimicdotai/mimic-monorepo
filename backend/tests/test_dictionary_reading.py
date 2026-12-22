@@ -631,3 +631,27 @@ def test_a_gap_between_two_words_stays() -> None:
     # A gap left to fill at the end of a part, as the Japanese dictionary writes it, goes.
     assert first_sense("appearing ..., looking ...") == "appearing, looking"
     assert first_sense("... or so, about ...") == "or so, about"
+
+
+def test_a_word_is_looked_up_as_it_is_written_not_as_the_dictionary_stresses_it() -> None:
+    # Russian "города" is the "genitive singular of го́род". The dictionary shows the word
+    # with its stress mark, which nobody writes: the page, and the word to learn, is "город".
+    def stressed(href: str) -> str:
+        return (
+            '<span class="form-of-definition use-with-mention">genitive singular of <span class="form-of-definition-link">'
+            f'<i class="Cyrl mention" lang="ru"><a rel="mw:WikiLink" href="{href}" title="город">го\u0301род</a></i></span></span>'
+        )
+
+    city = page("ru", "Russian", ("Noun", [link("city") + ", " + link("town")]))
+    for href in ("/wiki/город#Russian", "/wiki/%D0%B3%D0%BE%D1%80%D0%BE%D0%B4#Russian"):
+        pages = Pages({"города": page("ru", "Russian", ("Noun", [stressed(href)])), "город": city})
+        entry = look_up(pages, "города", "ru")
+        assert (entry.first_sense, entry.dictionary_form) == ("city, town", "город")
+        assert pages.asked == ["города", "город"]
+    # Written out by hand, with no link to go by: the mark is taken off.
+    pages = Pages({"должны": page("ru", "Russian", ("Adjective", ["plural of до\u0301лжен"])), "должен": page("ru", "Russian", ("Adjective", ["must, obliged"]))})
+    entry = look_up(pages, "должны", "ru")
+    assert (entry.first_sense, entry.dictionary_form) == ("must, obliged", "должен")
+    # A letter that is written with a mark of its own keeps it.
+    pages = Pages({"моей": page("ru", "Russian", ("Pronoun", ["genitive of мой"])), "мой": page("ru", "Russian", ("Pronoun", ["my"]))})
+    assert look_up(pages, "моей", "ru").dictionary_form == "мой"

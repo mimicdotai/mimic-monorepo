@@ -10,7 +10,7 @@ import logging
 import re
 import unicodedata
 from dataclasses import dataclass, replace
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import httpx
 
@@ -394,8 +394,12 @@ _GLOSS_SPAN = re.compile(r'<span\b[^>]*\bclass="[^"]*\bmention-gloss\b(?!-)[^"]*
 _SPAN_TAG = re.compile(r"<(/?)span\b[^>]*>", re.IGNORECASE)
 # A word of the language itself inside a definition: the word a form points at.
 _MENTIONED_WORD = re.compile(
-    r'<(?:i|span|b|strong)\b[^>]*\blang="[^"]*"[^>]*>\s*<a\b[^>]*>(.*?)</a>', re.DOTALL | re.IGNORECASE
+    r'<(?:i|span|b|strong)\b[^>]*\blang="[^"]*"[^>]*>\s*<a\b(?P<link>[^>]*)>(?P<text>.*?)</a>',
+    re.DOTALL | re.IGNORECASE,
 )
+_LINKED_PAGE = re.compile(r'\bhref="(?:https?://en\.wiktionary\.org)?/wiki/([^"#?]+)', re.IGNORECASE)
+# The stress mark a dictionary puts over a word and nobody writes: "го́род" is "город".
+_STRESS_MARK = re.compile("(?<=[\u0400-\u04ff])[\u0300\u0301]")
 # "[with dative] in, inside", "to go [with à ‘to a location’]", "month [from c. 1100]": a note
 # on grammar or on the word's age is not part of the meaning. "from […] onward" is.
 _SQUARE_NOTE = re.compile(
@@ -441,6 +445,19 @@ def _italics_as_description(markup: str) -> str:
     if _plain(inside).rstrip().endswith(":") or re.match(r"\s*[;:]", rest) or not _has_words(_plain(rest)):
         return f'{found.group("labels")}<span class="use-with-mention">{inside}</span>{rest}'
     return markup
+
+
+def _mentioned_word(found: re.Match) -> str:
+    """The word a mention names, as it is written: the page its link leads to.
+
+    The text shown may carry marks that are no part of the spelling. Russian "города" is the
+    "genitive singular of го́род", and the word to look up is "город"."""
+    page = _LINKED_PAGE.search(found.group("link"))
+    if page is not None:
+        title = unquote(html.unescape(page.group(1))).replace("_", " ").strip()
+        if title and ":" not in title:  # not "Reconstruction:...", "Appendix:..."
+            return title
+    return _STRESS_MARK.sub("", _plain(found.group("text")))
 
 
 def _said(markup: str) -> str:
@@ -565,7 +582,7 @@ def _wiktionary_sense(markup: str, part_of_speech: str, first: bool = True) -> _
         head = _said(before).strip(" ;:,")
         said = _plain(inside)
         marked_form = "form-of-definition" in opening.group(0)
-        bases = tuple(dict.fromkeys(base for found in _MENTIONED_WORD.finditer(inside) if (base := _plain(found.group(1)))))
+        bases = tuple(dict.fromkeys(base for found in _MENTIONED_WORD.finditer(inside) if (base := _mentioned_word(found))))
         if marked_form or (bases and _POINTER_START.search(said)):
             if _has_words(head):
                 return _Sense(_tidy_gloss(head))  # "that; whom; accusative masculine singular of der"
@@ -610,7 +627,8 @@ def _wiktionary_sense(markup: str, part_of_speech: str, first: bool = True) -> _
     if points_at_a_form(text):
         # Written out without the dictionary's own marks: the word after "of" is the other word.
         named = re.search(r"\bof:?\s+([^\s:;,()“”]+)", text)
-        return _Sense(text.strip(" :"), kind="pointer", bases=(named.group(1),) if named else (), form=text.strip(" :"))
+        bases = (_STRESS_MARK.sub("", named.group(1)),) if named else ()
+        return _Sense(text.strip(" :"), kind="pointer", bases=bases, form=text.strip(" :"))
     return _Sense(text, kind="remark") if not first and _is_remark(text) else _Sense(_tidy_gloss(text))
 
 
