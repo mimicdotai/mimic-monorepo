@@ -16,7 +16,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.flashcard import Flashcard
 from app.services.dictionary_forms import BASE_FORM_LANGUAGES, base_forms
-from app.services.dictionary import CHECKED_BY_HAND, entry_for_kind, entry_for_line, first_sense, lookup_word
+from app.services.dictionary import (
+    CHECKED_BY_HAND,
+    entry_for_kind,
+    entry_for_line,
+    first_sense,
+    lookup_word,
+    written_dictionary_form,
+)
 from app.services.flashcard_generation import (
     LEMMA_LANGUAGES,
     is_transliteration,
@@ -186,12 +193,13 @@ async def repair_homograph_meanings(session: AsyncSession) -> int:
         card.meaning = sense_in_translation(chosen.glosses, chosen.first_sense, card.example_translation or "")
         if first.dictionary_form and card.notes:
             was = f"Dictionary form: {first.dictionary_form}"
-            if chosen.dictionary_form in (None, word):
+            now = written_dictionary_form(chosen)
+            if now in (None, word):
                 # The word is its own dictionary form (に the particle): nothing to note.
                 kept = [line for line in card.notes.splitlines() if line.strip() != was]
                 card.notes = "\n".join(kept) or None
             else:
-                card.notes = card.notes.replace(was, f"Dictionary form: {chosen.dictionary_form}")
+                card.notes = card.notes.replace(was, f"Dictionary form: {now}")
         repaired += 1
     if repaired:
         await session.commit()

@@ -18,7 +18,7 @@ from app.services.lyric_translation import (
     LyricTranslationRateLimitError,
     get_or_generate_lyric_translation,
 )
-from app.services.dictionary import entry_for_kind, entry_for_line, lookup_word
+from app.services.dictionary import entry_for_kind, entry_for_line, lookup_word, written_dictionary_form
 from app.services.flashcard_generation import marked_words, meaning_beyond_spelling
 from app.services.translation import translate_text
 from app.services.lyric_tokens import japanese_word_kind, tokenize_lyrics
@@ -230,7 +230,7 @@ async def match_word_in_translation(
     return WordMatchResponse(
         word=word,
         kind=body.kind,
-        dictionary_form=(entry.dictionary_form if entry else None) or (lookup_form if lookup_form != word else None),
+        dictionary_form=written_dictionary_form(entry) or (lookup_form if lookup_form != word else None),
         reading=reading,
         meaning=meaning,
         highlights=[TextRange(**item) for item in highlights],

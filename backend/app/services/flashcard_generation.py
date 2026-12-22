@@ -11,7 +11,7 @@ from app.config import get_settings
 from app.data.supported_languages import validate_language_code
 from app.services.dictionary_forms import BASE_FORM_LANGUAGES, base_form
 from app.db.models import Playlist, PlaylistTrack, TrackLyrics
-from app.services.dictionary import entry_for_kind, entry_for_line, first_sense, lookup_word
+from app.services.dictionary import entry_for_kind, entry_for_line, first_sense, lookup_word, written_dictionary_form
 from app.services.lyric_tokens import japanese_word_kind, tokenize_japanese_line
 from app.services.openai_client import (
     OpenAIError,
@@ -281,12 +281,13 @@ async def _dictionary_flashcard_content(
         elif base_entry is not None:
             meaning = sense(base_entry)
             # The reading stays that of the form on the card, not of the dictionary form.
-            notes = f"Dictionary form: {base_entry.dictionary_form or base}"
+            notes = f"Dictionary form: {written_dictionary_form(base_entry) or base}"
         elif entry is not None:
             meaning = sense(entry)
             reading = entry.reading or reading
-            if entry.dictionary_form and entry.dictionary_form != selected_text:
-                notes = f"Dictionary form: {entry.dictionary_form}"
+            form = written_dictionary_form(entry)
+            if form and form != selected_text:
+                notes = f"Dictionary form: {form}"
         else:
             # Not in the dictionary (a Spanish "porque" in a French song): what the translated
             # line says for it is what the lyrics screen shows, so the card says the same.

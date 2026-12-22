@@ -310,6 +310,20 @@ def parse_jisho(payload: object, word: str | None = None) -> WordEntry | None:
     return replace(main, alternatives=tuple(others[:MAX_ALTERNATIVES])) if others else main
 
 
+def written_dictionary_form(entry: WordEntry | None) -> str | None:
+    """An entry's dictionary form as the word is written.
+
+    Jisho files a word under a kanji spelling even where it is "usually written using kana
+    alone": とても under 迚も, やっぱり under 矢っ張り, アメリカ under 亜米利加. Such a word's
+    dictionary form is its reading: a card for とても has no other form to name, and one for
+    やって names やる, not 遣る."""
+    if entry is None:
+        return None
+    if entry.kana_word and entry.reading:
+        return entry.reading
+    return entry.dictionary_form
+
+
 def entry_for_kind(entry: WordEntry | None, kind: str | None) -> WordEntry | None:
     """The word that was sung, going by the kind of word it is in its line.
 

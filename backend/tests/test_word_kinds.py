@@ -235,6 +235,70 @@ def test_a_saved_card_gets_the_meaning_checked_by_hand(monkeypatch: pytest.Monke
     assert asyncio.run(card_titles.repair_homograph_meanings(session)) == 0
 
 
+VERY = {
+    "data": [
+        {
+            "japanese": [{"word": "迚も", "reading": "とても"}],
+            "senses": [
+                {
+                    "english_definitions": ["very", "awfully", "exceedingly"],
+                    "parts_of_speech": ["Adverb (fukushi)"],
+                    "tags": ["Usually written using kana alone"],
+                }
+            ],
+        }
+    ]
+}
+DO = {
+    "data": [
+        {
+            "japanese": [{"word": "遣る", "reading": "やる"}],
+            "senses": [
+                {
+                    "english_definitions": ["to do", "to undertake"],
+                    "parts_of_speech": ["Godan verb with 'ru' ending"],
+                    "tags": ["Usually written using kana alone"],
+                }
+            ],
+        }
+    ]
+}
+
+
+def test_a_word_written_in_kana_is_not_given_a_kanji_nobody_writes(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Jisho files とても under 迚も and やる under 遣る. A card said "Dictionary form: 迚も".
+    async def fake_lookup(word: str, language: str):
+        return {"とても": parse_jisho(VERY, "とても"), "やる": parse_jisho(DO, "やる")}.get(word)
+
+    async def fake_translate(text: str, language: str | None) -> str | None:
+        return "I will do it, very much so"
+
+    monkeypatch.setattr(flashcard_generation, "lookup_word", fake_lookup)
+    monkeypatch.setattr(flashcard_generation, "translate_text", fake_translate)
+    no_marks(monkeypatch, flashcard_generation)
+
+    def card(word: str, line: str) -> dict:
+        return asyncio.run(
+            flashcard_generation._dictionary_flashcard_content(
+                selection_type="word", selected_text=word, context_line=line, language="ja"
+            )
+        )
+
+    assert card("とても", "とても好き")["notes"] is None
+    # A sung form still names its dictionary form, as it is written.
+    assert card("やって", "やってみる")["notes"] == "Dictionary form: やる"
+
+    # The lyrics screen says the same.
+    async def same(meaning: str, word: str, line: str, language: str) -> str:
+        return meaning
+
+    monkeypatch.setattr(lyrics_router, "lookup_word", fake_lookup)
+    monkeypatch.setattr(lyrics_router, "meaning_beyond_spelling", same)
+    no_marks(monkeypatch, lyrics_router)
+    body = lyrics_router.WordMatchRequest(word="とても", language="ja", line="とても好き", translation="I like it very much")
+    assert asyncio.run(lyrics_router.match_word_in_translation(body, SimpleNamespace())).dictionary_form == "とても"
+
+
 def test_a_word_in_latin_letters_is_not_answered_with_a_japanese_word_that_means_it() -> None:
     # Jisho searches "a" as English and answers 亜, "sub-, second-rate": that is not the word.
     answer = {
