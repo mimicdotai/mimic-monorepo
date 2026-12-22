@@ -479,6 +479,9 @@ def test_the_verb_forms_the_dictionary_files_as_another_word_are_checked_by_hand
     assert fixed_meaning("보지", "ko") == ("to see, to look at", "보다")
     assert fixed_meaning("불어", "ko") == ("to blow", "불다")
     assert fixed_meaning("지내", "ko") == ("to spend time, to get along", "지내다")
+    # 가야 해 is "must go" and no ancient kingdom, 해가 지면 "when the sun sets" and no sheet of paper.
+    assert fixed_meaning("가야", "ko") == ("to go", "가다")
+    assert fixed_meaning("지면", "ko") == ("to lose; to fall, to set", "지다")
     # Where both words are sung, both are given.
     assert fixed_meaning("가면", "ko") == ("if one goes (form of 가다); mask", None)
 
