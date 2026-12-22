@@ -122,6 +122,39 @@ def _usable(senses: tuple[str, ...]) -> list[str]:
     return [s for s in tidied if not _OLD_SENSE.match(s)] + [s for s in tidied if _OLD_SENSE.match(s)]
 
 
+def senses_then(word: str) -> list[str]:
+    """A word's senses in the order they were given before a word was put ahead of a name, an
+    abbreviation or a sound written the same, and worded as they were before labels and
+    measure words were taken off: 法 was first "France" and then "law", 以 "abbr. for Israel",
+    上 "(bound form) up". Cards made then still say so; the repair of older cards finds them
+    by this."""
+    entries = _cedict().get(word)
+    if not entries:
+        return []
+    wanted = _numbered_pinyin(word)
+
+    def tidy(sense: str) -> str:
+        return _VARIANT_PAIR.sub(r"\1", _PINYIN_NOTE.sub("", sense)).strip()
+
+    def usable(raw: tuple[str, ...]) -> list[str]:
+        kept = [sense for sense in raw if not _CLASSIFIER_NOTE.match(sense)]
+        plain = [sense for sense in kept if not sense.lower().startswith(_POINTERS)]
+        return [tidy(sense) for sense in (plain or kept) if tidy(sense)]
+
+    ranked = sorted(
+        entries,
+        key=lambda item: (item[0] != wanted, not usable(item[1]) or item[1][0].lower().startswith(_POINTERS)),
+    )
+    senses: list[str] = []
+    for pinyin, raw in ranked:
+        if pinyin != ranked[0][0]:
+            continue
+        for sense in usable(raw):
+            if sense not in senses:
+                senses.append(sense)
+    return senses
+
+
 @lru_cache(maxsize=4096)
 def lookup_chinese(word: str) -> WordEntry | None:
     """The CC-CEDICT entry for a word, choosing the reading it has when it stands alone."""

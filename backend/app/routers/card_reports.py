@@ -25,7 +25,8 @@ from app.auth.deps import get_current_user
 from app.config import get_settings
 from app.db.models import Flashcard, User
 from app.db.session import get_session
-from app.services import card_reports
+from app.services import card_repairs, card_reports
+from app.services.card_repairs import RepairedMeaning
 from app.services.card_reports import FlaggedMeaning, ReportedCard, ReportGroup
 
 router = APIRouter(tags=["card reports"])
@@ -119,7 +120,7 @@ MAX_WRONG_KEYS = 8
 MAX_WRONG_KEYS_OVERALL = 60
 WRONG_KEY_WINDOW_SECONDS = 600
 MAX_FORM_BYTES = 64_000
-TABS = {"open": "Open", "done": "Handled", "checks": "Checks"}
+TABS = {"open": "Open", "done": "Handled", "checks": "Checks", "repairs": "Repairs"}
 
 _wrong_keys: dict[str, list[float]] = {}
 
@@ -204,6 +205,7 @@ textarea{width:100%;height:220px;background:#000;color:#fff;border:1px solid #33
 .row .head{margin-bottom:2px}
 .word.small{font-size:17px}
 .lang,.count{white-space:nowrap}
+.was{color:#888;text-decoration:line-through}
 """
 
 
@@ -317,7 +319,12 @@ def _group_card(group: ReportGroup, *, tab: str, token: str) -> str:
 
 
 def _tabs(tab: str, counts: dict[str, int], flagged: int | None) -> str:
-    numbers = {"open": counts.get("open", 0), "done": counts.get("done", 0), "checks": flagged}
+    numbers = {
+        "open": counts.get("open", 0),
+        "done": counts.get("done", 0),
+        "checks": flagged,
+        "repairs": counts.get("repairs"),
+    }
     links = []
     for name, title in TABS.items():
         number = "" if numbers[name] is None else f" ({numbers[name]})"
@@ -384,6 +391,33 @@ def render_checks(flagged: list[FlaggedMeaning], *, counts: dict[str, int], toke
     return f"{_top(token)}\n{_tabs('checks', counts, len(flagged))}\n{intro}\n{body}"
 
 
+def render_repairs(
+    repaired: list[RepairedMeaning], *, examined: int, counts: dict[str, int], token: str, nonce: str
+) -> str:
+    changed = counts.get("repairs", 0)
+    intro = (
+        '<p class="muted">Older saved cards that still showed what the dictionary used to say for their word, '
+        "and were given the meaning the look-up gives now. A meaning a learner typed is never changed. "
+        "Each card is looked at once, in the background, after the server starts.</p>\n"
+        f"<p>Looked at so far: <strong>{examined}</strong> card{'' if examined == 1 else 's'}. "
+        f"Changed: <strong>{changed}</strong>.</p>"
+    )
+    if repaired:
+        rows = "".join(
+            '<div class="row"><div class="head">'
+            f'<span class="lang">{escape(item.language.upper())}</span>'
+            f'<strong class="word small">{escape(item.word)}</strong>'
+            f'<span class="count">{item.cards}&nbsp;card{"" if item.cards == 1 else "s"}</span></div>'
+            f'<div class="was">{escape(item.old_meaning) or "nothing"}</div>'
+            f"<div>{escape(item.new_meaning)}</div></div>"
+            for item in repaired
+        )
+        body = _copy_block(card_repairs.repaired_as_text(repaired), nonce) + f"\n{rows}"
+    else:
+        body = '<p class="muted">No card has been changed.</p>'
+    return f"{_top(token)}\n{_tabs('repairs', counts, None)}\n{intro}\n{body}"
+
+
 def _usable_key() -> str:
     """The key, or the answer for a page that cannot be opened."""
     key = _key()
@@ -416,7 +450,15 @@ async def reports_page(
     tab = show if show in TABS else "open"
     token = _fingerprint(key, "form")
     nonce = secrets.token_urlsafe(16)
-    counts = await card_reports.count_reports(session)
+    examined, changed = await card_repairs.repair_counts(session)
+    counts = {**await card_reports.count_reports(session), "repairs": changed}
+    if tab == "repairs":
+        repaired = await card_repairs.repaired_meanings(session)
+        return _html(
+            "Card reports",
+            render_repairs(repaired, examined=examined, counts=counts, token=token, nonce=nonce),
+            nonce=nonce,
+        )
     if tab == "checks":
         flagged = await card_reports.flagged_card_meanings(session)
         return _html("Card reports", render_checks(flagged, counts=counts, token=token, nonce=nonce), nonce=nonce)

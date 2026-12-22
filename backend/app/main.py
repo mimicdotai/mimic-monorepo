@@ -11,6 +11,7 @@ from starlette.responses import Response
 from app.config import get_settings
 from app.db.session import async_session_factory
 from app.logging_config import setup_logging
+from app.services.card_repairs import repair_dictionary_answers
 from app.services.card_titles import (
     repair_homograph_meanings,
     repair_mismarked_meanings,
@@ -67,6 +68,17 @@ async def _retitle_old_cards() -> None:
         logger.exception("Retitling older cards failed")
 
 
+async def _repair_older_cards() -> None:
+    await _retitle_old_cards()
+    # Then the cards that still show the dictionary as it was read before: each is looked at
+    # once, slowly, and written down.
+    try:
+        async with async_session_factory() as session:
+            await repair_dictionary_answers(session)
+    except Exception:  # noqa: BLE001 - the cards simply keep their meanings
+        logger.exception("Repairing older cards' meanings failed")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     # Lyrics on the take-down list are cleared from what is already stored, every start.
@@ -76,7 +88,7 @@ async def lifespan(_: FastAPI):
     except Exception:  # noqa: BLE001 - never keep the server from starting
         logger.exception("Clearing removed lyrics failed")
     # Older cards get their dictionary form as title; in the background, as it asks a dictionary.
-    retitling = asyncio.create_task(_retitle_old_cards())
+    retitling = asyncio.create_task(_repair_older_cards())
     yield
     retitling.cancel()
 

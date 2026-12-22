@@ -10,17 +10,28 @@ import logging
 import re
 import unicodedata
 from dataclasses import dataclass, replace
+from typing import NamedTuple
 from urllib.parse import quote, unquote
 
 import httpx
 
 from app.config import get_settings
+from app.services.korean import (
+    KOREAN_PARTICLES,
+    NounReading,
+    VerbReading,
+    is_korean_word,
+    likely_first,
+    noun_readings,
+    verb_readings,
+)
 from app.services.word_overrides import fixed_meaning, in_small_letters, with_a_capital
 
 logger = logging.getLogger(__name__)
 
 JISHO_SEARCH_URL = "https://jisho.org/api/v1/search/words"
 WIKTIONARY_DEFINITION_URL = "https://en.wiktionary.org/api/rest_v1/page/definition/{word}"
+WIKTIONARY_API_URL = "https://en.wiktionary.org/w/api.php"
 # Wiktionary files Norwegian under Bokmål, plain Norwegian and Nynorsk.
 WIKTIONARY_LANGUAGE_KEYS = {
     "fr": ("fr",),
@@ -69,17 +80,13 @@ WIKTIONARY_LANGUAGE_NAMES = {
     "fi": ("Finnish",),
     "zh": ("Chinese",),
 }
-# Korean writes particles onto the end of a word (사랑 + 을). When the word as written has no
-# entry, it is tried again without one of these endings, longest first.
-KOREAN_PARTICLES = (
-    "에서는", "에게서", "으로는", "이라고", "에서", "에게", "한테", "으로", "이랑", "처럼", "까지", "부터", "보다",
-    "마다", "라고", "하고", "은", "는", "이", "가", "을", "를", "의", "에", "도", "로", "와", "과", "만", "랑", "야",
-)
 
 
 def korean_stems(word: str) -> list[str]:
     """The word with one trailing particle removed, for each particle it could end in."""
     return [word[: -len(ending)] for ending in KOREAN_PARTICLES if word.endswith(ending) and len(word) > len(ending)]
+
+
 REQUEST_TIMEOUT_SECONDS = 8.0
 MAX_MEANINGS = 3
 CHECKED_BY_HAND = "Mimic"  # the source of a meaning from word_overrides.py
@@ -1052,23 +1059,188 @@ async def _page_entry(client: httpx.AsyncClient, title: str, language: str) -> W
     return (await _page_entry_as(client, title, language, None))[0]
 
 
+async def _entry_under(client: httpx.AsyncClient, candidate: str, word: str, language: str) -> WordEntry | None:
+    """The word's entry as found under one spelling of it, or None when that page has none."""
+    entry = await _page_entry(client, candidate, language)
+    if entry is None:
+        return None
+    if entry.points_to:
+        entry = await _followed(client, entry, candidate, language)
+    elif candidate != word and candidate.lower() != word.lower() and entry.dictionary_form is None:
+        # Found under another spelling (amour for l'amour): that is its dictionary form.
+        entry = replace(entry, dictionary_form=candidate)
+    if candidate.lower() != word.lower() and fixed_meaning(candidate, language) is not None:
+        # And what was checked by hand for that spelling is its meaning: "l'a" is "a".
+        entry = with_fixed_meaning(entry, candidate, language)
+        if entry.dictionary_form is None:
+            entry = replace(entry, dictionary_form=candidate, form_of=f"form of {candidate}")
+    return entry
+
+
 async def _lookup_wiktionary(client: httpx.AsyncClient, word: str, language: str) -> WordEntry | None:
+    if language == "ko" and is_korean_word(word):
+        return await _lookup_korean(client, word)
     for candidate in _wiktionary_candidates(word, language):
-        entry = await _page_entry(client, candidate, language)
-        if entry is None:
-            continue
-        if entry.points_to:
-            entry = await _followed(client, entry, candidate, language)
-        elif candidate != word and candidate.lower() != word.lower() and entry.dictionary_form is None:
-            # Found under another spelling (amour for l'amour): that is its dictionary form.
-            entry = replace(entry, dictionary_form=candidate)
-        if candidate.lower() != word.lower() and fixed_meaning(candidate, language) is not None:
-            # And what was checked by hand for that spelling is its meaning: "l'a" is "a".
-            entry = with_fixed_meaning(entry, candidate, language)
-            if entry.dictionary_form is None:
-                entry = replace(entry, dictionary_form=candidate, form_of=f"form of {candidate}")
-        return entry
+        entry = await _entry_under(client, candidate, word, language)
+        if entry is not None:
+            return entry
     return None
+
+
+# --- Korean: a word is sung with its ending ---------------------------------------------------
+#
+# The dictionary lists 사랑하다 and 사랑, and a song has 사랑했어요 and 사랑을. A word is read by
+# its ending (korean.py), which gives the words it could be a form of. The dictionary is asked
+# once which of those it has, and whether it has the word as it is sung: a page of its own is
+# the answer, and otherwise the likeliest word it is a form of.
+
+_VERB_PARTS = "Verb|Adjective"
+# What a page is filed under says, without the page being read, whether a verb or an
+# adjective stands on it.
+_KOREAN_VERBS = ("Category:Korean verbs", "Category:Korean adjectives")
+# Beside the likeliest reading, the others that cover as much of the word are kept as words
+# written the same (들어: 듣다, to hear, and 들다, to hold), for the line to choose between.
+MAX_KOREAN_READINGS = 3
+MAX_KOREAN_PAGES = 4  # pages read for one word, each a request the listener waits for
+
+
+class _KoreanPage(NamedTuple):
+    title: str  # the page a title leads to: its own, or the one the dictionary sends it on to
+    verb: bool  # a Korean verb or adjective stands on it
+
+
+async def _korean_pages(client: httpx.AsyncClient, titles: list[str]) -> dict[str, _KoreanPage]:
+    """The titles the dictionary has a page for, asked in one request.
+
+    Some forms are filed under the word they are a form of (가세요 leads to 가다): the page
+    read under such a title is that word's, and here is where it says so."""
+    response = await client.get(
+        WIKTIONARY_API_URL,
+        params={
+            "action": "query",
+            "format": "json",
+            "formatversion": "2",
+            "redirects": "1",
+            "prop": "categories",
+            "cllimit": "max",
+            "clcategories": "|".join(_KOREAN_VERBS),
+            "titles": "|".join(titles),
+        },
+        headers=_wiktionary_headers(),
+    )
+    response.raise_for_status()  # no answer is not "no such words": raised, so it is not remembered
+    payload = response.json()
+    query = (payload.get("query") or {}) if isinstance(payload, dict) else {}
+    leads_to = {
+        str(each.get("from")): str(each.get("to")) for each in query.get("redirects") or [] if isinstance(each, dict)
+    }
+    there = {
+        str(page.get("title")): bool(page.get("categories"))
+        for page in query.get("pages") or []
+        if isinstance(page, dict) and page.get("title") and not page.get("missing") and not page.get("invalid")
+    }
+    found: dict[str, _KoreanPage] = {}
+    for title in titles:
+        page = leads_to.get(title, title)
+        if page in there:
+            found[title] = _KoreanPage(page, there[page])
+    return found
+
+
+def _checked_verb(lemma: str) -> str | None:
+    """The meaning checked by hand for a verb in its dictionary form (있다)."""
+    checked = fixed_meaning(lemma, "ko")
+    return checked[0] if checked is not None and not checked[1] else None
+
+
+async def _korean_verb(client: httpx.AsyncClient, lemma: str) -> WordEntry | None:
+    """A verb or adjective by its dictionary form, as the answer for a form of it."""
+    entry, of_part = await _page_entry_as(client, lemma, "ko", _VERB_PARTS)
+    if entry is not None and of_part and entry.only_points and entry.points_to:
+        # Listed as another spelling of a verb ("alternative form of ..."): that verb.
+        reached = await _base_entry(client, entry.points_to[0], "ko", {lemma.lower()}, _VERB_PARTS)
+        if reached is None:
+            return None
+        lemma, entry = reached
+    elif entry is None or not of_part or entry.only_points:
+        return None  # the page has no verb on it: the word is not this verb's form
+    checked = _checked_verb(lemma)
+    if checked is not None and entry.source != CHECKED_BY_HAND:
+        senses = checked.split("; ")
+        entry = WordEntry(meaning=checked, source=CHECKED_BY_HAND, glosses=(*senses, *entry.glosses)[:MAX_GLOSSES])
+    return replace(
+        entry,
+        dictionary_form=lemma,
+        form_of=f"form of {lemma}",
+        alternatives=(),
+        points_to=(),
+        points_as=(),
+        points_part=(),
+        points_first=False,
+        only_points=False,
+    )
+
+
+def _korean_readings(word: str, pages: dict[str, _KoreanPage]) -> list[NounReading | VerbReading]:
+    """The word's readings that the dictionary has a word for, likeliest first."""
+    nouns: list[NounReading] = []
+    verbs: dict[str, VerbReading] = {}
+
+    def verb(lemma: str, size: int, weak: bool = False) -> None:
+        if lemma not in verbs or size < verbs[lemma].size:
+            verbs[lemma] = VerbReading(lemma, size, weak)
+
+    for reading in verb_readings(word):
+        page = pages.get(reading.lemma)
+        if page is not None and page.verb:
+            verb(page.title, reading.size, reading.weak)
+    for reading in noun_readings(word):
+        page = pages.get(reading.stem)
+        if page is None:
+            continue
+        if page.verb and page.title != reading.stem:
+            verb(page.title, reading.size)  # 살아도: 살아 is filed under 살다, so this is 살다
+        else:
+            nouns.append(reading)
+    own = pages.get(word)
+    if own is not None and own.verb and own.title != word:
+        # Filed under a verb the endings do not lead back to: the dictionary knows better.
+        verbs.setdefault(own.title, VerbReading(own.title, 0))
+    return likely_first(nouns, list(verbs.values()))
+
+
+async def _lookup_korean(client: httpx.AsyncClient, word: str) -> WordEntry | None:
+    titles = [word, *(each.stem for each in noun_readings(word)), *(each.lemma for each in verb_readings(word))]
+    try:
+        pages = await _korean_pages(client, list(dict.fromkeys(titles)))
+    except httpx.HTTPError:
+        # The word's own page can still be read. Without one, the question stays open.
+        entry = await _entry_under(client, word, word, "ko")
+        if entry is None:
+            raise
+        return entry
+    own = pages.get(word)
+    if own is not None and not (own.verb and own.title != word):
+        # A word the dictionary lists as it is sung: 사랑, 그래, 해.
+        entry = await _entry_under(client, own.title, word, "ko")
+        if entry is not None:
+            return entry
+    found: list[WordEntry] = []
+    size = None
+    for reading in _korean_readings(word, pages)[:MAX_KOREAN_PAGES]:
+        if found and (reading.size != size or len(found) == MAX_KOREAN_READINGS):
+            break  # covers less of the word than the reading already found
+        if isinstance(reading, VerbReading):
+            entry = await _korean_verb(client, reading.lemma)
+        else:
+            entry = await _entry_under(client, pages[reading.stem].title, word, "ko")
+        if entry is None or any(entry.meaning == other.meaning for other in found):
+            continue
+        found.append(replace(entry, alternatives=()) if found else entry)
+        size = reading.size
+    if not found:
+        return None
+    return replace(found[0], alternatives=(*found[0].alternatives, *found[1:])[:MAX_ALTERNATIVES])
 
 
 def with_fixed_meaning(entry: WordEntry | None, word: str, language: str) -> WordEntry | None:

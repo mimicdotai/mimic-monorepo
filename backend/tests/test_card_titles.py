@@ -130,16 +130,20 @@ def test_a_refused_dictionary_request_is_not_remembered_as_no_such_word(monkeypa
 
     from app.services import dictionary
 
-    answers = [httpx.Response(429, request=httpx.Request("GET", "https://x")),
-               httpx.Response(200, json={"ko": [{"definitions": [{"definition": "crucible"}]}]},
-                              request=httpx.Request("GET", "https://x"))]
+    refused = [True]
 
     async def fake_get(self, url, **_):
-        return answers.pop(0)
+        request = httpx.Request("GET", url)
+        if refused[0]:
+            return httpx.Response(429, request=request)
+        if url == dictionary.WIKTIONARY_API_URL:  # which of the word's readings there is a page for
+            return httpx.Response(200, json={"query": {"pages": [{"title": "도가니"}]}}, request=request)
+        return httpx.Response(200, json={"ko": [{"definitions": [{"definition": "crucible"}]}]}, request=request)
 
     monkeypatch.setattr(httpx.AsyncClient, "get", fake_get)
     dictionary._cache.pop(("ko", "도가니"), None)
     assert asyncio.run(dictionary.lookup_word("도가니", "ko")) is None
+    refused[0] = False
     assert asyncio.run(dictionary.lookup_word("도가니", "ko")).meaning == "crucible"
     dictionary._cache.pop(("ko", "도가니"), None)
 
