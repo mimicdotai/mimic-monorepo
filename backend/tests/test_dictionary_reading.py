@@ -838,3 +838,11 @@ def test_a_german_word_written_with_ss_is_found_under_its_sharp_s() -> None:
     assert "heißt" not in dictionary._wiktionary_candidates("heisst", "nl")
     # A word that has a page as it is written is not asked for twice.
     assert dictionary._wiktionary_candidates("wissen", "de")[0] == "wissen"
+
+
+def test_what_is_left_where_a_note_was_taken_out_is_tidied() -> None:
+    # Finnish "tietää": a note stood between the word and its comma.
+    assert parse_wiktionary(page("fi", "Finnish", ("Verb", ["to know , be aware of"])), "fi").meaning == "to know, be aware of"
+    # Turkish "olup": square brackets are the editors' stand-in for any word.
+    entry = parse_wiktionary(page("tr", "Turkish", ("Verb", ["to be [something] and, to become [something] and"])), "tr")
+    assert entry.meaning == "to be (something) and, to become (something) and"

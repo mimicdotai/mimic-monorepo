@@ -131,6 +131,8 @@ class WordEntry:
 
 
 _REMARK = re.compile(r"\s*\(([^()]*)\)")
+_SPACE_BEFORE_COMMA = re.compile(r"\s+([,;])")
+_PLACEHOLDER = re.compile(r"\[((?:some|any)(?:thing|one|body|where)|sth|sb|verb|noun|adjective|number)\]", re.IGNORECASE)
 _ALL_SENSES = re.compile(r"\s*\((?:in )?all (?:senses|meanings)\)", re.IGNORECASE)
 _NESTED_REMARK = re.compile(r"\(([^()]*)\(([^()]*)\)([^()]*)\)")
 _LATIN_NAME = re.compile(r"[A-Z][a-z]+ [a-z]+(?: (?:var\. |subsp\. )?[a-z]+)?")
@@ -609,6 +611,8 @@ def _tidy_gloss(text: str) -> str:
         text = text[:-1].rstrip()
     text = _ALL_SENSES.sub("", text)  # "year (all senses)": the editors' shorthand, not a remark
     text = text.rstrip(" ,:;")  # "up to (a certain threshold),:" where an example followed
+    text = _SPACE_BEFORE_COMMA.sub(r"\1", text)  # "to know , be aware of", where a note was taken out
+    text = _PLACEHOLDER.sub(r"(\1)", text)  # "to be [something] and": the editors' stand-in for any word
     # Senses are kept apart with "; ": inside brackets it would cut one in two.
     text = _REMARK.sub(lambda found: found.group(0).replace(";", ","), text)
     # A sense that runs on is cut to its first parts, each sense on its own.
