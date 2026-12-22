@@ -8,6 +8,7 @@ left for the user to complete.
 import html
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass, replace
 from urllib.parse import quote
 
@@ -264,12 +265,21 @@ def _jisho_entry(entry: object) -> WordEntry | None:
     )
 
 
+_JAPANESE_SCRIPT = re.compile("[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff66-\uff9f々〆]")
+
+
 def _is_written_as(entry: object, word: str) -> bool:
     """Whether the entry is this very word: one of its spellings or readings is the word."""
     if not isinstance(entry, dict):
         return False
+
+    def same(form: object) -> bool:
+        # Full-width letters are the same letters: "ＯＫ" is "OK".
+        return isinstance(form, str) and unicodedata.normalize("NFKC", form).casefold() == wanted
+
+    wanted = unicodedata.normalize("NFKC", word).casefold()
     return any(
-        isinstance(form, dict) and word in (form.get("word"), form.get("reading"))
+        isinstance(form, dict) and (same(form.get("word")) or same(form.get("reading")))
         for form in entry.get("japanese") or []
     )
 
@@ -280,6 +290,13 @@ def parse_jisho(payload: object, word: str | None = None) -> WordEntry | None:
     entries = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(entries, list) or not entries:
         return None
+    if word and not _JAPANESE_SCRIPT.search(word):
+        # A word in Latin letters ("baby", "the", "a") is searched as English, and answered
+        # with Japanese words that mean it: "a" came back as 亜, "sub-, second-rate". Only an
+        # entry that is written like it is the word ("ＯＫ").
+        entries = [entry for entry in entries if _is_written_as(entry, word)]
+        if not entries:
+            return None
     main = _jisho_entry(entries[0])
     if main is None or not word:
         return main
@@ -631,6 +648,8 @@ def parse_wiktionary(payload: object, language: str) -> WordEntry | None:
 
 async def _lookup_japanese(client: httpx.AsyncClient, word: str) -> WordEntry | None:
     response = await client.get(JISHO_SEARCH_URL, params={"keyword": word}, headers=_headers())
+    if response.status_code >= 500 or response.status_code == 429:
+        response.raise_for_status()  # no answer, which is not "no such word": not remembered
     if response.is_error:
         return None
     return parse_jisho(response.json(), word)

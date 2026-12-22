@@ -182,3 +182,39 @@ def test_saved_cards_that_took_the_wrong_word_are_repaired(monkeypatch: pytest.M
     assert number.meaning == "at, in, on"
     # A second run finds nothing left to do.
     assert asyncio.run(card_titles.repair_homograph_meanings(session)) == 0
+
+
+def test_a_word_in_latin_letters_is_not_answered_with_a_japanese_word_that_means_it() -> None:
+    # Jisho searches "a" as English and answers 亜, "sub-, second-rate": that is not the word.
+    answer = {
+        "data": [
+            {
+                "japanese": [{"word": "亜", "reading": "あ"}],
+                "senses": [{"english_definitions": ["sub-", "second-rate"], "parts_of_speech": ["Prefix"]}],
+            },
+            {
+                "japanese": [{"word": "ＯＫ", "reading": "オーケー"}],
+                "senses": [{"english_definitions": ["OK", "okay"], "parts_of_speech": ["Noun"]}],
+            },
+        ]
+    }
+    assert parse_jisho(answer, "a") is None
+    assert parse_jisho(answer, "the") is None
+    # A word the dictionary writes in those letters is still found, whatever their width or case.
+    assert parse_jisho(answer, "ok").first_sense == "OK, okay"
+    # A Japanese word keeps the dictionary's first answer.
+    assert parse_jisho(answer, "あ").first_sense == "sub-, second-rate"
+
+
+def test_a_dictionary_that_does_not_answer_is_not_taken_for_no_such_word() -> None:
+    import httpx
+    import pytest
+
+    from app.services import dictionary
+
+    class Down:
+        async def get(self, url, **_):
+            return httpx.Response(502, request=httpx.Request("GET", url))
+
+    with pytest.raises(httpx.HTTPStatusError):
+        asyncio.run(dictionary.lookup_entry(Down(), "猫", "ja"))

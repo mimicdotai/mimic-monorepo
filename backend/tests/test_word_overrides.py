@@ -91,6 +91,21 @@ def test_chinese_words_the_sweep_found_wrong() -> None:
     assert lookup_chinese("也").first_sense == "also"
     # A word that is only a sound keeps its meaning.
     assert lookup_chinese("咚").first_sense.startswith("boom")
+    # A sense is not followed by the measure word its noun takes: "world (CL:個)".
+    assert lookup_chinese("世界").first_sense == "world"
+
+
+def test_chinese_in_traditional_characters_gets_the_same_checked_meaning() -> None:
+    for simplified, traditional in (("这样", "這樣"), ("们", "們"), ("会", "會"), ("后", "後")):
+        checked = with_fixed_meaning(lookup_chinese(simplified), simplified, "zh")
+        assert checked.source == CHECKED_BY_HAND
+        assert with_fixed_meaning(lookup_chinese(traditional), traditional, "zh").meaning == checked.meaning
+    # 被 was "quilt", 后 "empress", 里 "lining", 很 "(adverb of degree)".
+    assert with_fixed_meaning(lookup_chinese("被"), "被", "zh").first_sense == "by (marks the passive)"
+    assert with_fixed_meaning(lookup_chinese("很"), "很", "zh").first_sense == "very"
+    # The dictionary's own senses stay beside it for the line to choose.
+    quilt = with_fixed_meaning(lookup_chinese("被"), "被", "zh")
+    assert entry_for_line(quilt, None, "A warm quilt on the bed").first_sense == "quilt"
 
 
 def test_a_checked_japanese_meaning_is_not_undone_by_the_kind_of_word() -> None:

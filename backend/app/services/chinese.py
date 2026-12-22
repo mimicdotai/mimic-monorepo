@@ -103,10 +103,15 @@ def _cedict() -> dict[str, tuple[tuple[str, tuple[str, ...]], ...]]:
     return {spelling: tuple(items) for spelling, items in index.items()}
 
 
+# "world (CL:個)": the measure word a noun takes, noted inside a sense.
+_CLASSIFIER_ASIDE = re.compile(r"\s*\(CL:[^()]*\)")
+
+
 def _tidy(sense: str) -> str:
     """A dictionary sense without its cross-reference clutter ("個|个[ge4]" -> "個") and
     without a label for its kind of word ("(adverb) also" -> "also")."""
-    return _GRAMMAR_LABEL.sub("", _VARIANT_PAIR.sub(r"\1", _PINYIN_NOTE.sub("", sense)).strip())
+    sense = _CLASSIFIER_ASIDE.sub("", _VARIANT_PAIR.sub(r"\1", _PINYIN_NOTE.sub("", sense)))
+    return _GRAMMAR_LABEL.sub("", sense.strip())
 
 
 def _usable(senses: tuple[str, ...]) -> list[str]:
@@ -266,7 +271,7 @@ def _splits(word: str) -> bool:
     return bool(tag) and not tag.startswith("n") and (word[0] in _OPENERS or word[-1] in _CLOSERS)
 
 
-def _simplified(line: str) -> str:
+def to_simplified(line: str) -> str:
     """The line in simplified characters, which the word splitter knows best. Same length."""
     from zhconv import convert
 
@@ -283,7 +288,7 @@ def chinese_word_ease(word: str) -> str | None:
     """How easy the word is to look up: "clear", "several" or "unknown". None if not Chinese."""
     if not has_han(word):
         return None
-    entries = _cedict().get(_simplified(word))
+    entries = _cedict().get(to_simplified(word))
     if not entries:
         return "unknown"
     # Entries that only point elsewhere ("surname Lu", "variant of ...") are not meanings.
@@ -301,7 +306,7 @@ def chinese_word_ease(word: str) -> str | None:
 
 def tokenize_chinese_line(line: str) -> list[LyricToken]:
     """Words of one line; joining their ``text`` gives the line back exactly."""
-    simplified = _simplified(line)
+    simplified = to_simplified(line)
     dictionary = _cedict()
 
     words: list[str] = []
