@@ -51,7 +51,7 @@ def checked_languages() -> list[str]:
 
 def fixed_meaning(word: str, language: str) -> tuple[str, str | None] | None:
     """(meaning, dictionary form or None) checked by hand for this word, if it has one."""
-    word = word.strip().lower()
+    word = word.strip().lower().replace("’", "'").replace("ʼ", "'")  # quelqu’un as quelqu'un
     if language == "zh":
         from app.services.chinese import to_simplified  # 這樣 is listed as 这样
 

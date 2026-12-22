@@ -732,7 +732,7 @@ def test_a_checked_meaning_goes_by_the_kind_of_word_a_form_is(monkeypatch) -> No
         "son": page("fr", "French", ("Determiner", [his]), ("Noun", [link("sound"), link("bran")])),
     })
     entry = look_up(pages, "sons", "fr")
-    assert (entry.meaning, entry.dictionary_form) == ("sound; his, her, its", "son")
+    assert (entry.meaning, entry.dictionary_form) == ("sound", "son")
     # Checked only as another kind of word: the dictionary's own meaning of the noun stands.
     pages = Pages({
         "personnes": page("fr", "French", ("Noun", [form_of("plural of", "personne", "fr")])),

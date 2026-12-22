@@ -857,19 +857,16 @@ def _words_of(text: str) -> set[str]:
     return {word for word in re.findall(r"[a-z']+", text.lower()) if word not in _SMALL_WORDS}
 
 
-def _checked_for_part(senses: list[str], own: tuple[str, ...]) -> list[str] | None:
-    """The checked senses with the ones that are this kind of word first, or None when none is.
+def _checked_for_part(senses: list[str], own: tuple[str, ...]) -> list[str]:
+    """The checked senses that are this kind of word.
 
     ``own`` is what the dictionary says of the word as the part of speech a form was found
     under. French "son" is checked as "his, her, its; sound", and "sons" is the plural of
-    the noun: "sound" comes first. A checked meaning that says nothing of the noun at all
-    is left for the dictionary's own.
+    the noun: "sound" is its meaning, and "his" is not. A checked meaning that says nothing
+    of the noun at all ("personne": nobody) leaves none, and the dictionary's own stands.
     """
     known = set().union(*(_words_of(gloss) for gloss in own[:MAX_GLOSSES])) if own else set()
-    fits = [sense for sense in senses if _words_of(sense) & known]
-    if not fits:
-        return None
-    return [*fits, *(sense for sense in senses if sense not in fits)]
+    return [sense for sense in senses if _words_of(sense) & known]
 
 
 async def _base_entry(
@@ -894,11 +891,11 @@ async def _base_entry(
             senses = checked[0].split("; ")
             rest = () if entry is None or entry.only_points else entry.glosses
             if of_part and rest:
-                ordered = _checked_for_part(senses, rest)
-                if ordered is None:
+                senses = _checked_for_part(senses, rest)
+                if not senses:
                     return base, entry  # checked as another kind of word than this form is
-                senses = ordered
-            return base, WordEntry(
+            # Checked as a form itself ("parti": to leave, of "partir"): that word is the lemma.
+            return checked[1] or base, WordEntry(
                 meaning="; ".join(senses), source=CHECKED_BY_HAND, glosses=(*senses, *rest)[:MAX_GLOSSES]
             )
         if entry is None:
@@ -996,6 +993,11 @@ async def _lookup_wiktionary(client: httpx.AsyncClient, word: str, language: str
         elif candidate != word and candidate.lower() != word.lower() and entry.dictionary_form is None:
             # Found under another spelling (amour for l'amour): that is its dictionary form.
             entry = replace(entry, dictionary_form=candidate)
+        if candidate.lower() != word.lower() and fixed_meaning(candidate, language) is not None:
+            # And what was checked by hand for that spelling is its meaning: "l'a" is "a".
+            entry = with_fixed_meaning(entry, candidate, language)
+            if entry.dictionary_form is None:
+                entry = replace(entry, dictionary_form=candidate, form_of=f"form of {candidate}")
         return entry
     return None
 

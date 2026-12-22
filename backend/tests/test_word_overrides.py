@@ -35,7 +35,8 @@ def test_the_dictionarys_own_answer_stays_for_the_line_to_choose() -> None:
     )
     entry = asyncio.run(dictionary.lookup_entry(pages, "får", "no"))
     assert (entry.meaning, entry.dictionary_form, entry.form_of) == ("to get, receive", "få", "form of få")
-    assert [other.meaning for other in entry.alternatives] == ["a sheep", "to get, receive; few"]
+    # "får" is a form of the verb: of what was checked for "få", "few" is not its meaning.
+    assert [other.meaning for other in entry.alternatives] == ["a sheep", "to get, receive"]
     assert entry_for_line(entry, None, "A sheep in the field").meaning == "a sheep"
     assert entry_for_line(entry, "get", "I get a letter").meaning == "to get, receive"
     assert entry_for_line(entry, None, "Nothing to go by").meaning == "to get, receive"
@@ -142,3 +143,47 @@ def test_a_checked_japanese_meaning_is_not_undone_by_the_kind_of_word() -> None:
     assert entry_for_line(entry, None, "The day is getting dark").dictionary_form == "暮れる"
     # Written in kanji it is that word, with nothing checked.
     assert with_fixed_meaning(parse_jisho(answer, "暮れる"), "暮れる", "ja").first_sense == "to get dark"
+
+
+def test_a_word_joined_to_its_article_takes_the_checked_meaning(monkeypatch: pytest.MonkeyPatch) -> None:
+    # French "l'a" is looked up as "a", which the dictionary answers as a dialect word for "she".
+    checked = {"a": ("to have", "avoir"), "amour": ("love", None), "est": ("to be", "être")}
+    monkeypatch.setattr(dictionary, "fixed_meaning", lambda word, language: checked.get(word))
+    pages = Pages(
+        {
+            "a": page("fr", "French", ("Pronoun", [link("she")])),
+            "amour": page("fr", "French", ("Noun", [link("love") + ", affection"])),
+            "c'est": page("fr", "French", ("Phrase", [link("it is")])),
+            "est": page("fr", "French", ("Noun", [link("east")])),
+        }
+    )
+    entry = asyncio.run(dictionary.lookup_entry(pages, "l’a", "fr"))
+    assert (entry.meaning, entry.dictionary_form, entry.source) == ("to have", "avoir", CHECKED_BY_HAND)
+    assert [other.meaning for other in entry.alternatives] == ["she"]
+    # Found under "amour": that is its dictionary form, as it is without a checked meaning.
+    entry = asyncio.run(dictionary.lookup_entry(pages, "l'amour", "fr"))
+    assert (entry.meaning, entry.dictionary_form) == ("love", "amour")
+    # A joined word with a page of its own keeps what that page says.
+    entry = asyncio.run(dictionary.lookup_entry(pages, "c'est", "fr"))
+    assert (entry.meaning, entry.dictionary_form) == ("it is", None)
+
+
+def test_a_form_of_a_checked_form_is_given_the_word_itself(monkeypatch: pytest.MonkeyPatch) -> None:
+    # French "partie" is the feminine of "parti", which is checked as a form of "partir".
+    checked = {"parti": ("to leave, to go away", "partir")}
+    monkeypatch.setattr(dictionary, "fixed_meaning", lambda word, language: checked.get(word))
+    pages = Pages(
+        {
+            "partie": page("fr", "French", ("Participle", [form_of("feminine singular of", "parti", "fr")])),
+            "parti": page("fr", "French", ("Noun", [link("party")]), ("Participle", [form_of("past participle of", "partir", "fr")])),
+        }
+    )
+    entry = asyncio.run(dictionary.lookup_entry(pages, "partie", "fr"))
+    assert (entry.meaning, entry.dictionary_form, entry.form_of) == ("to leave, to go away", "partir", "form of partir")
+
+
+def test_a_curly_apostrophe_is_an_apostrophe(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.services import word_overrides
+
+    monkeypatch.setattr(word_overrides, "checked_meanings", lambda language: {"quelqu'un": ("someone, somebody", None)})
+    assert fixed_meaning("Quelqu’un", "fr") == ("someone, somebody", None)
