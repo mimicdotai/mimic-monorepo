@@ -485,6 +485,7 @@ def _tidy_gloss(text: str) -> str:
     and with nothing in its brackets that would be read as the start of another sense."""
     if text.endswith(".") and not text.endswith(("..", "etc.")) and not re.search(r"\.[A-Za-z]\.$", text):
         text = text[:-1].rstrip()
+    text = text.rstrip(" ,:;")  # "up to (a certain threshold),:" where an example followed
     # Senses are kept apart with "; ": inside brackets it would cut one in two.
     text = _REMARK.sub(lambda found: found.group(0).replace(";", ","), text)
     # A sense that runs on is cut to its first parts, each sense on its own.
