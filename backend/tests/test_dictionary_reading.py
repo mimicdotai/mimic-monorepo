@@ -860,3 +860,27 @@ def test_a_bracket_goes_with_the_description_it_held() -> None:
     # A bracket that was closed before the description stays.
     how = page("ru", "Russian", ("Adverb", [f"how (to what degree) ({described('used to indicate surprise')})"]))
     assert parse_wiktionary(how, "ru").meaning == "how (to what degree)"
+
+
+def test_a_turkish_word_is_put_in_small_letters_the_turkish_way() -> None:
+    # Turkish has İ with i, and I with ı. A line of a song starts with a capital.
+    assert dictionary._wiktionary_candidates("İçin", "tr") == ["İçin", "için"]
+    assert dictionary._wiktionary_candidates("Işık", "tr") == ["Işık", "ışık"]
+    assert dictionary._wiktionary_candidates("SENİ", "tr") == ["SENİ", "seni"]
+    assert dictionary._wiktionary_candidates("istanbul", "tr") == ["istanbul", "İstanbul"]
+    # Every other language keeps the one letter i.
+    assert dictionary._wiktionary_candidates("Ich", "de")[:2] == ["Ich", "ich"]
+    assert dictionary._wiktionary_candidates("india", "es") == ["india", "India"]
+
+
+def test_a_checked_turkish_word_is_found_with_its_capital(monkeypatch) -> None:
+    from app.services import word_overrides
+
+    known = {"için": ("for; in order to; because of", None), "ışık": ("light", None)}
+    monkeypatch.setattr(word_overrides, "checked_meanings", lambda language: known)
+    assert word_overrides.fixed_meaning("İçin", "tr") == ("for; in order to; because of", None)
+    assert word_overrides.fixed_meaning("IŞIK", "tr") == ("light", None)
+    # Every other language keeps the one letter i.
+    assert word_overrides.in_small_letters("Ich", "de") == "ich"
+    assert word_overrides.with_a_capital("ich", "de") == "Ich"
+

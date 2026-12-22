@@ -15,7 +15,7 @@ from urllib.parse import quote, unquote
 import httpx
 
 from app.config import get_settings
-from app.services.word_overrides import fixed_meaning
+from app.services.word_overrides import fixed_meaning, in_small_letters, with_a_capital
 
 logger = logging.getLogger(__name__)
 
@@ -869,7 +869,8 @@ _ELIDED = re.compile(r"^[^\W\d_]{1,7}'(?=[^\W\d_])")
 def _wiktionary_candidates(word: str, language: str) -> list[str]:
     """The spellings to ask for, most likely first."""
     word = word.replace("’", "'").replace("ʼ", "'")
-    candidates = [word] if word == word.lower() else [word, word.lower()]
+    small = in_small_letters(word, language)  # Turkish "İçin" is "için", not "i̇çin"
+    candidates = [word] if word == small else [word, small]
     if language == "ko":
         candidates += korean_stems(word)[:3]
     elif language == "de":
@@ -880,7 +881,7 @@ def _wiktionary_candidates(word: str, language: str) -> list[str]:
     if language in ("fr", "it") and _ELIDED.match(word):
         candidates.append(_ELIDED.sub("", word).lower())  # l'amour is found under amour
     if word[:1].islower():
-        candidates.append(word.capitalize())  # a name, in lyrics written without capitals: "paris"
+        candidates.append(with_a_capital(word, language))  # a name, in lyrics written without capitals: "paris"
     return list(dict.fromkeys(candidates))
 
 

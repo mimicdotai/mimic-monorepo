@@ -51,6 +51,23 @@ def checked_languages() -> list[str]:
     return sorted(path.stem for path in CHECKED_MEANINGS.glob("*.tsv"))
 
 
+def in_small_letters(word: str, language: str) -> str:
+    """The word in small letters, the way its language writes them.
+
+    Turkish has two letters where English has one: İ with i, and I with ı. "İçin" is "için"
+    and "Işık" is "ışık", which is how the dictionary files them."""
+    if language == "tr":
+        word = word.replace("İ", "i").replace("I", "ı")
+    return word.lower()
+
+
+def with_a_capital(word: str, language: str) -> str:
+    """The word with a capital, as a name is written: Turkish "istanbul" is "İstanbul"."""
+    if language == "tr" and word[:1] in ("i", "ı"):
+        return ("İ" if word[0] == "i" else "I") + word[1:]
+    return word.capitalize()
+
+
 def fixed_meaning(word: str, language: str) -> tuple[str, str | None] | None:
     """(meaning, dictionary form or None) checked by hand for this word, if it has one."""
     word = word.strip().replace("’", "'").replace("ʼ", "'")  # quelqu’un as quelqu'un
@@ -58,7 +75,7 @@ def fixed_meaning(word: str, language: str) -> tuple[str, str | None] | None:
     if language == "de" and word[:1].isupper() and not word.isupper() and word in known:
         # German writes a noun with a capital: "Weg" is the way, and "weg" is away.
         return known[word]
-    word = word.lower()
+    word = in_small_letters(word, language)
     if language == "zh":
         from app.services.chinese import to_simplified  # 這樣 is listed as 这样
 
