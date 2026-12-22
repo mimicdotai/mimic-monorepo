@@ -1,0 +1,55 @@
+# Norwegian. All 300 most common words were "not in the dictionary" before the sweep; these are the ones
+# the dictionary then led with the wrong sense ("å": a stream; "ble": a sheet; "skjer": a spoon).
+#
+# word<TAB>meaning<TAB>dictionary form (only for a form of another word)
+å	to (before a verb)
+en	a, an; one
+av	of; by; from
+for	for; because; too
+de	they; the (plural)
+det	it; that; the
+den	it; that; the
+om	about; if; in (time)
+som	who, which, that; as, like
+kan	can, to be able to	kunne
+kunne	can, to be able to; could
+bli	to become; to be (passive); to stay
+blir	to become; to be (passive)	bli
+ble	to become; to be (passive)	bli
+blitt	to become; to be (passive)	bli
+bare	only, just
+få	to get, receive; few
+får	to get, receive	få
+går	to go, walk	gå
+helt	completely, totally; hero
+tro	to believe, think; faith; faithful
+tror	to believe, think	tro
+ville	to want to; would
+sett	to see	se
+trenge	to need
+trenger	to need	trenge
+gir	to give	gi
+vår	our; spring
+finne	to find
+finner	to find	finne
+komme	to come
+stå	to stand
+står	to stand	stå
+gode	good	god
+skje	to happen; spoon
+skjer	to happen	skje
+bruker	to use	bruke
+mine	my, mine	min
+grunn	reason, cause; ground; shallow
+mann	man; husband
+ganger	time, occasion	gang
+hatt	to have	ha
+vise	to show; song
+viser	to show	vise
+satt	to sit	sitte
+ganske	quite, rather
+videre	further, onward
+svært	very
+hjelp	help
+klare	to manage, be able to
+klarer	to manage, be able to	klare

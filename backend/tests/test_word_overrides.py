@@ -8,7 +8,7 @@ import pytest
 from app.services import dictionary, meaning_checks
 from app.services.chinese import lookup_chinese
 from app.services.dictionary import CHECKED_BY_HAND, WordEntry, entry_for_line, with_fixed_meaning
-from app.services.word_overrides import FIXED_MEANINGS, fixed_meaning
+from app.services.word_overrides import CHECKED_MEANINGS, checked_languages, checked_meanings, fixed_meaning
 from tests.test_dictionary_reading import Pages, form_of, link, page
 
 
@@ -67,11 +67,13 @@ def test_a_checked_meaning_is_given_when_the_dictionary_cannot_be_reached(monkey
 
 
 def test_every_checked_meaning_is_fit_for_a_card() -> None:
-    for language, words in FIXED_MEANINGS.items():
-        for word, fixed in words.items():
+    assert {"no", "ja", "zh"} <= set(checked_languages())
+    for language in checked_languages():
+        words = checked_meanings(language)
+        assert words, language
+        for word, (meaning, base) in words.items():
             where = f"{language} {word}"
             assert word == word.strip().lower() and word, where
-            meaning, base = fixed_meaning(word, language)
             senses = meaning.split("; ")
             assert 1 <= len(senses) <= 4, where
             for sense in senses:
@@ -79,8 +81,18 @@ def test_every_checked_meaning_is_fit_for_a_card() -> None:
                 assert len(sense) <= 40 and not sense.endswith("."), where
             assert meaning_checks.meaning_problems(meaning) == [], where
             if base is not None:
-                assert base and base == base.strip() and base.lower() != word, where
-                assert not isinstance(fixed, str), where
+                assert base == base.strip() and base.lower() != word, where
+
+
+def test_every_line_of_the_checked_meanings_is_read() -> None:
+    # A line with a stray space for a tab, or the same word twice, would be lost without a sound.
+    for path in sorted(CHECKED_MEANINGS.glob("*.tsv")):
+        lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip() and not line.startswith("#")]
+        words = [line.split("\t")[0] for line in lines]
+        assert len(words) == len(set(words)), f"{path.name}: a word is listed twice"
+        assert len(checked_meanings(path.stem)) == len(lines), path.name
+        for line in lines:
+            assert 2 <= len(line.split("\t")) <= 3, f"{path.name}: {line!r}"
 
 
 def test_chinese_words_the_sweep_found_wrong() -> None:

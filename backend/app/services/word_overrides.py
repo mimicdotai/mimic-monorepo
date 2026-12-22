@@ -2,237 +2,51 @@
 
 A dictionary lists a word's meanings in the order its editors wrote them, which is often the
 order of the word's history and not of its use: Norwegian "å" is first "a stream" and only
-then the "to" before every verb, "får" is a sheep before it is a form of "få" (to get). These
-are the words a learner taps most, so the meaning that is nearly always sung is written down
-here and comes first. The dictionary's own entry stays beside it, and the line a word is sung
-in can still choose it ("a sheep in the field").
+then the "to" before every verb, Chinese 被 is a quilt before it is the "by" of the passive,
+French "est" is the east before it is "is". These are the words a learner taps most, so the
+meaning that is nearly always sung is written down and comes first. The dictionary's own
+entry stays beside it, and the line a word is sung in can still choose it ("a sheep in the
+field").
 
-Every entry is here because the sweep of the most common words (scripts/dictionary_sweep.py)
-showed the dictionary leading with something else. A report from the "This is wrong" button
-is fixed the same way: add the word here.
+The meanings are kept one language to a file in ``app/data/checked_meanings/<code>.tsv``:
 
-The value is the meaning, or (meaning, dictionary form) for a word that is a form of another:
-"går" is sung far more often as a form of "gå" than as the "går" of "i går" (yesterday).
-Senses are separated with "; " and the first one is what a card shows.
+    word <TAB> meaning <TAB> dictionary form
+
+Senses are separated with "; " and the first one is what a card shows. The dictionary form is
+given only for a word that is a form of another ("går" is sung far more often as a form of
+"gå" than as the "går" of "i går", yesterday), and the meaning is then that word's. Lines
+that start with "#" are notes.
+
+Every line is there because the sweep of the most common words (scripts/dictionary_sweep.py)
+showed the dictionary leading with something else, or because someone pressed "This is
+wrong" on a card. A reported word is fixed the same way: add a line.
 """
 
-Fixed = str | tuple[str, str]
+from functools import lru_cache
+from pathlib import Path
 
-FIXED_MEANINGS: dict[str, dict[str, Fixed]] = {
-    "no": {
-        "å": "to (before a verb)",
-        "en": "a, an; one",
-        "av": "of; by; from",
-        "for": "for; because; too",
-        "de": "they; the (plural)",
-        "det": "it; that; the",
-        "den": "it; that; the",
-        "om": "about; if; in (time)",
-        "som": "who, which, that; as, like",
-        "kan": ("can, to be able to", "kunne"),
-        "kunne": "can, to be able to; could",
-        "bli": "to become; to be (passive); to stay",
-        "blir": ("to become; to be (passive)", "bli"),
-        "ble": ("to become; to be (passive)", "bli"),
-        "blitt": ("to become; to be (passive)", "bli"),
-        "bare": "only, just",
-        "få": "to get, receive; few",
-        "får": ("to get, receive", "få"),
-        "går": ("to go, walk", "gå"),
-        "helt": "completely, totally; hero",
-        "tro": "to believe, think; faith; faithful",
-        "tror": ("to believe, think", "tro"),
-        "ville": "to want to; would",
-        "sett": ("to see", "se"),
-        "trenge": "to need",
-        "trenger": ("to need", "trenge"),
-        "gir": ("to give", "gi"),
-        "vår": "our; spring",
-        "finne": "to find",
-        "finner": ("to find", "finne"),
-        "komme": "to come",
-        "stå": "to stand",
-        "står": ("to stand", "stå"),
-        "gode": ("good", "god"),
-        "skje": "to happen; spoon",
-        "skjer": ("to happen", "skje"),
-        "bruker": ("to use", "bruke"),
-        "mine": ("my, mine", "min"),
-        "grunn": "reason, cause; ground; shallow",
-        "mann": "man; husband",
-        "ganger": ("time, occasion", "gang"),
-        "hatt": ("to have", "ha"),
-        "vise": "to show; song",
-        "viser": ("to show", "vise"),
-        "satt": ("to sit", "sitte"),
-        "ganske": "quite, rather",
-        "videre": "further, onward",
-        "svært": "very",
-        "hjelp": "help",
-        "klare": "to manage, be able to",
-        "klarer": ("to manage, be able to", "klare"),
-    },
-    # Japanese words are looked up by their dictionary form, so that is what is listed. Some
-    # are written in kana in a song and answered with a word that is written in kanji
-    # (くれる as 暮れる, to get dark; かも as 鴨, a duck). Others have a first sense that is not
-    # the one sung (日 as "Sunday", 金 as "gold (Au)", と as "if, when").
-    "ja": {
-        "くれる": "to give (to me); to do (for me)",
-        "やめる": "to stop, to quit",
-        "おる": "to be, to exist",
-        "ば": "if, when",
-        "ねえ": "hey; right?, isn't it?",
-        "せい": "fault, cause; because of",
-        "と": "and; with; (quote) that; when, if",
-        "し": "and, besides (listing reasons)",
-        "や": "and, or (in a list)",
-        "よ": "(ending) you know, I tell you",
-        "ん": "(short for の, explaining); not (short for ぬ)",
-        "う": "(ending) let's; will",
-        "って": "(quote) that; I heard; as for",
-        "なら": "if; if it is",
-        "かも": "maybe, might (short for かもしれない)",
-        "ない": "not; there is no, to not have",
-        "無い": "there is no, to not have; not",
-        "てる": "is …-ing (short for ている)",
-        "ます": "(polite verb ending)",
-        "ず": "without (doing); not",
-        "なぁ": "right?, isn't it; I wonder (ending)",
-        "なあ": "right?, isn't it; I wonder (ending)",
-        "たち": "(plural for people: 私たち, we)",
-        "ご": "(polite prefix)",
-        "ください": "please (do); please give me",
-        "くださる": "to give (to me, honorific); please (do)",
-        "下さる": "to give (to me, honorific); please (do)",
-        "あり": ("to be, to exist", "ある"),
-        "ため": "for (the sake of); because of",
-        "よう": "like, as if; way; so that",
-        "あと": "after, later; behind; the rest",
-        "ただ": "only, just; free (of charge)",
-        "日": "day; sun",
-        "月": "moon; month",
-        "中": "inside, middle; during",
-        "前": "before; in front; ago",
-        "先": "ahead, first; the future; tip",
-        "他": "other, another",
-        "分": "minute; part, share",
-        "数": "number; several",
-        "金": "money; gold",
-        "歳": "years old; age",
-        "位": "rank, position; about, around",
-        "様": "Mr, Ms (very polite); way, manner",
-        "的": "-like, -ic (ending); target",
-        "化": "-ization, change into (ending)",
-    },
-    # Chinese: the dictionary's first sense is often a rare or an old one (被 "quilt",
-    # 后 "empress", 里 "lining", 于 "to go"), or a description where one word will do
-    # (很 "(adverb of degree)"). Listed in simplified characters.
-    "zh": {
-        "在": "at, in, on; to be (somewhere); (doing)",
-        "和": "and; with",
-        "不": "not; no",
-        "为": "for; because of; to be, to act as",
-        "中": "middle; in, among",
-        "对": "right, correct; to, towards; pair",
-        "就": "then; just, only; right away",
-        "上": "on, above; up; last, previous",
-        "下": "under, below; down; next",
-        "吗": "(yes/no question particle)",
-        "会": "can, to know how to; will; meeting",
-        "到": "to arrive, to reach; to, until",
-        "要": "to want; must; going to",
-        "想": "to think; to want; to miss",
-        "日": "day; sun",
-        "月": "month; moon",
-        "被": "by (marks the passive)",
-        "没有": "to not have; there is no; did not",
-        "个": "(general measure word)",
-        "后": "after; behind; back",
-        "等": "to wait; and so on",
-        "于": "in, at; to; than",
-        "很": "very",
-        "让": "to let; to make (someone do)",
-        "以": "with, by means of; in order to",
-        "着": "(marks an ongoing action or state)",
-        "时": "time; when; hour",
-        "给": "to give; to, for",
-        "把": "(puts the object before the verb); to hold",
-        "或": "or; perhaps",
-        "不是": "is not; no",
-        "之": "of (literary); it, him, her",
-        "过": "to pass, to cross; (marks a past experience)",
-        "里": "in, inside",
-        "地": "earth, ground; (-ly, marks an adverb)",
-        "由": "by; from; due to",
-        "就是": "exactly; that is; just",
-        "得": "to get; must; (links a verb to how it is done)",
-        "所": "place; that which",
-        "这样": "like this, this way; such",
-        "可能": "possible; maybe",
-        "吧": "(suggestion) let's; right?",
-        "进行": "to carry out, to conduct",
-        "其": "his, her, its, their; that",
-        "前": "front; before; ago",
-        "时间": "time",
-        "啊": "ah, oh; (softens the tone)",
-        "地区": "area, region",
-        "们": "(plural marker for people)",
-        "才": "only then; just now; talent",
-        "活动": "activity, event; to move about",
-        "第": "(makes ordinal numbers: 第一, first)",
-        "不会": "will not; cannot",
-        "号": "number; day of the month",
-        "地方": "place",
-        "生活": "life; to live",
-        "工作": "work, job; to work",
-        "问题": "problem; question",
-        "通过": "through, by means of; to pass",
-        "为了": "in order to; for",
-        "快": "fast, quick; soon",
-        "比": "than; to compare",
-        "跟": "with; to follow; and",
-        "请": "please; to invite, to ask",
-        "还有": "there is still; also, and",
-        "长": "long; to grow; chief",
-        "呢": "(question particle: and …?)",
-        "还是": "still; or (in questions)",
-        "则": "then; but (literary)",
-        "起来": "to get up; (after a verb) to start to",
-        "不过": "but, however; only",
-        "作为": "as; to regard as",
-        "至": "to, until; most",
-        "那么": "then, in that case; so, like that",
-        "钱": "money",
-        "点": "o'clock; a bit; point, dot",
-        "只有": "only; only if",
-        "自": "self; from, since",
-        "一起": "together",
-        "带": "to bring, to carry; belt, band",
-        "像": "like; to resemble",
-        "岁": "years old",
-        "无": "without, no; not to have",
-        "话": "words, what someone says; speech",
-        "较": "rather, comparatively; to compare",
-        "一直": "always, all along; straight",
-        "太": "too; very",
-        "约": "about, around; to arrange to meet",
-        "者": "-er, one who (does)",
-        "东西": "thing, stuff",
-        "特别": "especially; special",
-        "站": "to stand; station, stop",
-        "表示": "to express, to show",
-        "发现": "to discover, to find; discovery",
-        "支持": "to support; support",
-        "教育": "education; to educate",
-        "因": "because; cause",
-        "成": "to become; to succeed",
-        "打": "to hit; to play; to make (a call)",
-        "运动": "sports, exercise; movement",
-        "分": "to divide; minute; point",
-        # The dictionary opens with a long note on 老 before surnames ("老王").
-        "老": "old; experienced; always",
-    },
-}
+CHECKED_MEANINGS = Path(__file__).resolve().parent.parent / "data" / "checked_meanings"
+
+
+@lru_cache(maxsize=None)
+def checked_meanings(language: str) -> dict[str, tuple[str, str | None]]:
+    """A language's checked meanings: word -> (meaning, dictionary form or None)."""
+    path = CHECKED_MEANINGS / f"{language}.tsv"
+    if not language.isalpha() or not path.is_file():
+        return {}
+    found: dict[str, tuple[str, str | None]] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        word, meaning, base = (line.split("\t") + ["", ""])[:3]
+        if word.strip() and meaning.strip():
+            found[word.strip().lower()] = (meaning.strip(), base.strip() or None)
+    return found
+
+
+def checked_languages() -> list[str]:
+    """The languages that have a file of checked meanings."""
+    return sorted(path.stem for path in CHECKED_MEANINGS.glob("*.tsv"))
 
 
 def fixed_meaning(word: str, language: str) -> tuple[str, str | None] | None:
@@ -242,7 +56,4 @@ def fixed_meaning(word: str, language: str) -> tuple[str, str | None] | None:
         from app.services.chinese import to_simplified  # 這樣 is listed as 这样
 
         word = to_simplified(word)
-    fixed = FIXED_MEANINGS.get(language, {}).get(word)
-    if fixed is None:
-        return None
-    return (fixed, None) if isinstance(fixed, str) else fixed
+    return checked_meanings(language).get(word)
