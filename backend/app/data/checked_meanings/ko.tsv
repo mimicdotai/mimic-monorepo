@@ -1,0 +1,227 @@
+# Korean: the most common words of song lyrics, checked by hand against the sweep of 454 words. Many are forms the dictionary does not list.
+#
+# word<TAB>meaning<TAB>dictionary form (only for a form of another word)
+있다	to be, to exist; to have; to stay
+너	you (informal)
+내	my; I (before 가)
+네	your, you; yes; four
+날	me (short for 나를); day; blade
+널	you (short for 너를); board, plank
+내가	I, me	나
+나는	I, me	나
+네가	you (informal)	너
+니가	you (informal)	너
+너는	you (informal)	너
+우리	we, us; our
+당신	you (polite); darling
+무엇	what
+저	I, me (humble); that (over there)
+혼자	alone, by oneself
+둘이	the two of us, two people
+눈빛	look in one's eyes, gaze
+기억	memory, remembering
+말	word, speech; horse
+마지막	last, the last
+건	thing, the one (short for 것은)
+걸	thing, the one (short for 것을)
+만큼	as much as, to the extent of
+해	do (form of 하다); sun; year
+한	one; did, done (form of 하다)
+하면	if (I) do, if	하다
+해도	even if (I) do, even though	하다
+하자	let's do, let's	하다
+해줘	do it for me, please do	하다
+해봐	try it, go ahead and do	하다
+할게	I will do (it)	하다
+할래	I want to do, will you do	하다
+볼	will see (form of 보다); cheek
+가	go (form of 가다); edge, side
+가요	go, let's go (form of 가다); pop song
+가자	let's go	가다
+가지	go (in 가지 마); branch; kind, sort
+와	come (form of 오다); and, with; wow
+만날	will meet (form of 만나다); always
+눈	eye; snow
+바람	wind; wish, hope
+거	thing, the one; that (thing)
+모습	appearance, look; figure, image
+곁	side; beside, next to
+속	inside; heart, one's feelings
+누가	who (as the subject)	누구
+올	will come (form of 오다); this year
+말야	I mean, you know
+그래	yes, okay, right; so, like that
+그래요	yes, that's right; is that so
+또	again; also, too
+벌써	already
+안	not; inside
+안에	inside, in	안
+못	cannot; nail
+뭔가	something
+그대여	you, my love (calling out)	그대
+이건	this (thing)	이것
+그건	that (thing)	그것
+처럼	like, as (after a noun)
+있잖아	you know; there is, you see
+보여줘	show me	보여주다
+말해줘	tell me	말하다
+안아줘	hug me, hold me	안다
+들어	to listen, to hear; to come in, to hold
+보고싶어	I miss you, I want to see you
+어떡해	what do I do, what should I do
+사랑해요	to love	사랑하다
+사랑했던	to love	사랑하다
+사랑하는	to love	사랑하다
+사랑한	to love	사랑하다
+사랑할	to love	사랑하다
+좋아해	to like	좋아하다
+좋은	to be good, to be nice; to like	좋다
+좋아요	to be good, to be nice; to like	좋다
+싫어	to dislike, to hate	싫다
+미워	to hate, to be hateful	밉다
+미안해	to be sorry	미안하다
+고마워요	to be thankful, thank you	고맙다
+있어	to be, to exist; to have; to stay	있다
+있어요	to be, to exist; to have; to stay	있다
+있는	to be, to exist; to have; to stay	있다
+있을	to be, to exist; to have; to stay	있다
+있던	to be, to exist; to have; to stay	있다
+있지	to be, to exist; to have; to stay	있다
+없어	to not be, to not exist; to not have	없다
+없는	to not be, to not exist; to not have	없다
+없어요	to not be, to not exist; to not have	없다
+없을	to not be, to not exist; to not have	없다
+했어	to do	하다
+했던	to do	하다
+하는	to do	하다
+할	to do	하다
+하지	to do	하다
+싶어	to want to	싶다
+싶은	to want to	싶다
+싶어요	to want to	싶다
+싶지	to want to	싶다
+같아	to be the same; to be like, to seem	같다
+같아요	to be the same; to be like, to seem	같다
+모르는	to not know	모르다
+모르게	to not know	모르다
+알아	to know	알다
+알아요	to know	알다
+알고	to know	알다
+알게	to know	알다
+아는	to know	알다
+봐요	to see, to look at	보다
+보면	to see, to look at	보다
+봤어	to see, to look at	보다
+보고	to see, to look at	보다
+보는	to see, to look at	보다
+본	to see, to look at	보다
+보여	to be seen, to show	보이다
+가고	to go	가다
+갔어	to go	가다
+가는	to go	가다
+갈	to go	가다
+떠나	to leave, to depart	떠나다
+떠난	to leave, to depart	떠나다
+떠나가	to leave, to go away	떠나가다
+와요	to come	오다
+왔어	to come	오다
+오는	to come	오다
+돌아와	to come back, to return	돌아오다
+돌아가	to go back, to return	돌아가다
+줘	to give; to do for someone	주다
+줘요	to give; to do for someone	주다
+줄게	to give; to do for someone	주다
+줄래	to give; to do for someone	주다
+주는	to give; to do for someone	주다
+말해	to say, to speak, to tell	말하다
+말할	to say, to speak, to tell	말하다
+말하고	to say, to speak, to tell	말하다
+느껴	to feel	느끼다
+느낄	to feel	느끼다
+느껴져	to be felt	느껴지다
+원해	to want	원하다
+원하는	to want	원하다
+필요해	to need, to be necessary	필요하다
+기다려	to wait	기다리다
+기다릴게	to wait	기다리다
+기다리는	to wait	기다리다
+믿어	to believe, to trust	믿다
+믿을	to believe, to trust	믿다
+잊어	to forget	잊다
+잊지	to forget	잊다
+잊을	to forget	잊다
+울어	to cry	울다
+울고	to cry	울다
+우는	to cry	울다
+웃어	to smile, to laugh	웃다
+웃는	to smile, to laugh	웃다
+웃고	to smile, to laugh	웃다
+불러	to call; to sing	부르다
+부르는	to call; to sing	부르다
+들려	to be heard	들리다
+들리는	to be heard	들리다
+안아	to hug, to hold	안다
+잡아	to hold, to catch, to grab	잡다
+잡고	to hold, to catch, to grab	잡다
+놓지	to let go, to put down	놓다
+놓아	to let go, to put down	놓다
+살아	to live	살다
+살고	to live	살다
+사는	to live	살다
+죽어	to die	죽다
+죽을	to die	죽다
+아파	to hurt, to be sick, to be painful	아프다
+아픈	to hurt, to be sick, to be painful	아프다
+아파도	to hurt, to be sick, to be painful	아프다
+슬픈	to be sad	슬프다
+행복해	to be happy	행복하다
+예뻐	to be pretty	예쁘다
+아름다운	to be beautiful	아름답다
+아름다워	to be beautiful	아름답다
+그리워	to miss, to long for	그립다
+외로워	to be lonely	외롭다
+무서워	to be scary, to be scared	무섭다
+두려워	to be afraid	두렵다
+힘들어	to be hard, to be tiring	힘들다
+괜찮아	to be okay, to be all right	괜찮다
+괜찮아요	to be okay, to be all right	괜찮다
+아닌	to not be	아니다
+맞아	to be right, to be correct; to fit	맞다
+되고	to become; to be okay, to work out	되다
+됐어	to become; to be okay, to work out	되다
+될	to become; to be okay, to work out	되다
+되면	to become; to be okay, to work out	되다
+된	to become; to be okay, to work out	되다
+되는	to become; to be okay, to work out	되다
+만나	to meet	만나다
+만난	to meet	만나다
+만나서	to meet	만나다
+변해	to change	변하다
+변한	to change	변하다
+빛나	to shine	빛나다
+빛나는	to shine	빛나다
+날아	to fly	날다
+달려	to run	달리다
+뛰어	to run, to jump; to beat (heart)	뛰다
+춤춰	to dance	춤추다
+멈춰	to stop	멈추다
+흘러	to flow	흐르다
+내려	to come down, to fall	내리다
+올라	to go up, to rise	오르다
+피어	to bloom	피다
+지나간	to pass by	지나가다
+지나	to pass, to go by	지나다
+남아	to remain, to be left	남다
+남은	to remain, to be left	남다
+짧은	to be short	짧다
+높은	to be high	높다
+새로운	to be new	새롭다
+뜨거운	to be hot	뜨겁다
+차가운	to be cold	차갑다
+따뜻한	to be warm	따뜻하다
+달콤한	to be sweet	달콤하다
+어두운	to be dark	어둡다
+밝은	to be bright	밝다
+푸른	to be blue, to be green	푸르다
+큰	to be big	크다
+까만	to be black	까맣다

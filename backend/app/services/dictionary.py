@@ -413,6 +413,13 @@ _WRITING_PARTS = frozenset({"letter", "symbol", "syllable", "character", "diacri
 _POINTER_START = re.compile(rf"^(?:[\w/’'-]+\s+){{0,8}}?(?:{GRAMMAR_WORDS})\b[^;:]*\bof\b", re.IGNORECASE)
 _NESTED_LIST = re.compile(r"<(ol|ul|dl)\b[^>]*>(?:(?!<\1\b).)*?</\1>", re.DOTALL | re.IGNORECASE)
 _OPENED_BRACKET = re.compile(r"\s*[(\[]$")
+# ": see -는 (-neun)" after a form's description, or "see kaum non" as a whole definition,
+# sends the reader to another page. It is not a meaning of the word.
+_SEE_START = re.compile(
+    r"^(?:\s|[:;,.]|&#58;|&nbsp;|</?span\b[^>]*>)*(?:<i>\s*)?see(?:\s+also)?(?:\s+the\s+entry\s+(?:at|for))?\b",
+    re.IGNORECASE,
+)
+_WORD_OF_THE_LANGUAGE = re.compile(r'<(i|span|b|strong)\b[^>]*\blang="[^"]*"[^>]*>.*?</\1>', re.DOTALL | re.IGNORECASE)
 _MENTION_SPAN = re.compile(r'<span\b[^>]*\bclass="[^"]*\b(?:form-of-definition|use-with-mention)\b[^"]*"[^>]*>', re.IGNORECASE)
 _GLOSS_SPAN = re.compile(r'<span\b[^>]*\bclass="[^"]*\bmention-gloss\b(?!-)[^"]*"[^>]*>', re.IGNORECASE)
 _SPAN_TAG = re.compile(r"<(/?)span\b[^>]*>", re.IGNORECASE)
@@ -581,6 +588,18 @@ class _Sense:
         return bool(self.form and _OTHER_SPELLING.search(self.form))
 
 
+def _only_sends_on(markup: str) -> bool:
+    """Whether a piece of a definition only sends the reader to another page: ": see -는
+    (-neun)", "see kaum non (“those who ...”)". "see haber de, to have to" gives a meaning."""
+    start = _SEE_START.match(markup)
+    if start is None or not _WORD_OF_THE_LANGUAGE.search(markup, start.end()):
+        return False
+    rest = _plain(_WORD_OF_THE_LANGUAGE.sub(" ", markup[start.end() :]))
+    while (bare := _REMARK.sub(" ", rest)) != rest:
+        rest = bare  # in brackets: how the other word is read, and what it means
+    return not _has_words(rest)
+
+
 def _span_parts(markup: str, opening: re.Match) -> tuple[str, str, str]:
     """What stands before, inside and after the span that opens at ``opening``."""
     depth = 1
@@ -673,7 +692,7 @@ def _wiktionary_sense(markup: str, part_of_speech: str, first: bool = True) -> _
         before, _, after = _span_parts(markup, question)
         markup = f"{before} {after}"
     text = _said(markup)
-    if not _has_words(text):
+    if not _has_words(text) or _only_sends_on(markup):
         return None
     if EDITOR_NOTE.search(text):
         return _Sense(text, kind="note")
@@ -692,7 +711,7 @@ def _wiktionary_sense(markup: str, part_of_speech: str, first: bool = True) -> _
         if marked_form or (bases and _POINTER_START.search(said)):
             if _has_words(head):
                 return _Sense(_tidy_gloss(head))  # "that; whom; accusative masculine singular of der"
-            gloss = _gloss_after(_said(after))
+            gloss = "" if _only_sends_on(after) else _gloss_after(_said(after))
             if not gloss and (quoted := _GLOSS_SPAN.search(inside)) is not None:
                 gloss = _plain(_span_parts(inside, quoted)[1])  # masculine plural of el (“the”)
             form = said.strip(" :")

@@ -25,9 +25,10 @@ LONG = "too long for a card"
 EXPLAINS = "explains the word instead of translating it"
 MARKUP = "left-over markup"
 OTHER_WORD = "the dictionary answered with another word"
+SEE_ANOTHER = "sends the reader to another word"
 
 # What makes a meaning no use on a card. The rest only makes it untidy.
-SERIOUS = frozenset({NO_MEANING, FORM_POINTER, LETTER, EDITOR_NOTE})
+SERIOUS = frozenset({NO_MEANING, FORM_POINTER, LETTER, EDITOR_NOTE, SEE_ANOTHER})
 
 LONGEST_MEANING = LONGEST_SENSE
 
@@ -55,6 +56,9 @@ _EXPLAINS = re.compile(
     re.IGNORECASE,
 )
 _MARKUP = re.compile(r"[\[\]{}<>]|&[a-z]+;|\(\s*\)|\s[,;:](?:\s|$)|↑|\^")
+# "see -는 (-neun)", "see kaum non (“...”)": the word after "see" is one of the language's own.
+# "see you later" and "see, look" are meanings.
+_SEE_ANOTHER = re.compile(r"^see (?:also )?(?:[-‑–]\S|\S*[^\x00-\x7f]|[^;]*\(\s*“)", re.IGNORECASE)
 _KANA_ONLY = re.compile(r"^[぀-ゟ゠-ヿー]+$")
 
 
@@ -71,6 +75,8 @@ def meaning_problems(meaning: str | None) -> list[str]:
         found.append(LETTER)
     elif points_at_a_form(first):
         found.append(FORM_POINTER)
+    if _SEE_ANOTHER.search(first):
+        found.append(SEE_ANOTHER)
     if _NAME.search(first):
         found.append(NAME)
     label = _LEADING_LABEL.match(first)

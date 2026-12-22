@@ -602,7 +602,9 @@ def test_a_description_in_italics_gives_way_to_the_meaning_beside_it() -> None:
     assert first('<i>even ... als</i>: <a href="/wiki/as">as</a> ... <a href="/wiki/as">as</a>') == "as ... as"
     # Italics that are not a description stay part of the meaning.
     assert first("<i>(time)</i> in, after") == "(time) in, after"
-    assert first('<i>see</i> <b><span lang="fr">-ci</span></b>') == "see -ci"
+    # "see -ci" only sends the reader on: its "see" is no description, and the line no meaning.
+    alone = {"fr": [{"partOfSpeech": "Adverb", "language": "French", "definitions": [{"definition": '<i>see</i> <b><span lang="fr">-ci</span></b>'}]}]}
+    assert parse_wiktionary(alone, "fr") is None
 
 
 def test_a_pointer_written_by_hand_gives_way_to_the_meaning_after_it() -> None:
@@ -860,6 +862,45 @@ def test_a_bracket_goes_with_the_description_it_held() -> None:
     # A bracket that was closed before the description stays.
     how = page("ru", "Russian", ("Adverb", [f"how (to what degree) ({described('used to indicate surprise')})"]))
     assert parse_wiktionary(how, "ru").meaning == "how (to what degree)"
+
+
+def test_a_line_that_sends_the_reader_on_is_not_a_meaning() -> None:
+    def see(word: str, language: str) -> str:
+        return f'<span class="use-with-mention">&#58; see <i class="Kore mention nowrap" lang="{language}">{link(word)}</i> (-x)</span>'
+
+    # Korean "가는": present adnominal of 가다 (“to go”): see -는. It showed "see -는 (-neun)".
+    going = page("ko", "Korean", ("Verb", [form_of("present adnominal of", "가다", "ko", gloss="to go", after=see("-는", "ko"))]))
+    found = parse_wiktionary(going, "ko")
+    assert (found.meaning, found.dictionary_form) == ("to go", "가다")
+    # With no meaning beside the word it points at, it only points: "나는" is 나 with a mark.
+    me = page("ko", "Korean", ("Pronoun", [form_of("topic-marked form of", "나", "ko", after=see("-은", "ko"))]))
+    found = parse_wiktionary(me, "ko")
+    assert found.only_points and found.points_to == ("나",)
+    # The real answer writes the colon outside the mark.
+    go = page("ko", "Korean", ("Verb", [form_of("infinitive of", "가다", "ko", gloss="to go", after=": " + described("see <i class=\"Kore mention\" lang=\"ko\">" + link("가다") + "</i>"))]))
+    assert parse_wiktionary(go, "ko").meaning == "to go"
+    # A whole definition that only sends the reader on says nothing: Indonesian "non".
+    non = page(
+        "id",
+        "Indonesian",
+        ("Noun", [link("miss"), 'see <i class="Latn mention" lang="id">kaum non</i> (“those who would not work with them”)']),
+    )
+    assert parse_wiktionary(non, "id").meaning == "miss"
+    # French "ci" and Korean "같이" write it two more ways.
+    here = page("fr", "French", ("Adverb", [link("here"), f'<i>see</i> <b><span class="Latn nowrap" lang="fr">{link("-ci")}</span></b>']))
+    assert parse_wiktionary(here, "fr").meaning == "here"
+    together = page(
+        "ko",
+        "Korean",
+        ("Adverb", [f"{link('together')} with"]),
+        ("Particle", [f'{described("See the entry at")} <i class="Kore mention nowrap" lang="ko">{link("-같이")}</i> (-gachi)']),
+    )
+    assert parse_wiktionary(together, "ko").meaning == "together with"
+    # "see" as English is a meaning, and so is what follows the other word: Spanish "haber".
+    look = page("es", "Spanish", ("Verb", [f"{link('see')}, {link('look')}"]))
+    assert parse_wiktionary(look, "es").meaning == "see, look"
+    must = page("es", "Spanish", ("Verb", [described('see <i class="Latn mention" lang="es">' + link("haber de") + "</i>") + ", to have to, must"]))
+    assert parse_wiktionary(must, "es").meaning == "to have to, must"
 
 
 def test_a_turkish_word_is_put_in_small_letters_the_turkish_way() -> None:

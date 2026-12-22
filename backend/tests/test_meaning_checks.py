@@ -35,6 +35,14 @@ def test_a_note_for_editors_is_named():
     assert checks.EDITOR_NOTE in checks.meaning_problems(meaning)
 
 
+def test_a_line_that_sends_the_reader_on_is_named():
+    for meaning in ("see -는 (-neun)", "see 가다 (gada), -어 (-eo)", "see -ci", "see kaum non (“groups that would not work with them”)"):
+        assert checks.SEE_ANOTHER in checks.meaning_problems(meaning), meaning
+        assert checks.serious(checks.meaning_problems(meaning)), meaning
+    for meaning in ("see you later", "see, look", "to see; to look at", "seesaw"):
+        assert checks.SEE_ANOTHER not in checks.meaning_problems(meaning), meaning
+
+
 def test_labels_and_old_senses_are_told_apart():
     assert checks.meaning_problems("(transitive) to eat") == [checks.LABEL]
     assert checks.meaning_problems("(obsolete) to eat") == [checks.OLD_SENSE]
