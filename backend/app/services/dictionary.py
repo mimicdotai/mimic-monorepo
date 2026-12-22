@@ -412,6 +412,7 @@ EDITOR_NOTE = re.compile(
 _WRITING_PARTS = frozenset({"letter", "symbol", "syllable", "character", "diacritical mark", "punctuation mark"})
 _POINTER_START = re.compile(rf"^(?:[\w/’'-]+\s+){{0,8}}?(?:{GRAMMAR_WORDS})\b[^;:]*\bof\b", re.IGNORECASE)
 _NESTED_LIST = re.compile(r"<(ol|ul|dl)\b[^>]*>(?:(?!<\1\b).)*?</\1>", re.DOTALL | re.IGNORECASE)
+_OPENED_BRACKET = re.compile(r"\s*[(\[]$")
 _MENTION_SPAN = re.compile(r'<span\b[^>]*\bclass="[^"]*\b(?:form-of-definition|use-with-mention)\b[^"]*"[^>]*>', re.IGNORECASE)
 _GLOSS_SPAN = re.compile(r'<span\b[^>]*\bclass="[^"]*\bmention-gloss\b(?!-)[^"]*"[^>]*>', re.IGNORECASE)
 _SPAN_TAG = re.compile(r"<(/?)span\b[^>]*>", re.IGNORECASE)
@@ -683,7 +684,8 @@ def _wiktionary_sense(markup: str, part_of_speech: str, first: bool = True) -> _
     opening = _MENTION_SPAN.search(markup)
     if opening is not None:
         before, inside, after = _span_parts(markup, opening)
-        head = _said(before).strip(" ;:,")
+        # "them (short accusative plural of on)": the bracket goes with what it held.
+        head = _OPENED_BRACKET.sub("", _said(before).strip(" ;:,")).strip(" ;:,")
         said = _plain(inside)
         marked_form = "form-of-definition" in opening.group(0)
         bases = _pointed_at(inside, marked_form)

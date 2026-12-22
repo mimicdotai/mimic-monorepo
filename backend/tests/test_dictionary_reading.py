@@ -846,3 +846,17 @@ def test_what_is_left_where_a_note_was_taken_out_is_tidied() -> None:
     # Turkish "olup": square brackets are the editors' stand-in for any word.
     entry = parse_wiktionary(page("tr", "Turkish", ("Verb", ["to be [something] and, to become [something] and"])), "tr")
     assert entry.meaning == "to be (something) and, to become (something) and"
+
+
+def test_a_bracket_goes_with_the_description_it_held() -> None:
+    # Turkish "bana": me, to me, for me (dative of ben), and the bracket stayed open.
+    bana = page("tr", "Turkish", ("Pronoun", [f"{link('me')}, to me, for me ({form_of('dative of', 'ben', 'tr')})"]))
+    assert parse_wiktionary(bana, "tr").meaning == "me, to me, for me"
+    # Russian "период" and "от".
+    period = page("ru", "Russian", ("Noun", [f"{link('period')} ({described('all senses')})"]))
+    assert parse_wiktionary(period, "ru").meaning == "period"
+    of = page("ru", "Russian", ("Preposition", [f"from, since, of ({described('about a time of origin')})"]))
+    assert parse_wiktionary(of, "ru").meaning == "from, since, of"
+    # A bracket that was closed before the description stays.
+    how = page("ru", "Russian", ("Adverb", [f"how (to what degree) ({described('used to indicate surprise')})"]))
+    assert parse_wiktionary(how, "ru").meaning == "how (to what degree)"
