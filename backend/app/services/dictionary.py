@@ -142,7 +142,9 @@ def without_usage_remarks(sense: str) -> str:
 
     trimmed = _REMARK.sub(dropped, sense)
     # Jisho writes a gap to fill as "...": "appearing ..., looking ..." reads better without.
-    trimmed = re.sub(r"\s*(\.\.\.|…)", "", trimmed)
+    # A gap between two words is part of the meaning: "the ... the", "from … onward".
+    trimmed = re.sub(r"\s*(?:\.\.\.|…)(?=\s*(?:[,;)]|$))", "", trimmed)
+    trimmed = re.sub(r"(^|[,;(]\s*)(?:\.\.\.|…)\s*", r"\1", trimmed)
     trimmed = " ".join(trimmed.split()).strip(" ,;")
     return trimmed or sense
 
@@ -380,7 +382,7 @@ LETTER_SENSE = re.compile(
 )
 EDITOR_NOTE = re.compile(
     r"rfdef|needs a (?:translation|definition)|please (?:help|add)|this term needs|"
-    r"definition (?:is )?(?:missing|needed)|request for",
+    r"definition (?:is )?(?:missing|needed)|request for|removed with the spelling reform",
     re.IGNORECASE,
 )
 # Parts of a page that are about the writing, not about a word.
@@ -413,6 +415,32 @@ _EXPLAINING = re.compile(
     re.IGNORECASE,
 )
 MAX_BASES = 2
+# "To have", "A year": a meaning is not a sentence, and its first word takes no capital.
+_SENTENCE_START = re.compile(
+    r"^(?:To|A|An|The|For|Of|In|On|At|With|By|From|Not|Very|Some|Any|Something|Someone)\s(?=[a-z(])"
+)
+# A description written by hand in italics, where the dictionary's own mark is a span:
+# "<i>first-person plural pronoun</i>; us".
+_ITALIC_START = re.compile(
+    r'^(?P<labels>\s*(?:<span\b[^>]*\busage-label-sense\b[^>]*>\s*</span>\s*)*)<i>(?!\s*\()(?P<inside>(?:(?!</?i\b).)*)</i>',
+    re.DOTALL | re.IGNORECASE,
+)
+# "comparative form of <i>mycket</i>; more": the other word is marked as a word.
+_MARKED_AFTER_OF = re.compile(r"\bof:?\s*<(?:i|b|strong)\b", re.IGNORECASE)
+
+
+def _italics_as_description(markup: str) -> str:
+    """The definition with a leading description in italics marked as the dictionary marks
+    one, where a meaning follows it or it is all there is."""
+    found = _ITALIC_START.match(markup)
+    if found is None:
+        return markup
+    inside, rest = found.group("inside"), markup[found.end() :]
+    if len(_plain(inside).split()) < 2:
+        return markup  # "<i>see</i> -ci", "<i>Comparative</i> of lite"
+    if _plain(inside).rstrip().endswith(":") or re.match(r"\s*[;:]", rest) or not _has_words(_plain(rest)):
+        return f'{found.group("labels")}<span class="use-with-mention">{inside}</span>{rest}'
+    return markup
 
 
 def _said(markup: str) -> str:
@@ -489,7 +517,8 @@ def _tidy_gloss(text: str) -> str:
     # Senses are kept apart with "; ": inside brackets it would cut one in two.
     text = _REMARK.sub(lambda found: found.group(0).replace(";", ","), text)
     # A sense that runs on is cut to its first parts, each sense on its own.
-    return "; ".join(fitting(sense) if len(without_usage_remarks(sense)) > LONGEST_SENSE else sense for sense in text.split("; "))
+    senses = (fitting(sense) if len(without_usage_remarks(sense)) > LONGEST_SENSE else sense for sense in text.split("; "))
+    return "; ".join(_SENTENCE_START.sub(lambda start: start.group(0).lower(), sense) for sense in senses)
 
 
 def _gloss_after(tail: str, marks: str = ":;") -> str:
@@ -503,6 +532,8 @@ def _gloss_after(tail: str, marks: str = ":;") -> str:
         gloss = rest.strip(" .;:,")
         if _EXPLAINING.search(gloss) or len(gloss.split()) > 8:
             return ""
+    # "reflexive case of han; compare himself": the English word it is like is its meaning.
+    gloss = re.sub(r"^(?:compare|cf\.)\s+(?=[a-z])", "", gloss)
     # "contraction of de + a; feminine singular of do" goes on describing: no meaning yet.
     return gloss if _has_words(gloss) and not _POINTER_START.search(gloss) else ""
 
@@ -525,6 +556,8 @@ def _wiktionary_sense(markup: str, part_of_speech: str, first: bool = True) -> _
     if EDITOR_NOTE.search(text):
         return _Sense(text, kind="note")
     writing = part_of_speech.strip().lower() in _WRITING_PARTS
+    in_italics = _ITALIC_START.match(markup) is not None
+    markup = _italics_as_description(markup)
 
     opening = _MENTION_SPAN.search(markup)
     if opening is not None:
@@ -557,6 +590,8 @@ def _wiktionary_sense(markup: str, part_of_speech: str, first: bool = True) -> _
             gloss = bracketed.group(1).strip()  # "forms the perfect aspect (have)"
         if not gloss and said.rstrip().endswith(".") and len(tail.split()) <= 8 and not _EXPLAINING.search(tail):
             gloss = tail.strip(" .;:,")  # "Used as a copula. to be"
+        if not gloss and said.rstrip().endswith(":") and not _EXPLAINING.search(tail):
+            gloss = tail.strip(" .;:,")  # "The third-person plural pronoun: they"
         if _has_words(gloss):
             return _Sense(_tidy_gloss(gloss))
         if not _has_words(tail):
@@ -565,6 +600,13 @@ def _wiktionary_sense(markup: str, part_of_speech: str, first: bool = True) -> _
             return None if heads_a_list else _Sense(_tidy_gloss(text), kind="remark")
     if writing or LETTER_SENSE.search(text):
         return _Sense(text, kind="letter")
+    start = _POINTER_START.match(text)
+    if start is not None and (in_italics or _MARKED_AFTER_OF.search(markup)):
+        # Written by hand, with the meaning after it: "comparative form of mycket, used in
+        # the comparative of certain adjectives; more".
+        gloss = _gloss_after(text[start.end() :])
+        if gloss:
+            return _Sense(_tidy_gloss(gloss))
     if points_at_a_form(text):
         # Written out without the dictionary's own marks: the word after "of" is the other word.
         named = re.search(r"\bof:?\s+([^\s:;,()“”]+)", text)

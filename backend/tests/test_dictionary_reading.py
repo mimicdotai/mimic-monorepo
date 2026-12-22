@@ -566,3 +566,68 @@ def test_a_translation_beside_a_description_is_the_meaning() -> None:
     assert look_up(pages, "haben", "de").meaning == "have"
     assert look_up(pages, "eigentlich", "de").glosses == ("really, actually",)
     assert look_up(pages, "zwar", "de").meaning == "Signals a following contrary clause"
+
+
+def test_a_meaning_does_not_open_with_a_capital() -> None:
+    # "To have" is how some pages write it: on a card it is "to have".
+    page = {"sv": [{"partOfSpeech": "Verb", "language": "Swedish", "definitions": [
+        {"definition": 'To <a href="/wiki/have">have</a>; to <a href="/wiki/possess">possess</a>'},
+        {"definition": "A point where two things meet"},
+    ]}]}
+    entry = parse_wiktionary(page, "sv")
+    assert entry.glosses == ("to have; to possess", "a point where two things meet")
+    # A name keeps its capital, and so does a word that is not the start of a sentence.
+    names = {"sv": [{"partOfSpeech": "Proper noun", "language": "Swedish", "definitions": [
+        {"definition": "The Netherlands"}, {"definition": "Sweden"}, {"definition": "I"},
+    ]}]}
+    assert parse_wiktionary(names, "sv").glosses == ("The Netherlands", "Sweden", "I")
+
+
+def test_a_description_in_italics_gives_way_to_the_meaning_beside_it() -> None:
+    def first(definition: str, language: str = "pt", name: str = "Portuguese") -> str:
+        page = {language: [{"partOfSpeech": "Pronoun", "language": name, "definitions": [{"definition": definition}]}]}
+        return parse_wiktionary(page, language).first_sense
+
+    assert first('<i>first-person plural objective personal pronoun</i>; <a href="/wiki/us">us</a>') == "us"
+    assert first("<i>The nominative case of the third-person plural personal pronoun:</i> they (only people)") == "they (only people)"
+    assert first('<i>even ... als</i>: <a href="/wiki/as">as</a> ... <a href="/wiki/as">as</a>') == "as ... as"
+    # Italics that are not a description stay part of the meaning.
+    assert first("<i>(time)</i> in, after") == "(time) in, after"
+    assert first('<i>see</i> <b><span lang="fr">-ci</span></b>') == "see -ci"
+
+
+def test_a_pointer_written_by_hand_gives_way_to_the_meaning_after_it() -> None:
+    def first(definition: str) -> str:
+        page = {"sv": [{"partOfSpeech": "Adjective", "language": "Swedish", "definitions": [{"definition": definition}]}]}
+        return parse_wiktionary(page, "sv").first_sense
+
+    more = (
+        'Comparative form of <i><a href="/wiki/mycket">mycket</a></i>, used in construction of '
+        '<i>comparative</i> form of certain adjectives; <a href="/wiki/more">more</a>.'
+    )
+    assert first(more) == "more"
+    assert first('dative of <i><a href="/wiki/sie#German">sie</a></i>; <a href="/wiki/them">them</a> (<i>indirect object</i>).') == "them (indirect object)"
+    assert first('<i>genitive of the indefinite pronoun</i> <span lang="sv">man</span>; one\'s') == "one\'s"
+    assert first('<i>reflexive case of <b>han</b></i>; compare <a href="/wiki/himself">himself</a>') == "himself"
+    # A meaning that only happens to hold such words is left whole.
+    assert first("a person of note; a celebrity") == "a person of note"
+    assert first("the present state of things; now") == "the present state of things"
+
+
+def test_a_line_about_a_spelling_reform_is_not_a_meaning() -> None:
+    page = {"other": [{"partOfSpeech": "Noun", "language": "Norwegian Bokmål", "definitions": [
+        {"definition": '<i>form removed with the <a href="/wiki/Wiktionary:ANO">spelling reform of 2005</a>;</i> <i>superseded by</i> <b>åre</b>'},
+        {"definition": 'a <a href="/wiki/year">year</a>'},
+    ]}]}
+    assert parse_wiktionary(page, "no").glosses == ("a year",)
+
+
+def test_a_gap_between_two_words_stays() -> None:
+    from app.services.dictionary import first_sense
+
+    assert first_sense("the...the") == "the...the"
+    assert first_sense("as ... as") == "as ... as"
+    assert first_sense("from … onward") == "from … onward"
+    # A gap left to fill at the end of a part, as the Japanese dictionary writes it, goes.
+    assert first_sense("appearing ..., looking ...") == "appearing, looking"
+    assert first_sense("... or so, about ...") == "or so, about"
