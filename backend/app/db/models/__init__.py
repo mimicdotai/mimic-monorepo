@@ -1,4 +1,5 @@
 from app.db.models.apple_music_credential import AppleMusicCredential
+from app.db.models.card_repair import CardRepair
 from app.db.models.card_report import CardReport
 from app.db.models.feedback import Feedback
 from app.db.models.flashcard import Flashcard
@@ -38,6 +39,7 @@ __all__ = [
     "Flashcard",
     "FlashcardDeck",
     "FlashcardReview",
+    "CardRepair",
     "CardReport",
     "Feedback",
     "UserActiveDay",

@@ -12,7 +12,7 @@ from app.auth.deps import get_current_user
 from app.config import get_settings
 from app.db.session import get_session
 from app.routers import card_reports as routes
-from app.services import card_reports
+from app.services import card_repairs, card_reports
 
 KEY = "a-long-key-only-the-owner-knows"
 
@@ -105,6 +105,17 @@ def site(monkeypatch):
         changed.append((ids, status))
         return len(ids)
 
+    async def repair_counts(session):
+        return 40, 3
+
+    async def repaired(session):
+        return [
+            card_repairs.RepairedMeaning("es", "son", "tone (pleasant sound)", "to be", 2),
+            card_repairs.RepairedMeaning("fr", "<b>de</b>", "The name of the letter D.", "of", 1),
+        ]
+
+    monkeypatch.setattr(card_repairs, "repair_counts", repair_counts)
+    monkeypatch.setattr(card_repairs, "repaired_meanings", repaired)
     monkeypatch.setattr(card_reports, "load_reports", load)
     monkeypatch.setattr(card_reports, "count_reports", count)
     monkeypatch.setattr(card_reports, "flagged_card_meanings", flagged)
@@ -192,6 +203,19 @@ def test_the_checks_tab_lists_card_meanings_nobody_reported(site):
     _sign_in(site)
     page = site.client.get("/reports?show=checks")
     assert "plural of chat" in page.text and "only points at another form" in page.text and "4&nbsp;cards" in page.text
+
+
+def test_the_repairs_tab_lists_what_the_repair_changed(site):
+    assert "tone (pleasant sound)" not in site.client.get("/reports?show=repairs").text  # not without the key
+    _sign_in(site)
+    assert "Repairs (3)" in site.client.get("/reports").text
+    page = site.client.get("/reports?show=repairs")
+    assert page.status_code == 200
+    assert "Looked at so far: <strong>40</strong> cards" in page.text and "Changed: <strong>3</strong>" in page.text
+    assert "tone (pleasant sound)" in page.text and "to be" in page.text and "2&nbsp;cards" in page.text
+    assert "1&nbsp;card<" in page.text
+    # A word is shown as text, in the list and in the text to copy.
+    assert "<b>de</b>" not in page.text and "&lt;b&gt;de&lt;/b&gt;" in page.text
 
 
 def test_the_app_sends_a_report_for_a_card_that_is_not_saved_yet(site, monkeypatch):
