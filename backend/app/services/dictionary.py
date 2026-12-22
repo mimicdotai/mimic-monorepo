@@ -119,6 +119,8 @@ class WordEntry:
     # is all the page does.
     points_to: tuple[str, ...] = ()
     points_as: tuple[str, ...] = ()  # what the page calls it, for each: "present of få"
+    # The parts of speech it is one under, for each: "Verb", or "Determiner|Pronoun".
+    points_part: tuple[str, ...] = ()
     points_first: bool = False
     only_points: bool = False
 
@@ -129,6 +131,7 @@ class WordEntry:
 
 
 _REMARK = re.compile(r"\s*\(([^()]*)\)")
+_NESTED_REMARK = re.compile(r"\(([^()]*)\(([^()]*)\)([^()]*)\)")
 _LATIN_NAME = re.compile(r"[A-Z][a-z]+ [a-z]+(?: (?:var\. |subsp\. )?[a-z]+)?")
 
 
@@ -140,6 +143,9 @@ def without_usage_remarks(sense: str) -> str:
         # Long remarks go, and so does a plant's or animal's Latin name ("Fagopyrum esculentum").
         return "" if len(remark.split()) > 3 or _LATIN_NAME.fullmatch(remark) else found.group(0)
 
+    # A remark with brackets of its own is one remark: "first (ordinal form of um (“one”))".
+    while (flat := _NESTED_REMARK.sub(r"(\1\2\3)", sense)) != sense:
+        sense = flat
     trimmed = _REMARK.sub(dropped, sense)
     # Jisho writes a gap to fill as "...": "appearing ..., looking ..." reads better without.
     # A gap between two words is part of the meaning: "the ... the", "from … onward".
@@ -476,6 +482,27 @@ def _mentioned_word(found: re.Match) -> str:
     return _STRESS_MARK.sub("", _plain(found.group("text")))
 
 
+_LEMMA_SPAN = re.compile(r'<span\b[^>]*\bclass="[^"]*\bform-of-definition-link\b[^"]*"[^>]*>', re.IGNORECASE)
+
+
+def _pointed_at(inside: str, by_the_dictionary: bool) -> tuple[str, ...]:
+    """The words a form's description points at.
+
+    A description the dictionary wrote marks them, and only they count: "second-person
+    singular voseo imperative" mentions the word "voseo", which is a term of grammar there
+    and not what "está" is a form of. One written by hand marks nothing, and every word of
+    the language it mentions is taken."""
+    marked: list[str] = []
+    position = 0
+    while (opening := _LEMMA_SPAN.search(inside, position)) is not None:
+        _, lemma, rest = _span_parts(inside, opening)
+        marked.extend(base for found in _MENTIONED_WORD.finditer(lemma) if (base := _mentioned_word(found)))
+        position = len(inside) - len(rest) if rest else len(inside)
+    if not marked and not by_the_dictionary:
+        marked = [base for found in _MENTIONED_WORD.finditer(inside) if (base := _mentioned_word(found))]
+    return tuple(dict.fromkeys(marked))
+
+
 def _said(markup: str) -> str:
     """What a piece of a definition says, without the notes that are not part of its meaning."""
     text = _EDITORS_QUESTION.sub(" ", _plain(markup))
@@ -491,7 +518,9 @@ def points_at_a_form(text: str) -> bool:
 
     What it says in brackets does not count: "my (used before masculine nouns regardless of
     gender)" and "well (adverbial form of bueno)" are meanings."""
-    return bool(INFLECTION_LIST.search(text) or FORM_POINTER.search(_REMARK.sub("", text)))
+    while (bare := _REMARK.sub("", text)) != text:
+        text = bare  # brackets inside brackets too: "first (ordinal form of um (“one”))"
+    return bool(INFLECTION_LIST.search(text) or FORM_POINTER.search(text))
 
 
 # Another way of writing a word, mostly one no longer in use: "kan" is a superseded spelling
@@ -511,6 +540,7 @@ class _Sense:
     kind: str = "gloss"
     bases: tuple[str, ...] = ()
     form: str = ""
+    part: str = ""  # the part of speech it stands under on the page
 
     @property
     def weak(self) -> bool:
@@ -551,7 +581,25 @@ def _tidy_gloss(text: str) -> str:
     text = _REMARK.sub(lambda found: found.group(0).replace(";", ","), text)
     # A sense that runs on is cut to its first parts, each sense on its own.
     senses = (fitting(sense) if len(without_usage_remarks(sense)) > LONGEST_SENSE else sense for sense in text.split("; "))
-    return "; ".join(_SENTENCE_START.sub(lambda start: start.group(0).lower(), sense) for sense in senses)
+    return "; ".join(_said_once(_SENTENCE_START.sub(lambda start: start.group(0).lower(), sense)) for sense in senses)
+
+
+def _said_once(sense: str) -> str:
+    """A sense without a word it lists twice: "a lot of, much, many, a lot of" names one once."""
+    if "(" in sense or ", " not in sense:
+        return sense
+    words = sense.split(", ")
+    kept = list(dict.fromkeys(words))
+    return ", ".join(kept) if len(kept) < len(words) else sense
+
+
+def _joined(senses: list[str]) -> str:
+    """Senses as one meaning, each part said once: "mine" and then "mine; the thing belonging
+    to me" are "mine; the thing belonging to me"."""
+    parts: list[str] = []
+    for sense in senses:
+        parts.extend(part for part in sense.split("; ") if part and part not in parts)
+    return "; ".join(parts)
 
 
 def _gloss_after(tail: str, marks: str = ":;") -> str:
@@ -598,7 +646,7 @@ def _wiktionary_sense(markup: str, part_of_speech: str, first: bool = True) -> _
         head = _said(before).strip(" ;:,")
         said = _plain(inside)
         marked_form = "form-of-definition" in opening.group(0)
-        bases = tuple(dict.fromkeys(base for found in _MENTIONED_WORD.finditer(inside) if (base := _mentioned_word(found))))
+        bases = _pointed_at(inside, marked_form)
         if marked_form or (bases and _POINTER_START.search(said)):
             if _has_words(head):
                 return _Sense(_tidy_gloss(head))  # "that; whom; accusative masculine singular of der"
@@ -662,31 +710,54 @@ def _language_entries(payload: dict, language: str) -> list[list[dict]]:
     return [entries for entries in found if entries]
 
 
-def parse_wiktionary(payload: object, language: str) -> WordEntry | None:
+def _part_key(part: object) -> str:
+    """A part of speech as two pages would both name it: a participle's verb is a "Verb"."""
+    key = str(part or "").strip().lower()
+    # "mia" stands under Pronoun alone, and is "my" as much as "mine": a word that is one
+    # of the two is the other too.
+    return {"participle": "verb", "proper noun": "noun", "pronoun": "determiner"}.get(key, key)
+
+
+def parse_wiktionary(payload: object, language: str, part: str | None = None) -> WordEntry | None:
     """A word's entry from Wiktionary's answer: its meanings first, then what it is a form of,
-    and last the letter of the alphabet it may also be."""
+    and last the letter of the alphabet it may also be.
+
+    With ``part``, only what the page says of the word as that part of speech (or one of
+    several, "Determiner|Pronoun"): a page holds every word written the same, and "sons" is
+    the plural of the noun "son" (sound), not of the "son" that means "his"."""
     if not isinstance(payload, dict):
         return None
+    wanted = {_part_key(each) for each in part.split("|")} if part else set()
     for entries in _language_entries(payload, language):
+        if wanted:
+            entries = [entry for entry in entries if _part_key(entry.get("partOfSpeech")) in wanted]
         senses: list[_Sense] = []
+        under: dict[str, list[str]] = {}  # the parts of speech each line stands under
         for entry in entries:
-            part = str(entry.get("partOfSpeech") or "")
+            part_of_speech = str(entry.get("partOfSpeech") or "")
             first_of_part = True
             for definition in entry.get("definitions") or []:
                 markup = str(definition.get("definition") or "") if isinstance(definition, dict) else ""
-                sense = _wiktionary_sense(markup, part, first_of_part)
+                sense = _wiktionary_sense(markup, part_of_speech, first_of_part)
                 if sense is None:
                     continue
                 first_of_part = False
-                if sense.kind != "note" and sense.text not in [each.text for each in senses]:
-                    senses.append(sense)
+                if sense.kind == "note":
+                    continue
+                if sense.text not in under:
+                    senses.append(replace(sense, part=part_of_speech))
+                # The same line under two headings ("feminine singular of mio", as a
+                # determiner and as a pronoun) is kept once and counts for both.
+                if part_of_speech and part_of_speech not in under.setdefault(sense.text, []):
+                    under[sense.text].append(part_of_speech)
 
         def of(kind: str, weak: bool) -> list[_Sense]:
             return [sense for sense in senses if sense.kind == kind and sense.weak == weak]
 
-        # A sentence about the word stands in for a meaning only where the page has no other,
-        # and another spelling's meaning ("khan") comes after the word's own.
-        real = of("gloss", False) + of("remark", False) + of("gloss", True)
+        # A sentence about the word stands in for a meaning only where the page has no other
+        # (Portuguese "o" is "the", and then a dozen lines on when "the" is said), and
+        # another spelling's meaning ("khan") comes after the word's own.
+        real = (of("gloss", False) or of("remark", False)) + of("gloss", True)
         pointers = of("pointer", False) + of("pointer", True)
         # What is shown is the best the page has: its meanings, or else what it is a form
         # of, or else the letter it is. A meaning is not followed by "plural of ..." or by
@@ -706,17 +777,25 @@ def parse_wiktionary(payload: object, language: str) -> WordEntry | None:
         told = [sense for sense in senses if sense.kind in ("gloss", "remark", "pointer") and not sense.weak]
         own_first = next((index for index, sense in enumerate(told) if sense.kind != "pointer"), None)
         named: dict[str, str] = {}
+        parts: dict[str, list[str]] = {}
         for sense in of("pointer", False) if real else pointers:
             for base in sense.bases:
                 named.setdefault(base, sense.form or sense.text)
+                # "pronominal adverb of mit": an adverb made from another kind of word, so
+                # the word it comes from is not looked for among the adverbs.
+                made_from_another = re.search(r"\badverb(?:ial)?\b", sense.form or sense.text, re.IGNORECASE)
+                listed = parts.setdefault(base, [])
+                if not made_from_another:
+                    listed.extend(each for each in under.get(sense.text, []) if each not in listed)
         return WordEntry(
-            meaning="; ".join(sense.text for sense in shown[:MAX_MEANINGS]),
+            meaning=_joined([sense.text for sense in shown[:MAX_MEANINGS]]),
             source="Wiktionary",
             glosses=tuple(sense.text for sense in shown[:MAX_GLOSSES]),
             dictionary_form=one_base if real else None,
             form_of=first.form if real and one_base else None,
             points_to=tuple(named)[:MAX_BASES],
             points_as=tuple(named.values())[:MAX_BASES],
+            points_part=tuple("|".join(listed) for listed in parts.values())[:MAX_BASES],
             points_first=bool(real) and own_first not in (None, 0),
             only_points=not real and bool(pointers),
         )
@@ -771,23 +850,57 @@ async def _wiktionary_page(client: httpx.AsyncClient, title: str) -> object | No
     return response.json()
 
 
-async def _base_entry(client: httpx.AsyncClient, base: str, language: str, seen: set[str]) -> tuple[str, WordEntry] | None:
+_SMALL_WORDS = frozenset({"to", "a", "an", "the", "of", "or", "and", "sth", "sb", "something", "someone", "one's"})
+
+
+def _words_of(text: str) -> set[str]:
+    return {word for word in re.findall(r"[a-z']+", text.lower()) if word not in _SMALL_WORDS}
+
+
+def _checked_for_part(senses: list[str], own: tuple[str, ...]) -> list[str] | None:
+    """The checked senses with the ones that are this kind of word first, or None when none is.
+
+    ``own`` is what the dictionary says of the word as the part of speech a form was found
+    under. French "son" is checked as "his, her, its; sound", and "sons" is the plural of
+    the noun: "sound" comes first. A checked meaning that says nothing of the noun at all
+    is left for the dictionary's own.
+    """
+    known = set().union(*(_words_of(gloss) for gloss in own[:MAX_GLOSSES])) if own else set()
+    fits = [sense for sense in senses if _words_of(sense) & known]
+    if not fits:
+        return None
+    return [*fits, *(sense for sense in senses if sense not in fits)]
+
+
+async def _base_entry(
+    client: httpx.AsyncClient, base: str, language: str, seen: set[str], part: str | None = None
+) -> tuple[str, WordEntry] | None:
     """The word a form points at, with its meaning: (dictionary form, entry).
 
-    Where that word is itself only a form ("dies": another form of "dieses", which is a form
-    of "dieser"), the word it points at is taken, one step further and no more.
+    ``part`` is the part of speech the form was found under, and the word is read as that
+    part where its page has it: "seinen" is a form of the "sein" that means "his", which
+    stands on its page after the verb "to be". Where that word is itself only a form
+    ("dies": another form of "dieses", which is a form of "dieser"), the word it points at
+    is taken, one step further and no more.
     """
     for _ in range(2):
         if base.lower() in seen:
             return None
         seen.add(base.lower())
-        entry = await _page_entry(client, base, language)
+        entry, of_part = await _page_entry_as(client, base, language, part)
         checked = fixed_meaning(base, language)
         if checked is not None:
             # The word it is a form of is one whose meaning was checked by hand.
-            senses = tuple(checked[0].split("; "))
+            senses = checked[0].split("; ")
             rest = () if entry is None or entry.only_points else entry.glosses
-            return base, WordEntry(meaning=checked[0], source=CHECKED_BY_HAND, glosses=(*senses, *rest)[:MAX_GLOSSES])
+            if of_part and rest:
+                ordered = _checked_for_part(senses, rest)
+                if ordered is None:
+                    return base, entry  # checked as another kind of word than this form is
+                senses = ordered
+            return base, WordEntry(
+                meaning="; ".join(senses), source=CHECKED_BY_HAND, glosses=(*senses, *rest)[:MAX_GLOSSES]
+            )
         if entry is None:
             return None
         if not entry.only_points:
@@ -808,8 +921,9 @@ async def _followed(client: httpx.AsyncClient, pointer: WordEntry, title: str, l
     """
     found: list[WordEntry] = []
     seen = {title.lower()}
-    for base, said in zip(pointer.points_to, pointer.points_as, strict=False):
-        reached = await _base_entry(client, base, language, seen)
+    parts = (*pointer.points_part, *[""] * len(pointer.points_to))
+    for base, said, part in zip(pointer.points_to, pointer.points_as, parts, strict=False):
+        reached = await _base_entry(client, base, language, seen, part or None)
         if reached is None:
             continue  # the other word is not there, or leads nowhere
         lemma, entry = reached
@@ -821,11 +935,12 @@ async def _followed(client: httpx.AsyncClient, pointer: WordEntry, title: str, l
                 alternatives=(),
                 points_to=(),
                 points_as=(),
+                points_part=(),
                 points_first=False,
                 only_points=False,
             )
         )
-    own = replace(pointer, points_to=(), points_as=())
+    own = replace(pointer, points_to=(), points_as=(), points_part=())
     if not found:
         return own
     if pointer.only_points:
@@ -844,16 +959,31 @@ def _split_page_title(title: str, language: str) -> str | None:
     return f"{title}/languages {'A to L' if names[0][:1].upper() <= 'L' else 'M to Z'}"
 
 
-async def _page_entry(client: httpx.AsyncClient, title: str, language: str) -> WordEntry | None:
-    """What one page says of a word in this language."""
+def _read_page(payload: object, language: str, part: str | None) -> tuple[WordEntry | None, bool]:
+    """A page's entry, and whether it is only what the page says of the word as ``part``.
+
+    The page is read for that part of speech where it has it, and whole where it has not."""
+    of_part = parse_wiktionary(payload, language, part) if part else None
+    return (of_part, True) if of_part is not None else (parse_wiktionary(payload, language), False)
+
+
+async def _page_entry_as(
+    client: httpx.AsyncClient, title: str, language: str, part: str | None
+) -> tuple[WordEntry | None, bool]:
+    """What one page says of a word in this language, as a part of speech where it can."""
     payload = await _wiktionary_page(client, title)
     if payload is None:
-        return None
-    entry = parse_wiktionary(payload, language)
+        return None, False
+    entry, of_part = _read_page(payload, language, part)
     if entry is None and (elsewhere := _split_page_title(title, language)):
         rest = await _wiktionary_page(client, elsewhere)
-        entry = parse_wiktionary(rest, language) if rest is not None else None
-    return entry
+        entry, of_part = _read_page(rest, language, part) if rest is not None else (None, False)
+    return entry, of_part
+
+
+async def _page_entry(client: httpx.AsyncClient, title: str, language: str) -> WordEntry | None:
+    """What one page says of a word in this language."""
+    return (await _page_entry_as(client, title, language, None))[0]
 
 
 async def _lookup_wiktionary(client: httpx.AsyncClient, word: str, language: str) -> WordEntry | None:

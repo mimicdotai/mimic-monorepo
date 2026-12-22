@@ -561,8 +561,9 @@ def test_a_translation_beside_a_description_is_the_meaning() -> None:
             "zwar": page("de", "German", ("Adverb", [described("Signals a following contrary clause")])),
         }
     )
+    # A sentence about the word is no meaning where the page has meanings: "Denotes absolute time".
     being = look_up(pages, "essere", "it")
-    assert being.glosses == ("to be", "being", "Denotes absolute time")
+    assert being.glosses == ("to be", "being")
     assert look_up(pages, "haben", "de").meaning == "have"
     assert look_up(pages, "eigentlich", "de").glosses == ("really, actually",)
     assert look_up(pages, "zwar", "de").meaning == "Signals a following contrary clause"
@@ -667,3 +668,124 @@ def test_a_word_is_looked_up_as_it_is_written_not_as_the_dictionary_stresses_it(
     # A letter that is written with a mark of its own keeps it.
     pages = Pages({"моей": page("ru", "Russian", ("Pronoun", ["genitive of мой"])), "мой": page("ru", "Russian", ("Pronoun", ["my"]))})
     assert look_up(pages, "моей", "ru").dictionary_form == "мой"
+
+
+def test_a_form_is_followed_to_the_same_kind_of_word() -> None:
+    # A page holds every word written the same. German "seinen" is a form of the "sein" that
+    # means "his", and its page opens with the verb: the card said "to be".
+    pages = Pages({
+        "seinen": page("de", "German", ("Determiner", [form_of("inflection of", "sein", "de")])),
+        "sein": page("de", "German", ("Verb", ["to " + link("be")]), ("Determiner", [link("his"), link("its")])),
+    })
+    entry = look_up(pages, "seinen", "de")
+    assert (entry.first_sense, entry.dictionary_form) == ("his", "sein")
+    # Danish "har", the most common verb there is, was "garden".
+    pages = Pages({
+        "har": page("da", "Danish", ("Verb", [form_of("present of", "have", "da")])),
+        "have": page("da", "Danish", ("Noun", [link("garden")]), ("Verb", ["to " + link("have")])),
+    })
+    assert look_up(pages, "har", "da").first_sense == "to have"
+    # A participle's word is a verb, also a step further on.
+    pages = Pages({
+        "stata": page("it", "Italian", ("Participle", [form_of("feminine singular of", "stato", "it")])),
+        "stato": page("it", "Italian", ("Noun", [link("state")]), ("Participle", [form_of("past participle of", "essere", "it")])),
+        "essere": page("it", "Italian", ("Noun", [link("being")]), ("Verb", ["to " + link("be")])),
+    })
+    entry = look_up(pages, "stata", "it")
+    assert (entry.first_sense, entry.dictionary_form) == ("to be", "essere")
+    # A form listed under two parts of speech is either.
+    worth = form_of("plural of", "valere", "it")
+    pages = Pages({
+        "valgono": page("it", "Italian", ("Noun", [worth]), ("Verb", [worth])),
+        "valere": page("it", "Italian", ("Adjective", [link("valid")]), ("Verb", ["to be " + link("worth")]), ("Noun", [link("worth")])),
+    })
+    assert look_up(pages, "valgono", "it").meaning == "to be worth; worth"
+    # A pronoun is a determiner too: Italian "mia" stands under Pronoun alone, and is "my"
+    # as much as "mine". Each part of the meaning is said once.
+    mine = link("mine") + "; the thing belonging to me"
+    pages = Pages({
+        "mia": page("it", "Italian", ("Pronoun", [form_of("feminine singular of", "mio", "it")])),
+        "mio": page("it", "Italian", ("Noun", [link("darling")]), ("Determiner", [link("my")]), ("Pronoun", [link("mine"), mine])),
+    })
+    assert look_up(pages, "mia", "it").meaning == "my; mine; the thing belonging to me"
+    # An adverb made from another kind of word: German "damit" comes from the preposition "mit".
+    pages = Pages({
+        "damit": page("de", "German", ("Adverb", [form_of("pronominal adverb of", "mit", "de")])),
+        "mit": page("de", "German", ("Preposition", [link("with")]), ("Adverb", [link("among")])),
+    })
+    assert look_up(pages, "damit", "de").first_sense == "with"
+    # Where the page has no such part of speech, it is read whole.
+    pages = Pages({
+        "chats": page("fr", "French", ("Noun", [form_of("plural of", "chat", "fr")])),
+        "chat": page("fr", "French", ("Interjection", [link("cat")])),
+    })
+    assert look_up(pages, "chats", "fr").first_sense == "cat"
+
+
+def test_a_checked_meaning_goes_by_the_kind_of_word_a_form_is(monkeypatch) -> None:
+    # French "son" is checked as "his, her, its; sound", and "sons" is the plural of the noun.
+    checked = {"son": "his, her, its; sound", "personne": "nobody, no one"}
+    monkeypatch.setattr(dictionary, "fixed_meaning", lambda word, language: (checked[word], None) if word in checked else None)
+    his = link("his") + ", " + link("her")
+    pages = Pages({
+        "sons": page("fr", "French", ("Noun", [form_of("plural of", "son", "fr")])),
+        "son": page("fr", "French", ("Determiner", [his]), ("Noun", [link("sound"), link("bran")])),
+    })
+    entry = look_up(pages, "sons", "fr")
+    assert (entry.meaning, entry.dictionary_form) == ("sound; his, her, its", "son")
+    # Checked only as another kind of word: the dictionary's own meaning of the noun stands.
+    pages = Pages({
+        "personnes": page("fr", "French", ("Noun", [form_of("plural of", "personne", "fr")])),
+        "personne": page("fr", "French", ("Noun", [link("person")]), ("Pronoun", [link("nobody")])),
+    })
+    entry = look_up(pages, "personnes", "fr")
+    assert (entry.first_sense, entry.dictionary_form) == ("person", "personne")
+
+
+def test_a_term_of_grammar_is_not_what_a_word_is_a_form_of() -> None:
+    # Spanish "está": "second-person singular voseo imperative" mentions the word "voseo".
+    voseo = (
+        '<span class="form-of-definition use-with-mention">second-person singular <i><span class="Latn" lang="es">'
+        '<a rel="mw:WikiLink" href="/wiki/voseo#Spanish" title="voseo">voseo</a></span></i> imperative</span>'
+    )
+    pages = Pages({
+        "está": page("es", "Spanish", ("Verb", [form_of("inflection of", "estar", "es") + ":", voseo])),
+        "estar": page("es", "Spanish", ("Verb", ["to " + link("be")])),
+        "voseo": page("es", "Spanish", ("Noun", ["the use of vos"])),
+    })
+    entry = look_up(pages, "está", "es")
+    assert (entry.first_sense, entry.dictionary_form, entry.alternatives) == ("to be", "estar", ())
+    assert pages.asked == ["está", "estar"]
+
+
+def test_brackets_inside_brackets_are_one_remark() -> None:
+    # Portuguese "primeiro": first (ordinal form of um (“one”)). It was read as a form of "um".
+    first = (
+        link("first") + ' <span class="mention-gloss-paren">(</span><span class="mention-gloss">ordinal form of '
+        '<i class="Latn mention" lang="pt"><a rel="mw:WikiLink" href="/wiki/um#Portuguese" title="um">um</a></i> '
+        '<span class="mention-gloss-paren">(</span>“<span class="mention-gloss">one</span>”<span class="mention-gloss-paren">)</span>'
+        '</span><span class="mention-gloss-paren">)</span>'
+    )
+    entry = parse_wiktionary(page("pt", "Portuguese", ("Adjective", [first])), "pt")
+    assert (entry.first_sense, entry.only_points, entry.points_to) == ("first", False, ())
+
+
+def test_a_sense_names_a_word_once() -> None:
+    # Italian "molto": a lot of, much, great, many, a lot of, lots of.
+    listed = ", ".join([link("a lot of"), link("much"), link("many"), "a lot of", link("lots of")])
+    entry = parse_wiktionary(page("it", "Italian", ("Determiner", [listed])), "it")
+    assert entry.meaning == "a lot of, much, many, lots of"
+
+
+def test_lines_on_when_a_word_is_said_are_not_its_meanings() -> None:
+    # Portuguese "o" is "the", and then a dozen lines on when "the" is said.
+    when = [
+        described("(...because it has already been mentioned, is to be completely specified in the same sentence)"),
+        described("(used before a noun designating something considered to be unique)"),
+    ]
+    pages = Pages({
+        "a": page("pt", "Portuguese", ("Article", [form_of("feminine singular of", "o", "pt")])),
+        "o": page("pt", "Portuguese", ("Article", [link("the"), *when]), ("Pronoun", [link("him") + ", " + link("it")])),
+    })
+    assert look_up(pages, "o", "pt").meaning == "the; him, it"
+    assert look_up(pages, "a", "pt").meaning == "the"
