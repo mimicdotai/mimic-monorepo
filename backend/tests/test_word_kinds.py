@@ -184,6 +184,57 @@ def test_saved_cards_that_took_the_wrong_word_are_repaired(monkeypatch: pytest.M
     assert asyncio.run(card_titles.repair_homograph_meanings(session)) == 0
 
 
+def test_a_saved_card_gets_the_meaning_checked_by_hand(monkeypatch: pytest.MonkeyPatch) -> None:
+    # かも was answered with 鴨, "duck". Its meaning is now checked by hand, and the dictionary's
+    # entry stands beside it: a card that says "duck" is one the dictionary's first entry made.
+    from app.services.dictionary import with_fixed_meaning
+
+    duck = {
+        "data": [
+            {
+                "japanese": [{"word": "鴨", "reading": "かも"}],
+                "senses": [{"english_definitions": ["duck"], "parts_of_speech": ["Noun"]}],
+            },
+            {
+                "japanese": [{"reading": "かも"}],
+                "senses": [{"english_definitions": ["may", "might"], "parts_of_speech": ["Particle"]}],
+            },
+        ]
+    }
+
+    async def fake_lookup(word: str, language: str):
+        return with_fixed_meaning(parse_jisho(duck, word), word, language) if word == "かも" else None
+
+    monkeypatch.setattr(card_titles, "lookup_word", fake_lookup)
+    monkeypatch.setattr(card_titles, "LOOKUP_SPACING_SECONDS", 0)
+
+    def saved(meaning: str, notes: str | None, translation: str):
+        return SimpleNamespace(
+            front_word="かも", meaning=meaning, notes=notes, example_lyric="会えるかも", example_translation=translation,
+            selection_type="word", language="ja", created_at=datetime(2026, 12, 1, tzinfo=UTC),
+        )
+
+    wrong = saved("duck", "Dictionary form: 鴨", "Maybe we can meet")
+    typed = saved("perhaps", None, "Maybe we can meet")  # the learner's own words stay
+    bird = saved("duck", "Dictionary form: 鴨", "A duck on the pond")  # here it is the bird
+
+    class Session:
+        commits = 0
+
+        async def execute(self, _statement):
+            return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: [wrong, typed, bird]))
+
+        async def commit(self):
+            self.commits += 1
+
+    session = Session()
+    assert asyncio.run(card_titles.repair_homograph_meanings(session)) == 1
+    assert (wrong.meaning, wrong.notes) == ("maybe, might (short for かもしれない)", None)
+    assert typed.meaning == "perhaps"
+    assert (bird.meaning, bird.notes) == ("duck", "Dictionary form: 鴨")
+    assert asyncio.run(card_titles.repair_homograph_meanings(session)) == 0
+
+
 def test_a_word_in_latin_letters_is_not_answered_with_a_japanese_word_that_means_it() -> None:
     # Jisho searches "a" as English and answers 亜, "sub-, second-rate": that is not the word.
     answer = {

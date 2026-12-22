@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.flashcard import Flashcard
 from app.services.dictionary_forms import BASE_FORM_LANGUAGES, base_forms
-from app.services.dictionary import entry_for_kind, entry_for_line, first_sense, lookup_word
+from app.services.dictionary import CHECKED_BY_HAND, entry_for_kind, entry_for_line, first_sense, lookup_word
 from app.services.flashcard_generation import (
     LEMMA_LANGUAGES,
     is_transliteration,
@@ -171,18 +171,22 @@ async def repair_homograph_meanings(session: AsyncSession) -> int:
         await asyncio.sleep(LOOKUP_SPACING_SECONDS)
         if entry is None or not entry.alternatives:
             continue
-        senses = [*entry.meaning.split("; "), *entry.glosses]
-        from_first = {entry.first_sense, *senses, *(first_sense(sense) for sense in senses)}
+        # What the card was made from: the dictionary's own first entry. Where the word now
+        # has a meaning checked by hand (かも: "maybe", not 鴨, "duck"), that entry stands
+        # first among the others.
+        first = entry.alternatives[0] if entry.source == CHECKED_BY_HAND else entry
+        senses = [*first.meaning.split("; "), *first.glosses]
+        from_first = {first.first_sense, *senses, *(first_sense(sense) for sense in senses)}
         if card.meaning.strip() not in from_first:
             continue
         of_kind = entry_for_kind(entry, japanese_word_kind(word, card.example_lyric))
         chosen = entry_for_line(of_kind, None, card.example_translation)
-        if chosen is None or (chosen.dictionary_form, chosen.meaning) == (entry.dictionary_form, entry.meaning):
+        if chosen is None or (chosen.dictionary_form, chosen.meaning) == (first.dictionary_form, first.meaning):
             continue
         card.meaning = sense_in_translation(chosen.glosses, chosen.first_sense, card.example_translation or "")
-        if entry.dictionary_form and chosen.dictionary_form and card.notes:
-            was = f"Dictionary form: {entry.dictionary_form}"
-            if chosen.dictionary_form == word:
+        if first.dictionary_form and card.notes:
+            was = f"Dictionary form: {first.dictionary_form}"
+            if chosen.dictionary_form in (None, word):
                 # The word is its own dictionary form (に the particle): nothing to note.
                 kept = [line for line in card.notes.splitlines() if line.strip() != was]
                 card.notes = "\n".join(kept) or None
