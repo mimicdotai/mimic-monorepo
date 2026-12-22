@@ -131,6 +131,7 @@ class WordEntry:
 
 
 _REMARK = re.compile(r"\s*\(([^()]*)\)")
+_ALL_SENSES = re.compile(r"\s*\((?:in )?all (?:senses|meanings)\)", re.IGNORECASE)
 _NESTED_REMARK = re.compile(r"\(([^()]*)\(([^()]*)\)([^()]*)\)")
 _LATIN_NAME = re.compile(r"[A-Z][a-z]+ [a-z]+(?: (?:var\. |subsp\. )?[a-z]+)?")
 
@@ -576,6 +577,7 @@ def _tidy_gloss(text: str) -> str:
     and with nothing in its brackets that would be read as the start of another sense."""
     if text.endswith(".") and not text.endswith(("..", "etc.")) and not re.search(r"\.[A-Za-z]\.$", text):
         text = text[:-1].rstrip()
+    text = _ALL_SENSES.sub("", text)  # "year (all senses)": the editors' shorthand, not a remark
     text = text.rstrip(" ,:;")  # "up to (a certain threshold),:" where an example followed
     # Senses are kept apart with "; ": inside brackets it would cut one in two.
     text = _REMARK.sub(lambda found: found.group(0).replace(";", ","), text)

@@ -4,11 +4,19 @@ the most common words found each of these shapes giving a wrong meaning."""
 import asyncio
 
 import httpx
+import pytest
 
 from app.services import dictionary
 from app.services.dictionary import parse_wiktionary
 
 PAGE = "https://en.wiktionary.org/api/rest_v1/page/definition/"
+
+
+@pytest.fixture(autouse=True)
+def the_dictionary_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests are of how a page is read: what was checked by hand for a word is kept
+    out of them, so a word that is given a checked meaning later does not change them."""
+    monkeypatch.setattr(dictionary, "fixed_meaning", lambda word, language: None)
 
 
 def link(word: str) -> str:
@@ -789,3 +797,9 @@ def test_lines_on_when_a_word_is_said_are_not_its_meanings() -> None:
     })
     assert look_up(pages, "o", "pt").meaning == "the; him, it"
     assert look_up(pages, "a", "pt").meaning == "the"
+
+
+def test_the_editors_shorthand_is_not_part_of_a_meaning() -> None:
+    # Italian "anno": year (all senses).
+    entry = parse_wiktionary(page("it", "Italian", ("Noun", [link("year") + " (all senses)"])), "it")
+    assert entry.meaning == "year"
