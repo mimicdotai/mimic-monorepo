@@ -185,6 +185,25 @@ def test_a_form_of_a_checked_form_is_given_the_word_itself(monkeypatch: pytest.M
     assert (entry.meaning, entry.dictionary_form, entry.form_of) == ("to leave, to go away", "partir", "form of partir")
 
 
+def test_a_form_of_the_noun_does_not_take_what_was_checked_for_the_verb_form(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Dutch "kan" is checked as a form of "kunnen" (can), and is a jug as well, which is
+    # also called a can. "kannen" are jugs: the English word the two share says nothing.
+    checked = {"kan": ("can, to be able to", "kunnen")}
+    monkeypatch.setattr(dictionary, "fixed_meaning", lambda word, language: checked.get(word))
+    kan = page(
+        "nl",
+        "Dutch",
+        ("Noun", [link("jug"), link("can") + " (cylindrical vessel)"]),
+        ("Verb", [form_of("first-person singular present indicative of", "kunnen", "nl")]),
+    )
+    pages = Pages({"kannen": page("nl", "Dutch", ("Noun", [form_of("plural of", "kan", "nl")])), "kan": kan})
+    entry = asyncio.run(dictionary.lookup_entry(pages, "kannen", "nl"))
+    assert (entry.first_sense, entry.dictionary_form) == ("jug", "kan")
+    # The word itself keeps its checked meaning.
+    entry = asyncio.run(dictionary.lookup_entry(Pages({"kan": kan}), "kan", "nl"))
+    assert (entry.first_sense, entry.dictionary_form) == ("can, to be able to", "kunnen")
+
+
 def test_a_curly_apostrophe_is_an_apostrophe(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.services import word_overrides
 

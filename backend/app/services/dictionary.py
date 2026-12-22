@@ -934,6 +934,10 @@ async def _base_entry(
             senses = checked[0].split("; ")
             rest = () if entry is None or entry.only_points else entry.glosses
             if of_part and rest:
+                if checked[1] and checked[1].lower() not in {word.lower() for word in entry.points_to}:
+                    # Checked as a form of another word ("kan": can, of "kunnen"), and this
+                    # is a form of the word of its own written the same ("kannen": jugs).
+                    return base, entry
                 senses = _checked_for_part(senses, rest)
                 if not senses:
                     return base, entry  # checked as another kind of word than this form is
