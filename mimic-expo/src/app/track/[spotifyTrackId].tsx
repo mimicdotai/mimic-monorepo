@@ -291,6 +291,16 @@ export default function TrackDetailScreen() {
     }
   };
 
+  // Why the song has no Play button, when it has none, so that it does not look like a fault.
+  // Nothing is said while the timings are still on their way.
+  const noPlayAlong: "service" | "untimed" | null = follow.available
+    ? null
+    : !timings.playable
+      ? "service"
+      : timings.loaded
+        ? "untimed"
+        : null;
+
   // Play and the streaming-app button. The row scrolls away with the page, and is
   // held at the top only while the song plays, so it can be stopped from any line.
   const showSongButtons =
@@ -404,7 +414,17 @@ export default function TrackDetailScreen() {
                 ) : null}
 
                 {showSongButtons && !songButtonsPinned ? (
-                  <View className="mb-3">{songButtons}</View>
+                  <View className="mb-3">
+                    {songButtons}
+                    {noPlayAlong ? (
+                      <Text className="mt-2 text-[13px] leading-5 text-[#888888]">
+                        {noPlayAlong === "untimed"
+                          ? "Lyrics only: these lyrics come without timings, so this song cannot be played along here."
+                          : `Lyrics only: Mimic cannot play this song with ${musicServiceBadge(musicService).name}, so there is no play-along.`}
+                        {" Reading, translating and making cards all still work."}
+                      </Text>
+                    ) : null}
+                  </View>
                 ) : null}
                 {spotifyTrackId ? (
                   <AddKeyWordsButton

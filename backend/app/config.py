@@ -106,6 +106,10 @@ class Settings(BaseSettings):
     deepl_api_url: str = "https://api-free.deepl.com"
     mymemory_email: str | None = None
 
+    # The key to the private page of card reports (/reports): a long password of the owner's
+    # own making, set as REPORTS_KEY. Without it the page does not exist.
+    reports_key: str | None = None
+
     # Contact address shown on the public privacy policy page (/privacy).
     # A public address, so it lives here; SUPPORT_EMAIL in the environment replaces it.
     support_email: str | None = "support@mimicapp.net"

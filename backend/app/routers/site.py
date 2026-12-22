@@ -16,7 +16,7 @@ from app.services.starter_playlists import starter_cover_path
 
 router = APIRouter(tags=["site"], include_in_schema=False)
 
-LAST_UPDATED = "3 December 2026"
+LAST_UPDATED = "21 December 2026"
 
 _PAGE = """<!doctype html>
 <html lang="en">
@@ -78,7 +78,8 @@ tokens are stored encrypted.</li>
 <ul>
 <li>Flashcards (the word or phrase, meaning, example line and notes), your review
 history, streak, daily settings and chosen study language.</li>
-<li>Feedback you send from Settings.</li>
+<li>Feedback you send from Settings, and reports you send that a card is wrong (the card's
+text and your note).</li>
 <li>Playlists you make in Mimic, and a cover picture if you upload one for them.</li>
 <li>If you tick the box for it, Mimic adds a playlist you made to your own Spotify, Apple Music
 or YouTube Music library. Mimic never changes or removes anything else there.</li>
@@ -120,7 +121,8 @@ lines and words, for translation. No account details are sent.</li>
 </ol>
 </div>
 <p>This permanently removes your profile, playlists, flashcards, review history and
-streak. A reason you choose to give when deleting is kept without any link to you.</p>
+streak. A reason you choose to give when deleting, and reports you sent that a card is wrong,
+are kept without any link to you.</p>
 <p>__DELETE_HELP__You can also disconnect Mimic from your Spotify account at
 <a href="https://www.spotify.com/account/apps/">spotify.com/account/apps</a>, or from
 Apple in your Apple Account settings under "Sign in with Apple", or from Google at
@@ -662,4 +664,4 @@ def terms_page() -> HTMLResponse:
 @router.api_route("/robots.txt", methods=["GET", "HEAD"])
 def robots() -> Response:
     # The pages are public; everything else on this address is the app's API.
-    return Response("User-agent: *\nAllow: /\n", media_type="text/plain")
+    return Response("User-agent: *\nAllow: /\nDisallow: /reports\n", media_type="text/plain")

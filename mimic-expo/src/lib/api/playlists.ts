@@ -30,6 +30,8 @@ export type PlaylistTrack = {
   /** Different meaningful words in the song, and how many the learner has a card for. */
   words_total?: number;
   words_known?: number;
+  /** False: the lyrics have no timings, so the song can be read but not played along. */
+  has_timings?: boolean | null;
 };
 
 /** A song of a playlist that cannot be shown for the study language, and why. */

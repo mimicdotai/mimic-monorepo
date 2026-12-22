@@ -141,6 +141,20 @@ def _japanese_line_tokens(line: str) -> list[LyricToken]:
     return tokens
 
 
+def japanese_word_kind(word: str, line: str | None = None) -> str | None:
+    """The kind of word ("noun", "particle", ...) a Japanese word is in this line, or standing
+    alone when no line is given or the word is not one of the line's words."""
+    word = word.strip()
+    if not word:
+        return None
+    if line:
+        for token in tokenize_japanese_line(line):
+            if token.text == word:
+                return token.kind
+    alone = [token for token in tokenize_japanese_line(word) if token.tappable]
+    return alone[0].kind if len(alone) == 1 and alone[0].text == word else None
+
+
 # Languages written without spaces between words, which are split into words here.
 SEGMENTED_LANGUAGES = frozenset({"ja", "zh"})
 

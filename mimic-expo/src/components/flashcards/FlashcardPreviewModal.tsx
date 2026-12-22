@@ -1,5 +1,6 @@
 import { FontAwesome5 } from "@expo/vector-icons";
-import { Alert, Modal, Pressable, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, Text, View } from "react-native";
 
 import { useFlashcardSettings } from "../../lib/api/account";
 import type { Flashcard } from "../../lib/api/flashcards";
@@ -7,6 +8,7 @@ import { reportSpeechFailure, speakText } from "../../lib/flashcards/audio";
 import { useCardMoment, useLineEnd } from "../../lib/lyrics/useLyricTimings";
 import { CardLineNote, CardLyricLine } from "./CardLyricLine";
 import { LineClipControls } from "../track/LineClipControls";
+import { ReportCardForm, ReportCardLink } from "./ReportCard";
 
 type FlashcardPreviewModalProps = {
   card: Flashcard | null;
@@ -27,6 +29,13 @@ export function FlashcardPreviewModal({
 
   const endMs = useLineEnd(card?.spotify_track_id, startMs);
   const settings = useFlashcardSettings();
+  // The same sheet turns into the "this is wrong" form, and back into the card.
+  const [reporting, setReporting] = useState(false);
+  const cardId = card?.id;
+
+  useEffect(() => {
+    setReporting(false);
+  }, [cardId, visible]);
 
   if (!card) {
     return null;
@@ -50,88 +59,118 @@ export function FlashcardPreviewModal({
       visible={visible}
       onRequestClose={onClose}
     >
-      <Pressable
-        className="flex-1 items-center justify-center bg-black/80 px-6"
-        onPress={onClose}
-      >
-        <Pressable
-          className="w-full border border-[#333333] bg-black px-5 py-6"
-          onPress={(event) => event.stopPropagation()}
+      {reporting ? (
+        <KeyboardAvoidingView
+          className="flex-1 justify-center bg-black/80 px-6"
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
-          <View className="mb-4 flex-row items-center justify-between">
-            <Text className="text-[11px] font-bold text-[#888888]">FRONT</Text>
-            <Pressable
-              className="h-11 w-11 items-center justify-center rounded-full border border-[#333333] active:opacity-70"
-              onPress={() => speak(card.front_word)}
-              accessibilityRole="button"
-              accessibilityLabel="Hear the word"
-            >
-              <FontAwesome5 name="volume-up" size={15} color="#ffffff" />
-            </Pressable>
-          </View>
-          <Text
-            className={`text-center font-bold text-white ${
-              isPhrase ? "text-[22px] leading-8" : "text-[32px]"
-            }`}
-          >
-            {card.front_word}
-          </Text>
-          {!isPhrase && readingLabel ? (
-            <Text className="mt-2 text-center text-[16px] text-[#888888]">
-              {readingLabel}
-            </Text>
-          ) : null}
-          {romanization ? (
-            <Text className="mt-1 text-center text-[14px] italic text-[#aaaaaa]">{romanization}</Text>
-          ) : null}
-
-          <View className="my-6 h-px bg-[#333333]" />
-
-          <Text className="mb-4 text-[11px] font-bold text-[#888888]">BACK</Text>
-          <Text className="text-center text-[24px] font-bold text-white">
-            {card.meaning}
-          </Text>
-
-          <View className="mt-6 flex-row items-center">
-            <CardLyricLine
-              className="flex-1 text-[14px] leading-6 text-[#888888]"
-              lyric={card.example_lyric}
-              frontWord={card.front_word}
-              language={card.language}
+          <View className="border border-[#333333] bg-black p-4">
+            <ReportCardForm
+              source="card"
+              onClose={() => setReporting(false)}
+              card={{
+                flashcardId: card.id,
+                language: card.language,
+                selectionType: card.selection_type,
+                frontWord: card.front_word,
+                reading: card.reading,
+                meaning: card.meaning,
+                exampleLyric: card.example_lyric,
+                exampleTranslation: card.example_translation,
+                notes: card.notes,
+                spotifyTrackId: card.spotify_track_id,
+                trackName: card.source.track_name,
+                artistName: card.source.artist_name,
+              }}
             />
-            {card.example_lyric.trim() ? (
-              <Pressable
-                className="ml-3 h-11 w-11 items-center justify-center rounded-full border border-[#333333] active:opacity-70"
-                onPress={() => speak(card.example_lyric)}
-                accessibilityRole="button"
-                accessibilityLabel="Hear the line"
-              >
-                <FontAwesome5 name="volume-up" size={13} color="#ffffff" />
-              </Pressable>
-            ) : null}
           </View>
-          <Text className="mt-2 text-[14px] leading-6 text-[#cccccc]">
-            {card.example_translation}
-          </Text>
-          <CardLineNote notes={card.notes} />
-
-          {startMs != null ? (
-            <LineClipControls
-              spotifyTrackId={card.spotify_track_id}
-              startMs={startMs}
-              endMs={endMs}
-              spoken={{ text: card.example_lyric, language: card.language }}
-            />
-          ) : null}
-
+        </KeyboardAvoidingView>
+      ) : (
+        <Pressable
+          className="flex-1 items-center justify-center bg-black/80 px-6"
+          onPress={onClose}
+        >
           <Pressable
-            className="mt-4 items-center border border-white py-4 active:opacity-80"
-            onPress={onClose}
+            className="w-full border border-[#333333] bg-black px-5 py-6"
+            onPress={(event) => event.stopPropagation()}
           >
-            <Text className="text-[16px] font-bold text-white">Close</Text>
+            <View className="mb-4 flex-row items-center justify-between">
+              <Text className="text-[11px] font-bold text-[#888888]">FRONT</Text>
+              <Pressable
+                className="h-11 w-11 items-center justify-center rounded-full border border-[#333333] active:opacity-70"
+                onPress={() => speak(card.front_word)}
+                accessibilityRole="button"
+                accessibilityLabel="Hear the word"
+              >
+                <FontAwesome5 name="volume-up" size={15} color="#ffffff" />
+              </Pressable>
+            </View>
+            <Text
+              className={`text-center font-bold text-white ${
+                isPhrase ? "text-[22px] leading-8" : "text-[32px]"
+              }`}
+            >
+              {card.front_word}
+            </Text>
+            {!isPhrase && readingLabel ? (
+              <Text className="mt-2 text-center text-[16px] text-[#888888]">
+                {readingLabel}
+              </Text>
+            ) : null}
+            {romanization ? (
+              <Text className="mt-1 text-center text-[14px] italic text-[#aaaaaa]">{romanization}</Text>
+            ) : null}
+
+            <View className="my-6 h-px bg-[#333333]" />
+
+            <Text className="mb-4 text-[11px] font-bold text-[#888888]">BACK</Text>
+            <Text className="text-center text-[24px] font-bold text-white">
+              {card.meaning}
+            </Text>
+
+            <View className="mt-6 flex-row items-center">
+              <CardLyricLine
+                className="flex-1 text-[14px] leading-6 text-[#888888]"
+                lyric={card.example_lyric}
+                frontWord={card.front_word}
+                language={card.language}
+              />
+              {card.example_lyric.trim() ? (
+                <Pressable
+                  className="ml-3 h-11 w-11 items-center justify-center rounded-full border border-[#333333] active:opacity-70"
+                  onPress={() => speak(card.example_lyric)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Hear the line"
+                >
+                  <FontAwesome5 name="volume-up" size={13} color="#ffffff" />
+                </Pressable>
+              ) : null}
+            </View>
+            <Text className="mt-2 text-[14px] leading-6 text-[#cccccc]">
+              {card.example_translation}
+            </Text>
+            <CardLineNote notes={card.notes} />
+
+            {startMs != null ? (
+              <LineClipControls
+                spotifyTrackId={card.spotify_track_id}
+                startMs={startMs}
+                endMs={endMs}
+                spoken={{ text: card.example_lyric, language: card.language }}
+              />
+            ) : null}
+
+            <ReportCardLink className="mt-3" onPress={() => setReporting(true)} />
+
+            <Pressable
+              className="mt-2 items-center border border-white py-4 active:opacity-80"
+              onPress={onClose}
+            >
+              <Text className="text-[16px] font-bold text-white">Close</Text>
+            </Pressable>
           </Pressable>
         </Pressable>
-      </Pressable>
+      )}
     </Modal>
   );
 }

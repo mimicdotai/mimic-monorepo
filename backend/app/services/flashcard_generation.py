@@ -11,8 +11,8 @@ from app.config import get_settings
 from app.data.supported_languages import validate_language_code
 from app.services.dictionary_forms import BASE_FORM_LANGUAGES, base_form
 from app.db.models import Playlist, PlaylistTrack, TrackLyrics
-from app.services.dictionary import entry_for_line, first_sense, lookup_word
-from app.services.lyric_tokens import tokenize_japanese_line
+from app.services.dictionary import entry_for_kind, entry_for_line, first_sense, lookup_word, written_dictionary_form
+from app.services.lyric_tokens import japanese_word_kind, tokenize_japanese_line
 from app.services.openai_client import (
     OpenAIError,
     generate_flashcard_content,
@@ -88,6 +88,11 @@ async def word_in_line(word: str, line: str, language: str) -> str | None:
     except Exception:  # noqa: BLE001 - the card is still made from the dictionary without it
         logger.exception("Word alignment failed")
         return None
+    return marked_words(marked, word, language)
+
+
+def marked_words(marked, word: str, language: str) -> str | None:
+    """The words the translator marked as standing for ``word``, when they can be trusted."""
     if marked is None:
         return None
     pieces = [marked.text[start:end].strip() for start, end in marked.spans]
@@ -215,12 +220,17 @@ async def _dictionary_flashcard_content(
             base = stem if stem != selected_text else None
         said = await word_in_line(selected_text, context_line, language)
         example_translation = await translate_text(context_line, language) or ""
-        # Of several words written the same (そば: buckwheat, or "beside"), the one the line means.
+        # Of several words written the same, the one that was sung: first by the kind of word
+        # it is in the line (に the particle, not 二 "two"), then by what the line means
+        # (そば: buckwheat, or "beside").
+        kind = japanese_word_kind(selected_text, context_line) if language == "ja" else None
         base_entry = entry_for_line(
-            await lookup_word(base, language) if base else None, said, example_translation
+            entry_for_kind(await lookup_word(base, language) if base else None, kind),
+            said,
+            example_translation,
         )
         entry = base_entry or entry_for_line(
-            await lookup_word(selected_text, language), said, example_translation
+            entry_for_kind(await lookup_word(selected_text, language), kind), said, example_translation
         )
 
         # Japanese and Chinese words, and words reduced to their dictionary form, are looked up
@@ -271,12 +281,13 @@ async def _dictionary_flashcard_content(
         elif base_entry is not None:
             meaning = sense(base_entry)
             # The reading stays that of the form on the card, not of the dictionary form.
-            notes = f"Dictionary form: {base_entry.dictionary_form or base}"
+            notes = f"Dictionary form: {written_dictionary_form(base_entry) or base}"
         elif entry is not None:
             meaning = sense(entry)
             reading = entry.reading or reading
-            if entry.dictionary_form and entry.dictionary_form != selected_text:
-                notes = f"Dictionary form: {entry.dictionary_form}"
+            form = written_dictionary_form(entry)
+            if form and form != selected_text:
+                notes = f"Dictionary form: {form}"
         else:
             # Not in the dictionary (a Spanish "porque" in a French song): what the translated
             # line says for it is what the lyrics screen shows, so the card says the same.

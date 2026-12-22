@@ -18,10 +18,10 @@ from app.services.lyric_translation import (
     LyricTranslationRateLimitError,
     get_or_generate_lyric_translation,
 )
-from app.services.dictionary import lookup_word
-from app.services.flashcard_generation import meaning_beyond_spelling
+from app.services.dictionary import entry_for_kind, entry_for_line, lookup_word, written_dictionary_form
+from app.services.flashcard_generation import marked_words, meaning_beyond_spelling
 from app.services.translation import translate_text
-from app.services.lyric_tokens import tokenize_lyrics
+from app.services.lyric_tokens import japanese_word_kind, tokenize_lyrics
 from app.services.lyrics import sync_user_lyrics, sync_user_lyrics_task
 from app.services.openai_client import OpenAIError
 from app.services.readings import japanese_reading
@@ -167,6 +167,9 @@ async def match_word_in_translation(
                 entry.reading is not None and entry.reading in (word, japanese_reading(word))
             )
             return entry if whole_phrase else None
+        if language == "ja" and not is_phrase:
+            # Of words written the same, the kind of word sung here: に the particle, not 二 "two".
+            entry = entry_for_kind(entry, japanese_word_kind(word, line or None))
         return entry
 
     async def marked_translation() -> MarkedTranslation | None:
@@ -184,10 +187,14 @@ async def match_word_in_translation(
 
     entry, marked = await asyncio.gather(dictionary_entry(), marked_translation())
 
+    aligned = project_spans(marked, translation) if marked else []
+    if entry is not None and entry.alternatives and not is_phrase:
+        # Words written the same (そば: buckwheat, or "beside"): the one this line means, as
+        # a card made from here would say.
+        entry = entry_for_line(entry, marked_words(marked, word, language), translation)
     # Later dictionary senses are rare uses that mostly produce false matches.
     glosses = list(entry.glosses[:MATCH_GLOSS_LIMIT]) if entry else []
     meaning = entry.meaning if entry else None
-    aligned = project_spans(marked, translation) if marked else []
     if aligned and not is_phrase:
         aligned = refine_word_spans(aligned, translation, glosses)
     # Without an answer from the translator, fall back to spotting the dictionary meanings.
@@ -223,7 +230,7 @@ async def match_word_in_translation(
     return WordMatchResponse(
         word=word,
         kind=body.kind,
-        dictionary_form=(entry.dictionary_form if entry else None) or (lookup_form if lookup_form != word else None),
+        dictionary_form=written_dictionary_form(entry) or (lookup_form if lookup_form != word else None),
         reading=reading,
         meaning=meaning,
         highlights=[TextRange(**item) for item in highlights],

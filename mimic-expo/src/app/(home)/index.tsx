@@ -23,6 +23,7 @@ import { showCardsLeft } from "../../lib/widget/cardsLeft";
 
 import { LanguagePickerModal } from "../../components/home/LanguagePickerModal";
 import { PlaylistPickerModal } from "../../components/home/PlaylistPickerModal";
+import { LyricsOnlyLabel } from "../../components/track/LyricsOnlyLabel";
 import { TrackImage } from "../../components/track/TrackImage";
 import { ApiError } from "../../lib/api/client";
 import {
@@ -53,7 +54,7 @@ import {
 } from "../../lib/api/flashcards";
 import { fetchCurrentUser, type User } from "../../lib/api/user";
 import { SongsWithoutLyrics } from "../../components/home/SongsWithoutLyrics";
-import { musicServiceBadge, useMusicService } from "../../lib/music/service";
+import { isLyricsOnly, musicServiceBadge, useMusicService } from "../../lib/music/service";
 import { computeFlashcardStats } from "../../lib/flashcards/browse";
 import {
   setPhraseFlashcardStats,
@@ -113,6 +114,7 @@ function TrackRow({
   track: PlaylistTrack;
   onPress: () => void;
 }) {
+  const musicService = useMusicService();
   return (
     <Pressable className="mb-4 flex-row items-center active:opacity-80" onPress={onPress}>
       <TrackImage
@@ -129,6 +131,9 @@ function TrackRow({
           {track.artists.join(", ")}
         </Text>
         <KnownWords known={track.words_known} total={track.words_total} />
+        {isLyricsOnly(musicService, track.spotify_track_id, track.has_timings) ? (
+          <LyricsOnlyLabel />
+        ) : null}
       </View>
       <View
         className="h-10 w-10 items-center justify-center rounded-full bg-[#222222]"

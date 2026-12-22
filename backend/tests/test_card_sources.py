@@ -39,6 +39,7 @@ def test_parse_jisho_returns_meaning_reading_and_dictionary_form() -> None:
         dictionary_form="語り合う",
         source="Jisho",
         glosses=("to talk together",),
+        kinds=("verb",),
     )
 
 

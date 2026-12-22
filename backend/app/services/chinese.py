@@ -29,6 +29,13 @@ _VARIANT_PAIR = re.compile(r"([㐀-鿿]+)\|[㐀-鿿]+")
 # Senses that point at another entry tell a learner nothing on their own.
 _POINTERS = ("variant of", "old variant of", "erhua variant of", "see ", "see also ", "surname ", "used in ")
 _CONTENT_KINDS = {"noun", "verb", "adjective", "adverb", "pronoun", "phrase"}
+# Labels that say what kind of word it is, not what it means: "(bound form) up" is "up" on a
+# card. Labels that tell senses apart ("(literary)", "(coll.)", "(math.)") stay.
+_GRAMMAR_LABEL = re.compile(
+    r"^\((?:adverb|adjective|noun|verb|pronoun|conjunction|preposition|interjection|classifier|specifier|"
+    r"prefix|suffix|bound form|attributive|transitive|intransitive|onom\.)\)\s*(?=\S)"
+)
+_OLD_SENSE = re.compile(r"^\((?:old|archaic|arch\.)\)")
 
 
 def has_han(text: str) -> bool:
@@ -96,15 +103,23 @@ def _cedict() -> dict[str, tuple[tuple[str, tuple[str, ...]], ...]]:
     return {spelling: tuple(items) for spelling, items in index.items()}
 
 
+# "world (CL:個)": the measure word a noun takes, noted inside a sense.
+_CLASSIFIER_ASIDE = re.compile(r"\s*\(CL:[^()]*\)")
+
+
 def _tidy(sense: str) -> str:
-    """A dictionary sense without its cross-reference clutter ("個|个[ge4]" -> "個")."""
-    return _VARIANT_PAIR.sub(r"\1", _PINYIN_NOTE.sub("", sense)).strip()
+    """A dictionary sense without its cross-reference clutter ("個|个[ge4]" -> "個") and
+    without a label for its kind of word ("(adverb) also" -> "also")."""
+    sense = _CLASSIFIER_ASIDE.sub("", _VARIANT_PAIR.sub(r"\1", _PINYIN_NOTE.sub("", sense)))
+    return _GRAMMAR_LABEL.sub("", sense.strip())
 
 
 def _usable(senses: tuple[str, ...]) -> list[str]:
     kept = [sense for sense in senses if not _CLASSIFIER_NOTE.match(sense)]
     plain = [sense for sense in kept if not sense.lower().startswith(_POINTERS)]
-    return [_tidy(sense) for sense in (plain or kept) if _tidy(sense)]
+    tidied = [tidy for sense in (plain or kept) if (tidy := _tidy(sense))]
+    # A sense no longer in use waits behind the ones that are.
+    return [s for s in tidied if not _OLD_SENSE.match(s)] + [s for s in tidied if _OLD_SENSE.match(s)]
 
 
 @lru_cache(maxsize=4096)
@@ -116,10 +131,27 @@ def lookup_chinese(word: str) -> WordEntry | None:
     wanted = _numbered_pinyin(word)
     # "的" is "de" far more often than "dì" (bull's-eye): take the entry that is read the usual way,
     # then the one that says the most, not whichever the dictionary lists first.
-    ranked = sorted(
-        entries,
-        key=lambda item: (item[0] != wanted, not _usable(item[1]) or item[1][0].lower().startswith(_POINTERS)),
-    )
+    # Read the same way, a word comes before a name, an abbreviation or a sound: 日 is first
+    # "abbr. for Japan" and then "sun, day"; 中 is "China" and then "within, middle"; 当 is the
+    # sound of a bell ("dong") and then "to be".
+    def first_of(item) -> str:
+        usable = _usable(item[1])
+        return usable[0] if usable else ""
+
+    def points(item) -> bool:
+        return not _usable(item[1]) or item[1][0].lower().startswith(_POINTERS)
+
+    def is_aside(item) -> bool:
+        first = first_of(item)
+        named = first.removeprefix("the ")
+        return (
+            item[1][0].startswith("(onom.")
+            or "abbr. for" in first
+            or (named[:1].isupper() and not named.startswith(("I/", "I ")) and named != "I")
+        )
+
+    has_word = any(item[0] == wanted and not points(item) and not is_aside(item) for item in entries)
+    ranked = sorted(entries, key=lambda item: (item[0] != wanted, points(item), has_word and is_aside(item)))
     senses: list[str] = []
     for pinyin, raw in ranked:
         if pinyin != ranked[0][0]:
@@ -218,7 +250,28 @@ def _dictionary_pieces(word: str) -> list[str] | None:
     return pieces if len(pieces) > 1 else None
 
 
-def _simplified(line: str) -> str:
+# Small words of grammar that stand before a word (不, 很, 一, 这 ...) or after one (着, 了, 上, 里 ...).
+_OPENERS = frozenset("不没别很最更太真好也都就才再又还已曾将正一二三四五六七八九十两几这那每各某本此该")
+_CLOSERS = frozenset("着了过在到于上下里中内外前后们的地得吗呢吧啊呀")
+
+
+def _splits(word: str) -> bool:
+    """Whether a run the dictionary does not know may be taken apart into words it knows.
+
+    A four-character saying is one thing. Two characters are taken apart only where one of
+    them is a small word of grammar: 一个 is 一 and 个, 很多 is 很 and 多, 看着 is 看 and 着,
+    脸上 is 脸 and 上. Any other pair the dictionary lacks is more likely a name or a new
+    word, which its characters do not explain.
+    """
+    tag = _tag(word)
+    if tag == "i":
+        return False
+    if len(word) >= 3:
+        return True
+    return bool(tag) and not tag.startswith("n") and (word[0] in _OPENERS or word[-1] in _CLOSERS)
+
+
+def to_simplified(line: str) -> str:
     """The line in simplified characters, which the word splitter knows best. Same length."""
     from zhconv import convert
 
@@ -235,7 +288,7 @@ def chinese_word_ease(word: str) -> str | None:
     """How easy the word is to look up: "clear", "several" or "unknown". None if not Chinese."""
     if not has_han(word):
         return None
-    entries = _cedict().get(_simplified(word))
+    entries = _cedict().get(to_simplified(word))
     if not entries:
         return "unknown"
     # Entries that only point elsewhere ("surname Lu", "variant of ...") are not meanings.
@@ -253,7 +306,7 @@ def chinese_word_ease(word: str) -> str | None:
 
 def tokenize_chinese_line(line: str) -> list[LyricToken]:
     """Words of one line; joining their ``text`` gives the line back exactly."""
-    simplified = _simplified(line)
+    simplified = to_simplified(line)
     dictionary = _cedict()
 
     words: list[str] = []
@@ -261,7 +314,7 @@ def tokenize_chinese_line(line: str) -> list[LyricToken]:
         # The splitter's word list holds some long runs that are not words ("月亮代表"). When the
         # dictionary does not know the run but knows its parts, the parts are the words.
         pieces = None
-        if len(word) >= 3 and has_han(word) and word not in dictionary and _tag(word) != "i":
+        if len(word) >= 2 and has_han(word) and word not in dictionary and _splits(word):
             pieces = _dictionary_pieces(word)
         words.extend(pieces or [word])
 

@@ -16,7 +16,7 @@ from app.db.models import User, WordType
 from app.db.models.flashcard import Flashcard
 from app.db.session import async_session_factory, get_session
 from app.services.dictionary import _cache as _meaning_cache
-from app.services.dictionary import all_senses, lookup_word
+from app.services.dictionary import all_senses, entry_for_kind, lookup_word
 from app.services.flashcard_generation import is_transliteration
 from app.services.romanization import romanize_card
 from app.services.song_dictionary import (
@@ -138,6 +138,9 @@ def _known_meaning(
     if kept is not None:
         return kept.meaning
     entry = _meaning_cache.get((language, word.word))
+    if language == "ja":
+        # Of words written the same, the kind of word it is in the songs (もの the thing).
+        entry = entry_for_kind(entry, word.kind)
     if entry is not None and not is_form_pointer(entry.meaning):
         return entry.first_sense
     return _translated.get((language, word.word))
@@ -269,6 +272,8 @@ async def get_dictionary_word(
     else:
         # The word's own page has room for every sense, not only the first one the list shows.
         looked_up = await lookup_word(entry.word, chosen)
+        if chosen == "ja":
+            looked_up = entry_for_kind(looked_up, entry.kind)
         usable = looked_up is not None and not is_form_pointer(looked_up.meaning)
         if usable:
             # Words written the same are different words: each one's senses are listed.

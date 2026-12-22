@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { ReportCardButton } from "../../../components/flashcards/ReportCard";
 import { TrackImage } from "../../../components/track/TrackImage";
 import { useFlashcardSettings } from "../../../lib/api/account";
 import { ApiError } from "../../../lib/api/client";
@@ -73,6 +74,8 @@ function BorderedInput({
 export default function EditCardScreen() {
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState<FlashcardDraft | null>(null);
+  // The card as it arrived, before any typing: what a "this is wrong" report is about.
+  const [original, setOriginal] = useState<FlashcardDraft | null>(null);
   const settings = useFlashcardSettings();
   const [isSuspended, setIsSuspended] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -89,6 +92,7 @@ export default function EditCardScreen() {
     }
 
     setDraft(pending);
+    setOriginal(pending);
     fetchUserDecks(pending.language ?? undefined)
       .then((decks) => setUserDecks(decks.length > 0 ? decks : null))
       .catch(() => {});
@@ -343,7 +347,7 @@ export default function EditCardScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View className="mb-6 flex-row gap-3">
+        <View className="mb-2 flex-row gap-3">
           <View className="flex-1 border border-[#333333] px-4 py-5">
             <Text className="mb-4 text-[11px] font-bold text-[#888888]">FRONT</Text>
             <Text className="text-center text-[28px] font-bold text-white">
@@ -379,6 +383,32 @@ export default function EditCardScreen() {
             </Text>
           </View>
         </View>
+
+        {original ? (
+          <ReportCardButton
+            className="mb-4 self-end"
+            source={original.id ? "card" : "draft"}
+            card={{
+              flashcardId: original.id ?? null,
+              language: original.language,
+              selectionType: original.selectionType,
+              frontWord: original.frontWord,
+              reading: original.reading,
+              meaning: original.meaning,
+              exampleLyric: original.exampleLyric,
+              exampleTranslation: original.exampleTranslation,
+              notes: original.notes,
+              spotifyTrackId: original.spotifyTrackId,
+              trackName: original.trackName,
+              artistName: original.artistName,
+              // What the learner typed over the meaning says what it should have been.
+              correctedMeaning:
+                draft.meaning.trim() !== original.meaning.trim() ? draft.meaning : null,
+            }}
+          />
+        ) : (
+          <View className="mb-4" />
+        )}
 
         <FieldLabel>FRONT - WORD</FieldLabel>
         <BorderedInput
