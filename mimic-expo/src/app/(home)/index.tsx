@@ -12,6 +12,7 @@ import {
   ActivityIndicator,
   Image,
   Pressable,
+  RefreshControl,
   ScrollView,
   Text,
   TextInput,
@@ -199,6 +200,7 @@ export default function HomeScreen() {
   const [savedTracks, setSavedTracks] = useState<PlaylistTrack[]>([]);
   const [streak, setStreak] = useState<ReviewStreak | null>(null);
   const [reviewsToday, setReviewsToday] = useState(0);
+  const [leftToday, setLeftToday] = useState(0);
 
   // Refreshed whenever the screen comes back into view, e.g. after a review session.
   useFocusEffect(
@@ -217,9 +219,9 @@ export default function HomeScreen() {
           // The home-screen widget shows the same count; coming back from a review lands here.
           void showCardsLeft(data, selectedLanguageCode);
           if (!cancelled) {
-            setReviewsToday(
-              allDailyDecks(data).reduce((sum, deck) => sum + deck.reviewed_today, 0),
-            );
+            const decks = allDailyDecks(data);
+            setReviewsToday(decks.reduce((sum, deck) => sum + deck.reviewed_today, 0));
+            setLeftToday(decks.reduce((sum, deck) => sum + deck.remaining_today, 0));
           }
         })
         .catch(() => {});
@@ -478,6 +480,44 @@ export default function HomeScreen() {
     loadHomeData();
   }, [loadHomeData]);
 
+  // Pulled down: the songs shown are fetched again, then a sync with the music service is
+  // offered. The sync is asked about because it can take a while.
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const refreshSongs = useCallback(async () => {
+    const playlistList = await fetchPlaylists();
+    setPlaylists(playlistList);
+    const shown = shownPlaylistId.current;
+    if (shown && playlistList.some((playlist) => playlist.id === shown)) {
+      await loadPlaylistTracks(shown);
+    }
+  }, [loadPlaylistTracks]);
+  const handleRefresh = useCallback(async () => {
+    setIsRefreshing(true);
+    try {
+      await refreshSongs();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        router.replace("/login");
+        return;
+      }
+    } finally {
+      setIsRefreshing(false);
+    }
+    Alert.alert("Sync your playlists?", "This fetches your playlists from your music service again.", [
+      { text: "Not now", style: "cancel" },
+      {
+        text: "Sync",
+        onPress: () => {
+          setIsSyncing(true);
+          syncPlaylists()
+            .then(refreshSongs)
+            .catch(() => Alert.alert("Could not sync", "Please try again in a moment."))
+            .finally(() => setIsSyncing(false));
+        },
+      },
+    ]);
+  }, [refreshSongs]);
+
   // What the playlists held when they were last shown, to notice a song saved elsewhere.
   const shownPlaylists = useRef("");
   const homeLoaded = useRef(false);
@@ -624,8 +664,9 @@ export default function HomeScreen() {
     [loadPlaylistTracks],
   );
 
-  const dailyGoal = 10;
-  const dailyProgress = Math.min(reviewsToday, dailyGoal);
+  // Today's work across every deck: the cards reviewed, out of those and the ones still left.
+  const dailyGoal = reviewsToday + leftToday;
+  const dailyProgress = reviewsToday;
   const streakDays = streak?.current_streak ?? 0;
 
   const handleRewardPress = useCallback(() => {
@@ -836,6 +877,15 @@ export default function HomeScreen() {
           className="flex-1 px-4"
           contentContainerClassName="pb-4 pt-4"
           showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={handleRefresh}
+              tintColor="#ffffff"
+              colors={["#1DB954"]}
+              progressBackgroundColor="#111111"
+            />
+          }
         >
           {filteredTracks.length === 0 ? (
             <View className="items-center py-16">
@@ -901,10 +951,10 @@ export default function HomeScreen() {
           <View className="h-[22px] justify-center bg-black">
             <View
               className="absolute bottom-0 left-0 top-0 bg-[#1DB954]"
-              style={{ width: `${(dailyProgress / dailyGoal) * 100}%` }}
+              style={{ width: `${dailyGoal > 0 ? (dailyProgress / dailyGoal) * 100 : 0}%` }}
             />
             <Text className="text-center text-[13px] font-bold text-white">
-              {dailyProgress}/{dailyGoal}
+              {dailyGoal > 0 ? `${dailyProgress}/${dailyGoal}` : "No cards today"}
             </Text>
           </View>
           <Pressable
