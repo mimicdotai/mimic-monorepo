@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.deps import get_current_user
 from app.db.models import Flashcard, Playlist, PlaylistTrack, TrackLyrics, User
 from app.db.session import get_session
+from app.routers.flashcards import _deck_for_card
 from app.services import sentence_builder
 
 router = APIRouter(prefix="/practice", tags=["practice"])
@@ -219,6 +220,8 @@ class SentenceCardRequest(BaseModel):
     # The sentence that was built and its English, which become the card's example.
     sentence: str = Field(min_length=1, max_length=400)
     translation: str = Field(default="", max_length=600)
+    # One of the learner's own word decks; none is the built-in Vocabulary deck.
+    deck_id: uuid.UUID | None = None
 
 
 class SentenceCardResponse(BaseModel):
@@ -251,8 +254,10 @@ async def save_sentence_card(
     )
     if existing is not None:
         return SentenceCardResponse(id=existing.id, created=False)
+    deck_id = await _deck_for_card(session, user, body.deck_id, selection_type="word", language=language)
     card = Flashcard(
         user_id=user.id,
+        deck_id=deck_id,
         spotify_track_id=sentence_builder.SENTENCE_SOURCE_ID,
         selection_type="word",
         front_word=word,
