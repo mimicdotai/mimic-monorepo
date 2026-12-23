@@ -1,6 +1,6 @@
 """Per-user study settings, stored as a small JSON document on the user."""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class FlashcardSettings(BaseModel):
@@ -8,6 +8,16 @@ class FlashcardSettings(BaseModel):
     new_words_per_day: int = Field(default=10, ge=0, le=200)
     new_phrases_per_day: int = Field(default=5, ge=0, le=200)
     max_reviews_per_day: int = Field(default=50, ge=0, le=1000)
+    # New cards a day for a deck the learner made, by deck id. A deck without an entry
+    # shares the allowance of its kind of card.
+    deck_new_per_day: dict[str, int] = Field(default_factory=dict)
+
+    @field_validator("deck_new_per_day")
+    @classmethod
+    def _deck_limits(cls, value: dict[str, int]) -> dict[str, int]:
+        if len(value) > 100:
+            raise ValueError("Too many deck limits")
+        return {str(key)[:40]: max(0, min(200, int(limit))) for key, limit in value.items()}
     # Display and audio (applied by the app)
     show_reading_on_question: bool = True
     autoplay_pronunciation: bool = False

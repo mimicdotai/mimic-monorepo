@@ -12,7 +12,7 @@ import {
   type FlashcardSettings,
 } from "../../lib/api/account";
 import { useStudyLanguage } from "../../lib/api/languagePreference";
-import { deckLabel } from "../../lib/flashcards/deckLabels";
+import { fetchUserDecks, type UserDeck } from "../../lib/api/flashcards";
 import { DailyReminderSetting } from "../../components/settings/DailyReminderSetting";
 
 function Stepper({
@@ -94,7 +94,9 @@ export default function FlashcardSettingsScreen() {
   const insets = useSafeAreaInsets();
   const studyLanguage = useStudyLanguage();
   const [settings, setSettings] = useState<FlashcardSettings | null>(null);
-  const [deck, setDeck] = useState<"word" | "verse">("word");
+  // The deck whose limit is shown: a built-in one, or the id of one the learner made.
+  const [deck, setDeck] = useState<string>("word");
+  const [ownDecks, setOwnDecks] = useState<UserDeck[]>([]);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -107,6 +109,11 @@ export default function FlashcardSettingsScreen() {
       }
     };
   }, []);
+  useEffect(() => {
+    fetchUserDecks(studyLanguage ?? undefined)
+      .then(setOwnDecks)
+      .catch(() => setOwnDecks([]));
+  }, [studyLanguage]);
 
   // Every change is saved shortly after it is made, so tapping + several times is one save.
   const change = useCallback((patch: Partial<FlashcardSettings>) => {
@@ -136,17 +143,34 @@ export default function FlashcardSettingsScreen() {
     );
   }
 
-  const newKey = deck === "word" ? "new_words_per_day" : "new_phrases_per_day";
-  const deckChip = (kind: "word" | "verse") => {
-    const active = deck === kind;
-    const name = deckLabel(studyLanguage, kind === "word" ? "vocabulary" : "phrases");
-    const count = kind === "word" ? settings.new_words_per_day : settings.new_phrases_per_day;
+  // A deck of the learner's own starts from the number its kind of card has.
+  const ownDeck = ownDecks.find((item) => item.id === deck) ?? null;
+  const kindLimit = (kind: "word" | "verse") =>
+    kind === "word" ? settings.new_words_per_day : settings.new_phrases_per_day;
+  const limitOf = (id: string): number => {
+    if (id === "word" || id === "verse") {
+      return kindLimit(id);
+    }
+    const own = ownDecks.find((item) => item.id === id);
+    return settings.deck_new_per_day?.[id] ?? kindLimit(own?.selection_type ?? "word");
+  };
+  const setLimit = (next: number) => {
+    if (ownDeck) {
+      change({ deck_new_per_day: { ...(settings.deck_new_per_day ?? {}), [ownDeck.id]: next } });
+    } else {
+      change({ [deck === "verse" ? "new_phrases_per_day" : "new_words_per_day"]: next });
+    }
+  };
+  const deckChip = (id: string, name: string) => {
+    const active = deck === id;
+    const count = limitOf(id);
     return (
       <Pressable
-        className={`flex-1 items-center border border-white py-2 active:opacity-70 ${
+        key={id}
+        className={`mb-2 mr-2 items-center border border-white px-3 py-2 active:opacity-70 ${
           active ? "bg-white" : ""
-        } ${kind === "verse" ? "ml-2" : ""}`}
-        onPress={() => setDeck(kind)}
+        }`}
+        onPress={() => setDeck(id)}
         accessibilityRole="button"
         accessibilityState={{ selected: active }}
       >
@@ -174,20 +198,21 @@ export default function FlashcardSettingsScreen() {
             <View className="flex-1 pr-3">
               <Text className="text-[17px] font-bold text-white">New cards per day</Text>
               <Text className="mt-1 text-[13px] text-[#888888]">
-                Set a separate limit for each type
+                Set a separate limit for each deck
               </Text>
             </View>
             <Stepper
-              value={settings[newKey]}
+              value={limitOf(ownDeck ? ownDeck.id : deck === "verse" ? "verse" : "word")}
               step={1}
               min={0}
               max={100}
-              onChange={(next) => change({ [newKey]: next })}
+              onChange={setLimit}
             />
           </View>
-          <View className="mt-4 flex-row">
-            {deckChip("word")}
-            {deckChip("verse")}
+          <View className="mt-4 flex-row flex-wrap">
+            {deckChip("word", "Vocabulary")}
+            {deckChip("verse", "Phrases")}
+            {ownDecks.map((item) => deckChip(item.id, item.name))}
           </View>
         </View>
 
