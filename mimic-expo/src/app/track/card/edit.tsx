@@ -1,4 +1,5 @@
 import { FontAwesome5 } from "@expo/vector-icons";
+import { SENTENCE_SOURCE_ID } from "../../../lib/api/practice";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
@@ -518,11 +519,11 @@ export default function EditCardScreen() {
                 {sourceLabel}
               </Text>
             </View>
-            <Pressable onPress={handleOpenLyrics} className="active:opacity-70">
-              <Text className="text-[14px] font-bold text-[#1DB954]">
-                Open lyrics
-              </Text>
-            </Pressable>
+            {draft.spotifyTrackId === SENTENCE_SOURCE_ID ? null : (
+              <Pressable onPress={handleOpenLyrics} className="active:opacity-70">
+                <Text className="text-[14px] font-bold text-[#1DB954]">Open lyrics</Text>
+              </Pressable>
+            )}
           </View>
 
           <Pressable

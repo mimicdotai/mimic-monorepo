@@ -35,19 +35,40 @@ _PROMPT = (
 
 _WORD_PROMPT = (
     "You help someone learning a language through songs. You get the language code and a "
-    "word or short phrase in English. Give the most common everyday word for it in that "
-    "language, and one short, natural, everyday sentence (3-8 words) that uses it, with only "
-    "very common words around it. Answer in JSON: "
-    '{"word": "...", "reading": "...", "forms": [...], "sentence": "...", "translation": "..."}. '
+    "word, short phrase or whole sentence in English. For a word or phrase, give the most "
+    "common everyday word for it in that language, and one short, natural, everyday sentence "
+    "(3-8 words) that uses it, with only very common words around it. For a whole sentence, "
+    'translate it naturally: "sentence" is the translation and "word" is the same sentence. '
+    "Answer in JSON: "
+    '{"word": "...", "reading": "...", "forms": [...], "sentence": "...", "translation": "...", "words": [...]}. '
     '"word" is the dictionary form. "reading" is how it is read (kana for Japanese, pinyin '
     'for Chinese), or "" when the writing already shows it. "forms" lists the word as '
     "written in the sentence plus up to four other common written forms of it (inflected, "
     "or in another script), for finding it in song lyrics. \"translation\" is the sentence in "
-    "natural English. Do not quote song lyrics. If the English is not a word or phrase that "
+    "natural English. \"words\" lists every word of the sentence in order, particles too, each as "
+    '{"text": the word as written in the sentence, "base": its dictionary form, "reading": how '
+    'the base is read or "", "meaning": its meaning in English in a few words}. '
+    "Do not quote song lyrics. If the English is not a word or phrase that "
     'can be translated, answer {"word": ""}.'
 )
 MAX_FORMS = 6
 MAX_LYRIC_PLACES = 6
+
+
+# A card made here from a word that is in none of the learner's songs has this in place of a
+# song: its example is the sentence that was built.
+SENTENCE_SOURCE_ID = "mimic.sentence"
+SENTENCE_SOURCE_NAME = "Sentence builder"
+MAX_SENTENCE_WORDS = 14
+PLACES_A_WORD = 3
+
+
+@dataclass
+class SentenceWord:
+    text: str
+    base: str
+    reading: str | None
+    meaning: str
 
 
 @dataclass
@@ -58,6 +79,34 @@ class WordSentence:
     sentence: str
     translation: str
     romanization: str | None = None
+    # The sentence word by word, each of which can be made a card.
+    words: list[SentenceWord] = field(default_factory=list)
+
+
+def _sentence_words(items: object, sentence: str) -> list[SentenceWord]:
+    words: list[SentenceWord] = []
+    if not isinstance(items, list):
+        return words
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        text, meaning = item.get("text"), item.get("meaning")
+        if not isinstance(text, str) or not isinstance(meaning, str):
+            continue
+        text, meaning = _EDGE_PUNCTUATION.sub("", text), meaning.strip()
+        # Only words that really stand in the sentence, with something to say about them.
+        if not text or not meaning or len(text) > MAX_PIECE_LENGTH or text.lower() not in sentence.lower():
+            continue
+        base = item.get("base")
+        base = base.strip()[:MAX_PIECE_LENGTH] if isinstance(base, str) and base.strip() else text
+        reading = item.get("reading")
+        reading = reading.strip()[:80] if isinstance(reading, str) and reading.strip() else None
+        words.append(
+            SentenceWord(text=text, base=base, reading=reading if reading != base else None, meaning=meaning[:160])
+        )
+        if len(words) >= MAX_SENTENCE_WORDS:
+            break
+    return words
 
 
 @dataclass
@@ -79,7 +128,7 @@ def clean_word_sentence(answer: object, language: str) -> WordSentence | None:
     translation = answer.get("translation")
     if not all(isinstance(value, str) and value.strip() for value in (word, sentence, translation)):
         return None
-    word, sentence = word.strip()[:MAX_PIECE_LENGTH], sentence.strip()[:200]
+    word, sentence = word.strip()[:200], sentence.strip()[:200]
     forms = [word]
     for form in answer.get("forms") or []:
         if isinstance(form, str) and form.strip() and len(form.strip()) <= MAX_PIECE_LENGTH:
@@ -95,6 +144,7 @@ def clean_word_sentence(answer: object, language: str) -> WordSentence | None:
         sentence=sentence,
         translation=translation.strip()[:300],
         romanization=romanization if romanization and romanization.lower() != sentence.lower() else None,
+        words=_sentence_words(answer.get("words"), sentence),
     )
 
 
@@ -113,7 +163,9 @@ def _stands_in(form: str, line: str, language: str) -> bool:
     return re.search(rf"(?<!\w){re.escape(form.lower())}(?!\w)", line.lower()) is not None
 
 
-def lyric_places(songs: list[tuple[str, str, str, str]], forms: list[str], language: str) -> list[LyricPlace]:
+def lyric_places(
+    songs: list[tuple[str, str, str, str]], forms: list[str], language: str, limit: int = MAX_LYRIC_PLACES
+) -> list[LyricPlace]:
     """Lines of the learner's songs that hold the word. ``songs`` are (track id, name, artist,
     lyrics). One line a song first, so several songs are shown before one song twice."""
     # A one-letter form of an unspaced language is in nearly every line; the longest forms decide.
@@ -134,7 +186,7 @@ def lyric_places(songs: list[tuple[str, str, str, str]], forms: list[str], langu
             seen.add(line)
             if len(seen) >= 2:
                 break
-    return (first + more)[:MAX_LYRIC_PLACES]
+    return (first + more)[:limit]
 
 
 @dataclass

@@ -110,7 +110,7 @@ export function ReviewCardContent({
 
         <View className="mt-10 w-full border-t border-[#333333] pt-8">
           <Text className="mb-2 text-center text-[11px] font-bold uppercase tracking-wide text-[#888888]">
-            From lyrics
+            {card.source?.spotify_track_id === "mimic.sentence" ? "Example" : "From lyrics"}
           </Text>
           <CardLyricLine
             className="text-center text-[18px] leading-8 text-white"

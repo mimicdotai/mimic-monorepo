@@ -97,3 +97,28 @@ def test_a_spaced_language_matches_whole_words() -> None:
     songs = [("a", "Canzone", "Artista", "L'acqua è fredda\nUn acquario grande\nBevo acqua, sempre")]
     places = lyric_places(songs, ["acqua"], "it")
     assert [place.line for place in places] == ["L'acqua è fredda", "Bevo acqua, sempre"]
+
+
+def test_the_sentence_word_by_word() -> None:
+    from app.services.sentence_builder import clean_word_sentence
+
+    made = clean_word_sentence(
+        {
+            "word": "楽しみ", "reading": "たのしみ", "forms": ["楽しみ"],
+            "sentence": "明日が楽しみです。", "translation": "I look forward to tomorrow.",
+            "words": [
+                {"text": "明日", "base": "明日", "reading": "あした", "meaning": "tomorrow"},
+                {"text": "が", "base": "が", "reading": "", "meaning": "subject marker"},
+                {"text": "楽しみ", "base": "楽しみ", "reading": "たのしみ", "meaning": "looking forward to"},
+                {"text": "です。", "meaning": "is (polite)"},
+                {"text": "昨日", "base": "昨日", "meaning": "yesterday"},  # not in the sentence
+                {"text": "明日", "meaning": ""},  # nothing to say
+                "nonsense",
+            ],
+        },
+        "ja",
+    )  # fmt: skip
+    assert [(word.text, word.base, word.reading) for word in made.words] == [
+        ("明日", "明日", "あした"), ("が", "が", None), ("楽しみ", "楽しみ", "たのしみ"), ("です", "です", None),
+    ]  # fmt: skip
+    assert made.words[0].meaning == "tomorrow"
