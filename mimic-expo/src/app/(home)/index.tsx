@@ -200,6 +200,7 @@ export default function HomeScreen() {
   const [savedTracks, setSavedTracks] = useState<PlaylistTrack[]>([]);
   const [streak, setStreak] = useState<ReviewStreak | null>(null);
   const [reviewsToday, setReviewsToday] = useState(0);
+  const [leftToday, setLeftToday] = useState(0);
 
   // Refreshed whenever the screen comes back into view, e.g. after a review session.
   useFocusEffect(
@@ -218,9 +219,9 @@ export default function HomeScreen() {
           // The home-screen widget shows the same count; coming back from a review lands here.
           void showCardsLeft(data, selectedLanguageCode);
           if (!cancelled) {
-            setReviewsToday(
-              allDailyDecks(data).reduce((sum, deck) => sum + deck.reviewed_today, 0),
-            );
+            const decks = allDailyDecks(data);
+            setReviewsToday(decks.reduce((sum, deck) => sum + deck.reviewed_today, 0));
+            setLeftToday(decks.reduce((sum, deck) => sum + deck.remaining_today, 0));
           }
         })
         .catch(() => {});
@@ -663,8 +664,9 @@ export default function HomeScreen() {
     [loadPlaylistTracks],
   );
 
-  const dailyGoal = 10;
-  const dailyProgress = Math.min(reviewsToday, dailyGoal);
+  // Today's work across every deck: the cards reviewed, out of those and the ones still left.
+  const dailyGoal = reviewsToday + leftToday;
+  const dailyProgress = reviewsToday;
   const streakDays = streak?.current_streak ?? 0;
 
   const handleRewardPress = useCallback(() => {
@@ -949,10 +951,10 @@ export default function HomeScreen() {
           <View className="h-[22px] justify-center bg-black">
             <View
               className="absolute bottom-0 left-0 top-0 bg-[#1DB954]"
-              style={{ width: `${(dailyProgress / dailyGoal) * 100}%` }}
+              style={{ width: `${dailyGoal > 0 ? (dailyProgress / dailyGoal) * 100 : 0}%` }}
             />
             <Text className="text-center text-[13px] font-bold text-white">
-              {dailyProgress}/{dailyGoal}
+              {dailyGoal > 0 ? `${dailyProgress}/${dailyGoal}` : "No cards today"}
             </Text>
           </View>
           <Pressable
