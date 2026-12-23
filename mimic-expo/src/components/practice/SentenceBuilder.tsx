@@ -1,6 +1,5 @@
 import { FontAwesome5 } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
@@ -12,11 +11,9 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { ScreenHeader } from "../components/settings/ScreenHeader";
-import { ApiError } from "../lib/api/client";
-import { generateFlashcard } from "../lib/api/flashcards";
+import { ApiError } from "../../lib/api/client";
+import { generateFlashcard } from "../../lib/api/flashcards";
 import {
   fetchPracticeSentences,
   fetchWordSentence,
@@ -26,9 +23,9 @@ import {
   type PracticeSentences,
   type SentenceWord,
   type WordSentence,
-} from "../lib/api/practice";
-import { reportSpeechFailure, speakText } from "../lib/flashcards/audio";
-import { flashcardDraftFromApi, setFlashcardDraft } from "../lib/flashcards/draft";
+} from "../../lib/api/practice";
+import { reportSpeechFailure, speakText } from "../../lib/flashcards/audio";
+import { flashcardDraftFromApi, setFlashcardDraft } from "../../lib/flashcards/draft";
 
 const NO_SUGGESTIONS: Record<NonNullable<PracticeSentences["reason"]>, string> = {
   no_language: "Pick a language to study first.",
@@ -281,8 +278,7 @@ function SentenceWords({
  * Type a word in English: a sentence that uses it in the study language, and the lines of
  * the learner's songs that sing it. Below, sentences made from the words already saved.
  */
-export default function SentenceBuilderScreen() {
-  const insets = useSafeAreaInsets();
+export function SentenceBuilder() {
   const [typed, setTyped] = useState("");
   const [asked, setAsked] = useState("");
   const [isMaking, setIsMaking] = useState(false);
@@ -385,11 +381,10 @@ export default function SentenceBuilderScreen() {
   );
 
   return (
-    <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
-      <ScreenHeader title="Sentence builder" />
+    <View className="flex-1">
       <ScrollView
         className="flex-1 px-4"
-        contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+        contentContainerStyle={{ paddingBottom: 24 }}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
@@ -579,7 +574,6 @@ export default function SentenceBuilderScreen() {
           ))
         )}
       </ScrollView>
-      <StatusBar style="light" />
     </View>
   );
 }

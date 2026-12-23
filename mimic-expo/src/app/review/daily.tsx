@@ -223,24 +223,6 @@ export default function DailyReviewScreen() {
             </View>
           ))}
 
-          <Pressable
-            className="mb-3 flex-row items-center border border-[#333333] px-4 py-3 active:opacity-80"
-            onPress={() => router.push("/sentence-builder")}
-            accessibilityRole="button"
-            accessibilityLabel="Sentence builder. Build sentences from the words you are learning."
-          >
-            <View className="h-11 w-11 items-center justify-center border border-[#333333]">
-              <FontAwesome5 name="stream" size={16} color="#1DB954" />
-            </View>
-            <View className="ml-4 flex-1">
-              <Text className="text-[17px] font-bold text-white">Sentence builder</Text>
-              <Text className="mt-0.5 text-[14px] leading-5 text-[#888888]">
-                Build sentences from the words you are learning.
-              </Text>
-            </View>
-            <FontAwesome5 name="chevron-right" size={12} color="#888888" />
-          </Pressable>
-
           {/* The mini games are switched off for now; their screens are still in the app. */}
           <Pressable
             className="mb-3 flex-row items-center border border-[#333333] px-4 py-3 active:opacity-80"
