@@ -50,7 +50,7 @@ import { useFollowAlong } from "../../lib/lyrics/useFollowAlong";
 import { useLineLoop } from "../../lib/spotify/useLineLoop";
 import { pausePlayback } from "../../lib/api/tracks";
 import { reportSpeechFailure, speakText } from "../../lib/flashcards/audio";
-import { cancelClipPause, playLineClip } from "../../lib/spotify/playMoment";
+import { cancelClipPause, pauseSpotify, playLineClip } from "../../lib/spotify/playMoment";
 import { useLyricWordTools } from "../../lib/lyrics/useLyricWordTools";
 import { useLyricsTranslation } from "../../lib/lyrics/useLyricsTranslation";
 import { useFlashcardSettings } from "../../lib/api/account";
@@ -500,6 +500,11 @@ export default function TrackDetailScreen() {
         <View className="px-4 pb-2 pt-3">
           <LineButtons
             startMs={timings.startMsFor(selection)}
+            spotifyTrackId={spotifyTrackId}
+            onPause={() => {
+              lineLoop.stopLoop();
+              void pauseSpotify();
+            }}
             onPlayFrom={(ms) => {
               if (spotifyTrackId) {
                 lineLoop.stopLoop();

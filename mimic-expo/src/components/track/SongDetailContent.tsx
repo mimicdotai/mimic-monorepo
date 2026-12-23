@@ -2,7 +2,7 @@ import { FontAwesome5 } from "@expo/vector-icons";
 import { useEffect, useMemo, useRef } from "react";
 import { ActivityIndicator, Pressable, Switch, Text, View } from "react-native";
 
-import { formatTimestamp } from "../../lib/spotify/playMoment";
+import { formatTimestamp, useLinePlaying } from "../../lib/spotify/playMoment";
 import { LyricLineRow } from "./LyricLineRow";
 import { StatusBadge } from "../flashcards/FlashcardBrowseRow";
 import { updateFlashcardSettings, useFlashcardSettings } from "../../lib/api/account";
@@ -655,25 +655,35 @@ type LineButtonsProps = {
   /** When the picked lyric is sung (ms), if the track has timed lyrics. */
   startMs?: number | null;
   onPlayFrom?: (startMs: number) => void;
+  /** The song, and what pauses it: with both, the button pauses the line while it plays. */
+  spotifyTrackId?: string;
+  onPause?: () => void;
   /** Read the picked text aloud in a plain voice, without the music. */
   onSay: () => void;
 };
 
 /** The sound controls for the picked lyric: hear it in the song, or hear it said plainly. */
-export function LineButtons({ startMs = null, onPlayFrom, onSay }: LineButtonsProps) {
+export function LineButtons({
+  startMs = null,
+  onPlayFrom,
+  spotifyTrackId,
+  onPause,
+  onSay,
+}: LineButtonsProps) {
   const canPlay = startMs !== null && Boolean(onPlayFrom);
+  const isPlaying = useLinePlaying(spotifyTrackId, startMs) && Boolean(onPause);
 
   return (
     <View className="flex-row">
       {canPlay ? (
         <Pressable
           className="mr-3 flex-1 flex-row items-center justify-center border border-[#1DB954] py-4 active:opacity-80"
-          onPress={() => onPlayFrom?.(startMs as number)}
+          onPress={() => (isPlaying ? onPause?.() : onPlayFrom?.(startMs as number))}
           accessibilityRole="button"
         >
-          <FontAwesome5 name="play" size={12} color="#1DB954" />
+          <FontAwesome5 name={isPlaying ? "pause" : "play"} size={12} color="#1DB954" />
           <Text className="ml-3 text-[16px] font-bold text-[#1DB954]">
-            Play line {formatTimestamp(startMs as number)}
+            {isPlaying ? "Pause" : `Play line ${formatTimestamp(startMs as number)}`}
           </Text>
         </Pressable>
       ) : null}
