@@ -188,6 +188,9 @@ class DeckStatsResponse(BaseModel):
     due_today: int
     reviewed_today: int
     remaining_today: int
+    # Today in cards, not answers: cards finished, and those plus the ones still to do.
+    cards_done_today: int = 0
+    cards_today: int = 0
 
 
 class DailyFlashcardsResponse(BaseModel):
@@ -327,6 +330,8 @@ def _deck_stats_to_response(stats) -> DeckStatsResponse:
         due_today=stats.due_today,
         reviewed_today=stats.reviewed_today,
         remaining_today=stats.available_now,
+        cards_done_today=stats.cards_done_today,
+        cards_today=stats.cards_today,
     )
 
 

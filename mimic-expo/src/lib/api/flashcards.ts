@@ -244,6 +244,9 @@ export type DailyDeck = {
   due_today: number;
   reviewed_today: number;
   remaining_today: number;
+  /** Today in cards, not answers: cards finished, and those plus the ones still to do. Newer servers only. */
+  cards_done_today?: number;
+  cards_today?: number;
 };
 
 export type DailyFlashcardsResponse = {
