@@ -15,7 +15,7 @@ from app.services import song_discovery, song_search
 router = APIRouter(prefix="/songs", tags=["songs"])
 
 # Fewer popular songs than this and the charts are read in the background for next time.
-FEW_POPULAR = 20
+FEW_POPULAR = 30
 
 
 class SongResponse(BaseModel):

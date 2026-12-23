@@ -22,6 +22,7 @@ from app.db.models import (
     DiscoveredSong,
     DiscoveryRun,
     FollowedArtist,
+    GoogleCredential,
     PlaylistTrack,
     TrackLyrics,
     User,
@@ -405,9 +406,108 @@ async def _apple_artist_songs(client: httpx.AsyncClient, artist: str, region: st
     return [song for item in items if (song := apple_music.map_song(item, storefront=region))]
 
 
+# On YouTube a search is dear, but reading what a channel has put up costs next to nothing.
+# So the channel of a song known to be in the language is read instead: the artist's own, or
+# a label's, whose other songs are mostly in the language too.
+YOUTUBE_CHANNEL_SONGS = 100
+
+
+async def youtube_songs_to_follow(session: AsyncSession, language: str, limit: int) -> list[tuple[str, str]]:
+    """Artists with a YouTube song in the language whose channel was not read yet, each with
+    the id of one of their videos. The ones with the most such songs first."""
+    from app.services.lyrics import _primary_artist
+
+    done = set(
+        (
+            await session.execute(
+                select(FollowedArtist.artist).where(
+                    FollowedArtist.service == "youtube_music", FollowedArtist.language == language
+                )
+            )
+        ).scalars()
+    )
+    count: dict[str, int] = {}
+    video: dict[str, str] = {}
+    for model in (DiscoveredSong, PlaylistTrack):
+        rows = await session.execute(
+            select(model.artists, model.spotify_track_id)
+            .join(TrackLyrics, TrackLyrics.spotify_track_id == model.spotify_track_id)
+            .where(
+                TrackLyrics.status == "found",
+                func.lower(TrackLyrics.lyrics_language) == language,
+                model.spotify_track_id.like("yt.%"),
+            )
+        )
+        for artists, track_id in rows.all():
+            artist = (_primary_artist(list(artists or [])) or "").strip()
+            if artist and artist != "Unknown Artist" and len(artist) <= 256 and artist not in done:
+                count[artist] = count.get(artist, 0) + 1
+                video.setdefault(artist, track_id[len(youtube_music.ID_PREFIX) :])
+    order = sorted(count, key=lambda artist: (-count[artist], artist))[:limit]
+    return [(artist, video[artist]) for artist in order]
+
+
+def _song_length(song: dict) -> bool:
+    length = song.get("duration_ms")
+    return length is not None and youtube_music.SONG_MIN_MS <= length <= youtube_music.SONG_MAX_MS
+
+
+async def follow_youtube_channels(session: AsyncSession, user: User, language: str) -> int:
+    """Read the channels of songs already known to be in the language. Returns how many new
+    songs that brought."""
+    wanted = await youtube_songs_to_follow(session, language, ARTISTS_AT_ONCE)
+    if not wanted:
+        return 0
+    access_token = await youtube_music.get_valid_google_access_token(session, user.id)
+    added = 0
+    read: set[str] = set()
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        try:
+            details = await youtube_music._video_details(client, access_token, [video for _, video in wanted])
+        except (youtube_music.YouTubeError, httpx.HTTPError) as exc:
+            logger.warning("Could not look up YouTube channels for %s: %s", language, exc)
+            return 0
+        for artist, video_id in wanted:
+            channel = ((details.get(video_id) or {}).get("snippet") or {}).get("channelId")
+            uploads = youtube_music.uploads_playlist_id(channel)
+            songs: list[dict] = []
+            if uploads and uploads not in read:
+                read.add(uploads)
+                try:
+                    songs = await youtube_music._playlist_songs(
+                        client, access_token, uploads, limit=YOUTUBE_CHANNEL_SONGS
+                    )
+                except youtube_music.YouTubeError as exc:
+                    if exc.status_code != 404:
+                        logger.warning("Could not read the YouTube channel of %s: %s", artist, exc.message[:120])
+                        break  # refused (the day's allowance is used up): tried again next time
+                except httpx.HTTPError as exc:
+                    logger.warning("Could not read the YouTube channel of %s: %s", artist, exc)
+                    break
+            # Clips and trailers are left out by their length; lyrics decide about the rest.
+            unique = {song["spotify_track_id"]: song for song in songs if _song_length(song)}
+            for song in unique.values():
+                result = await session.execute(
+                    insert(DiscoveredSong)
+                    .values(service="youtube_music", language=language, **song)
+                    .on_conflict_do_nothing(index_elements=["spotify_track_id"])
+                )
+                added += result.rowcount or 0
+            await session.execute(
+                insert(FollowedArtist)
+                .values(service="youtube_music", language=language, artist=artist, found=len(unique))
+                .on_conflict_do_nothing()
+            )
+            await session.commit()
+    logger.info("Read the YouTube channels of %d artists for %s: %d new songs", len(wanted), language, added)
+    return added
+
+
 async def follow_artists(session: AsyncSession, user: User, language: str) -> int:
     """Look for more songs by artists already known to sing in the language. Returns how many."""
     service = user.music_service
+    if service == "youtube_music":
+        return await follow_youtube_channels(session, user, language)
     artists = await artists_to_follow(session, service, language, ARTISTS_AT_ONCE)
     if not artists:
         return 0
@@ -728,6 +828,61 @@ async def discover(
             await find_lyrics(session, key[0], language, max_seconds=max(left, 60.0))
     finally:
         _in_progress.discard(key)
+
+
+# --- Every language, once after start-up ---
+
+# A language with fewer usable songs than this on a service is looked for again at start-up.
+SWEEP_BELOW = 60
+SWEEP_SECONDS = 120.0
+SWEEP_STARTS_AFTER = 60.0
+SWEEP_ACCOUNTS = 3
+
+
+async def _sweep_accounts(session: AsyncSession, service: str) -> list[User]:
+    """The accounts last signed in on a service, whose access the search borrows."""
+    query = select(User)
+    if service == "spotify":
+        query = query.where(User.spotify_id.is_not(None))
+    elif service == "youtube_music":
+        query = query.join(GoogleCredential, GoogleCredential.user_id == User.id).where(
+            User.spotify_id.is_(None), User.google_id.is_not(None)
+        )
+    else:
+        query = query.where(User.spotify_id.is_(None), User.google_id.is_(None))
+    rows = await session.execute(query.order_by(User.last_login_at.desc().nulls_last()).limit(SWEEP_ACCOUNTS))
+    return list(rows.scalars().all())
+
+
+async def sweep_languages() -> None:
+    """Look for songs in every language that has few, on every service somebody uses. Run
+    in the background after start-up, so a language is not empty for its first learner."""
+    await asyncio.sleep(SWEEP_STARTS_AFTER)
+    for service in ("youtube_music", "apple_music", "spotify"):
+        try:
+            async with async_session_factory() as session:
+                accounts = [user.id for user in await _sweep_accounts(session, service)]
+        except Exception:
+            logger.exception("Sweep: could not list %s accounts", service)
+            continue
+        for language in sorted(REGIONS):
+            for user_id in accounts:
+                try:
+                    async with async_session_factory() as session:
+                        if await usable_count(session, service, language) >= SWEEP_BELOW:
+                            break
+                        user = await session.get(User, user_id)
+                        if user is None:
+                            continue
+                        await discover(session, user, language, max_seconds=SWEEP_SECONDS, follow=True)
+                        logger.info(
+                            "Sweep: %s %s now has %d usable songs",
+                            service, language, await usable_count(session, service, language),
+                        )  # fmt: skip
+                    break
+                except Exception:
+                    # This account's access has run out, or the service refused: the next one.
+                    logger.exception("Sweep: %s %s failed with one account", service, language)
 
 
 async def discover_task(user_id, language: str) -> None:
