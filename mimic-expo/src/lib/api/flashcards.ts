@@ -284,6 +284,18 @@ export function createUserDeck(request: {
   });
 }
 
+/** Every card of one deck back to new. Without a deck id: the built-in deck of that kind. */
+export function resetDeckProgress(request: {
+  selection_type: FlashcardSelectionType;
+  deck_id?: string;
+  language?: string;
+}): Promise<{ cards: number }> {
+  return apiFetch<{ cards: number }>("/flashcards/decks/reset", {
+    method: "POST",
+    body: JSON.stringify(request),
+  });
+}
+
 export function renameUserDeck(deckId: string, name: string): Promise<UserDeck> {
   return apiFetch<UserDeck>(`/flashcards/decks/${encodeURIComponent(deckId)}`, {
     method: "PUT",

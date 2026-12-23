@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
@@ -26,6 +27,41 @@ LEARNING_HARD_SECONDS = 6 * 60
 LEARNING_GOOD_SECONDS = 10 * 60
 # The first interval of a card rated Easy before it has been learned, as in Anki.
 EASY_INTERVAL_DAYS = 4.0
+
+
+@dataclass(frozen=True)
+class Steps:
+    """How long a card waits after each answer while it is being learned, and after Easy."""
+
+    again_seconds: int = LEARNING_AGAIN_SECONDS
+    hard_seconds: int = LEARNING_HARD_SECONDS
+    good_seconds: int = LEARNING_GOOD_SECONDS
+    easy_days: float = EASY_INTERVAL_DAYS
+
+
+def steps_from(settings) -> Steps:
+    """The learner's own steps. Hard sits between Again and Good, as 6 minutes does between 1 and 10."""
+    again = settings.learning_again_minutes * 60
+    good = max(again, settings.learning_good_minutes * 60)
+    return Steps(
+        again_seconds=again,
+        hard_seconds=max(again, min(good, round(good * 0.6))),
+        good_seconds=good,
+        easy_days=float(settings.easy_interval_days),
+    )
+
+
+# The steps of the learner whose request is being answered; the defaults outside a request.
+_current_steps: ContextVar[Steps] = ContextVar("flashcard_steps", default=Steps())
+
+
+def use_steps(steps: Steps) -> None:
+    _current_steps.set(steps)
+
+
+def _steps() -> Steps:
+    return _current_steps.get()
+
 MINIMUM_EASE = 1.3
 
 
@@ -420,6 +456,33 @@ async def get_custom_deck_stats(
     ]
 
 
+async def reset_deck(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    selection_type: str,
+    language: str | None,
+    deck_id: uuid.UUID | None,
+    now: datetime | None = None,
+) -> int:
+    """Every card of a deck back to new, as if never studied. The cards themselves are kept."""
+    now = now or datetime.now(UTC)
+    result = await session.execute(select(Flashcard).where(*_base_filters(user_id, selection_type, language, deck_id)))
+    cards = list(result.scalars().all())
+    for card in cards:
+        card.srs_state = "new"
+        card.due_at = now
+        card.interval_seconds = None
+        card.interval_days = 0.0
+        card.ease_factor = 2.5
+        card.review_count = 0
+        card.lapse_count = 0
+        card.last_reviewed_at = None
+        card.last_rating = None
+        card.reps_completed = 0
+    return len(cards)
+
+
 async def get_review_queue(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -457,22 +520,22 @@ async def get_review_queue(
 
 def _on_last_learning_step(card: Flashcard) -> bool:
     """True once the card has reached the final (10 minute) learning step."""
-    return card.srs_state == "learning" and (card.interval_seconds or 0) >= LEARNING_GOOD_SECONDS
+    return card.srs_state == "learning" and (card.interval_seconds or 0) >= _steps().good_seconds
 
 
 def _schedule_learning(*, rating: ReviewRating, now: datetime) -> tuple[SRSState, datetime, int | None, float]:
     if rating == "again":
-        return "learning", now + timedelta(seconds=LEARNING_AGAIN_SECONDS), LEARNING_AGAIN_SECONDS, 0.0
+        return "learning", now + timedelta(seconds=_steps().again_seconds), _steps().again_seconds, 0.0
     if rating == "hard":
-        return "learning", now + timedelta(seconds=LEARNING_HARD_SECONDS), LEARNING_HARD_SECONDS, 0.0
+        return "learning", now + timedelta(seconds=_steps().hard_seconds), _steps().hard_seconds, 0.0
     if rating == "good":
-        return "learning", now + timedelta(seconds=LEARNING_GOOD_SECONDS), LEARNING_GOOD_SECONDS, 0.0
-    return "review", _due_in_days(now, EASY_INTERVAL_DAYS), None, EASY_INTERVAL_DAYS
+        return "learning", now + timedelta(seconds=_steps().good_seconds), _steps().good_seconds, 0.0
+    return "review", _due_in_days(now, _steps().easy_days), None, _steps().easy_days
 
 
 def _graduate_to_review(*, rating: ReviewRating, ease_factor: float, now: datetime) -> tuple[SRSState, datetime, int | None, float, float]:
     if rating == "easy":
-        interval_days = EASY_INTERVAL_DAYS
+        interval_days = _steps().easy_days
         ease_factor = ease_factor + 0.15
     else:
         interval_days = 1.0
@@ -497,8 +560,8 @@ def _schedule_review(
     if rating == "again":
         return (
             "learning",
-            now + timedelta(seconds=LEARNING_AGAIN_SECONDS),
-            LEARNING_AGAIN_SECONDS,
+            now + timedelta(seconds=_steps().again_seconds),
+            _steps().again_seconds,
             0.0,
             max(MINIMUM_EASE, ease_factor - 0.2),
         )
@@ -576,8 +639,8 @@ def apply_review(card: Flashcard, *, rating: ReviewRating, now: datetime | None 
         if rating == "again":
             card.lapse_count += 1
             srs_state = "learning"
-            due_at = now + timedelta(seconds=LEARNING_AGAIN_SECONDS)
-            interval_seconds = LEARNING_AGAIN_SECONDS
+            due_at = now + timedelta(seconds=_steps().again_seconds)
+            interval_seconds = _steps().again_seconds
             interval_days = 0.0
             ease_factor = max(MINIMUM_EASE, ease_factor - 0.2)
         else:

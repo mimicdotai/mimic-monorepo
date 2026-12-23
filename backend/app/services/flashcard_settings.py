@@ -11,6 +11,11 @@ class FlashcardSettings(BaseModel):
     # New cards a day for a deck the learner made, by deck id. A deck without an entry
     # shares the allowance of its kind of card.
     deck_new_per_day: dict[str, int] = Field(default_factory=dict)
+    # Scheduling: minutes a card being learned waits after Again and after Good, and the days
+    # it waits after Easy.
+    learning_again_minutes: int = Field(default=1, ge=1, le=60)
+    learning_good_minutes: int = Field(default=10, ge=1, le=1440)
+    easy_interval_days: int = Field(default=4, ge=1, le=30)
 
     @field_validator("deck_new_per_day")
     @classmethod

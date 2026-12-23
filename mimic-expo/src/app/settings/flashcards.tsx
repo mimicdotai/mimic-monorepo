@@ -1,7 +1,7 @@
 import { FontAwesome5 } from "@expo/vector-icons";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Switch, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, ScrollView, Switch, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ScreenHeader, SectionLabel } from "../../components/settings/ScreenHeader";
@@ -12,7 +12,7 @@ import {
   type FlashcardSettings,
 } from "../../lib/api/account";
 import { useStudyLanguage } from "../../lib/api/languagePreference";
-import { fetchUserDecks, type UserDeck } from "../../lib/api/flashcards";
+import { fetchUserDecks, resetDeckProgress, type UserDeck } from "../../lib/api/flashcards";
 import { DailyReminderSetting } from "../../components/settings/DailyReminderSetting";
 
 function Stepper({
@@ -81,11 +81,26 @@ function ToggleRow({
   );
 }
 
-function InfoRow({ title, value }: { title: string; value: string }) {
+function StepperRow({
+  title,
+  hint,
+  ...stepper
+}: {
+  title: string;
+  hint: string;
+  value: number;
+  step: number;
+  min: number;
+  max: number;
+  onChange: (next: number) => void;
+}) {
   return (
-    <View className="mb-3 flex-row items-center justify-between border border-white px-4 py-4">
-      <Text className="text-[17px] font-bold text-white">{title}</Text>
-      <Text className="text-[15px] font-bold text-[#1DB954]">{value}</Text>
+    <View className="mb-3 flex-row items-center border border-white px-4 py-4">
+      <View className="flex-1 pr-3">
+        <Text className="text-[17px] font-bold text-white">{title}</Text>
+        <Text className="mt-1 text-[13px] text-[#888888]">{hint}</Text>
+      </View>
+      <Stepper {...stepper} />
     </View>
   );
 }
@@ -97,6 +112,9 @@ export default function FlashcardSettingsScreen() {
   // The deck whose limit is shown: a built-in one, or the id of one the learner made.
   const [deck, setDeck] = useState<string>("word");
   const [ownDecks, setOwnDecks] = useState<UserDeck[]>([]);
+  // The deck picked to be reset, and whether that is being done.
+  const [resetDeck, setResetDeck] = useState<string | null>(null);
+  const [isResetting, setIsResetting] = useState(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -142,6 +160,47 @@ export default function FlashcardSettingsScreen() {
       </View>
     );
   }
+
+  const resetChoices = [
+    { id: "word", name: "Vocabulary" },
+    { id: "verse", name: "Phrases" },
+    ...ownDecks.map((item) => ({ id: item.id, name: item.name })),
+  ];
+  const askReset = () => {
+    const choice = resetChoices.find((item) => item.id === resetDeck);
+    if (!choice) {
+      return;
+    }
+    const own = ownDecks.find((item) => item.id === choice.id);
+    Alert.alert(
+      `Reset ${choice.name}?`,
+      "Every card in this deck goes back to new and your progress on them is lost. This cannot be undone.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Reset",
+          style: "destructive",
+          onPress: () => {
+            setIsResetting(true);
+            resetDeckProgress({
+              selection_type: own ? own.selection_type : choice.id === "verse" ? "verse" : "word",
+              ...(own ? { deck_id: own.id } : {}),
+              ...(studyLanguage ? { language: studyLanguage } : {}),
+            })
+              .then((done) => {
+                setResetDeck(null);
+                Alert.alert(
+                  "Deck reset",
+                  `${done.cards} ${done.cards === 1 ? "card is" : "cards are"} new again.`,
+                );
+              })
+              .catch(() => Alert.alert("Could not reset the deck", "Please try again in a moment."))
+              .finally(() => setIsResetting(false));
+          },
+        },
+      ],
+    );
+  };
 
   // A deck of the learner's own starts from the number its kind of card has.
   const ownDeck = ownDecks.find((item) => item.id === deck) ?? null;
@@ -303,8 +362,39 @@ export default function FlashcardSettingsScreen() {
         <DailyReminderSetting />
 
         <SectionLabel>Scheduling</SectionLabel>
-        <InfoRow title="Learning steps" value="<1min · <10min" />
-        <InfoRow title="Easy interval" value="3 days" />
+        <StepperRow
+          title="Learning step: Again"
+          hint="Minutes until a card you missed comes back"
+          value={settings.learning_again_minutes ?? 1}
+          step={1}
+          min={1}
+          max={30}
+          onChange={(next) =>
+            change({
+              learning_again_minutes: next,
+              // Good is never sooner than Again.
+              learning_good_minutes: Math.max(next, settings.learning_good_minutes ?? 10),
+            })
+          }
+        />
+        <StepperRow
+          title="Learning step: Good"
+          hint="Minutes until a new card you knew comes back"
+          value={settings.learning_good_minutes ?? 10}
+          step={(settings.learning_good_minutes ?? 10) % 5 === 0 ? 5 : 1}
+          min={settings.learning_again_minutes ?? 1}
+          max={120}
+          onChange={(next) => change({ learning_good_minutes: next })}
+        />
+        <StepperRow
+          title="Easy interval"
+          hint="Days until a card you found easy comes back"
+          value={settings.easy_interval_days ?? 4}
+          step={1}
+          min={1}
+          max={30}
+          onChange={(next) => change({ easy_interval_days: next })}
+        />
 
         <Pressable
           className="mt-3 items-center border border-white py-4 active:opacity-70"
@@ -313,6 +403,53 @@ export default function FlashcardSettingsScreen() {
         >
           <Text className="text-[17px] font-bold text-white">Reset to defaults</Text>
         </Pressable>
+
+        <SectionLabel>Reset deck</SectionLabel>
+        <View className="border border-[#ff5a5a] px-4 py-4">
+          <Text className="text-[17px] font-bold text-white">Reset deck</Text>
+          <Text className="mt-1 text-[13px] leading-5 text-[#888888]">
+            Every card of the deck goes back to new, as if you had never studied it. The cards
+            are kept.
+          </Text>
+          <View className="mt-4 flex-row flex-wrap">
+            {resetChoices.map((item) => {
+              const active = resetDeck === item.id;
+              return (
+                <Pressable
+                  key={item.id}
+                  className={`mb-2 mr-2 border border-white px-3 py-2 active:opacity-70 ${
+                    active ? "bg-white" : ""
+                  }`}
+                  onPress={() => setResetDeck(active ? null : item.id)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                >
+                  <Text className={`text-[13px] font-bold ${active ? "text-black" : "text-white"}`}>
+                    {item.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Pressable
+            className={`mt-2 items-center border py-3 active:opacity-70 ${
+              resetDeck && !isResetting ? "border-[#ff5a5a]" : "border-[#333333]"
+            }`}
+            onPress={askReset}
+            disabled={!resetDeck || isResetting}
+            accessibilityRole="button"
+          >
+            {isResetting ? (
+              <ActivityIndicator color="#ff5a5a" size="small" />
+            ) : (
+              <Text
+                className={`text-[15px] font-bold ${resetDeck ? "text-[#ff5a5a]" : "text-[#666666]"}`}
+              >
+                {resetDeck ? "Reset this deck" : "Pick a deck to reset"}
+              </Text>
+            )}
+          </Pressable>
+        </View>
       </ScrollView>
       <StatusBar style="light" />
     </View>
