@@ -19,6 +19,7 @@ from app.services.card_titles import (
     retitle_old_cards,
 )
 from app.services.lyrics_removal import clear_removed_lyrics
+from app.services.song_discovery import sweep_languages
 from app.routers import (
     apple,
     auth,
@@ -89,8 +90,10 @@ async def lifespan(_: FastAPI):
         logger.exception("Clearing removed lyrics failed")
     # Older cards get their dictionary form as title; in the background, as it asks a dictionary.
     retitling = asyncio.create_task(_repair_older_cards())
+    sweeping = asyncio.create_task(sweep_languages())
     yield
     retitling.cancel()
+    sweeping.cancel()
 
 
 app = FastAPI(title="Mimic API", lifespan=lifespan)

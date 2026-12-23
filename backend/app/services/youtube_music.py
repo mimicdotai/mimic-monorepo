@@ -280,13 +280,22 @@ async def _video_details(client: httpx.AsyncClient, access_token: str, video_ids
     return details
 
 
-async def _playlist_songs(client: httpx.AsyncClient, access_token: str, playlist_id: str) -> list[dict]:
+def uploads_playlist_id(channel_id: str | None) -> str | None:
+    """The playlist YouTube keeps of everything a channel has put up."""
+    if not channel_id or not channel_id.startswith("UC") or len(channel_id) < 4:
+        return None
+    return "UU" + channel_id[2:]
+
+
+async def _playlist_songs(
+    client: httpx.AsyncClient, access_token: str, playlist_id: str, *, limit: int = MAX_PLAYLIST_ITEMS
+) -> list[dict]:
     items = await _get_all(
         client,
         access_token,
         "playlistItems",
         {"part": "snippet,contentDetails", "playlistId": playlist_id},
-        limit=MAX_PLAYLIST_ITEMS,
+        limit=limit,
     )
     video_ids = [
         video_id for item in items if (video_id := (item.get("contentDetails") or {}).get("videoId"))

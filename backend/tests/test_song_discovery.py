@@ -57,3 +57,20 @@ def test_title_alone_finds_a_song_filed_under_the_name_in_its_own_script():
     # A title in Latin letters is shared by too many songs to go by length alone.
     latin = [{"id": 4, "trackName": "Home", "artistName": "X", "duration": 200, "plainLyrics": "la la"}]
     assert pick_by_title(latin, title_raw="Home", title_clean="Home", duration_seconds=200) is None
+
+
+def test_a_youtube_channels_uploads_playlist() -> None:
+    from app.services.youtube_music import uploads_playlist_id
+
+    assert uploads_playlist_id("UCabc123") == "UUabc123"
+    assert uploads_playlist_id(None) is None
+    assert uploads_playlist_id("PLabc") is None
+
+
+def test_clips_are_not_taken_from_a_channel() -> None:
+    from app.services.song_discovery import _song_length
+
+    assert _song_length({"duration_ms": 200_000})
+    assert not _song_length({"duration_ms": 20_000})
+    assert not _song_length({"duration_ms": None})
+    assert not _song_length({"duration_ms": 45 * 60_000})
