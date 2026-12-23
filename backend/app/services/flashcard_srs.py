@@ -148,13 +148,34 @@ async def _limited(
     selection_type: str,
     language: str | None,
     now: datetime,
+    deck_id: uuid.UUID | None = None,
 ) -> list[Flashcard]:
     """The cards from an ordered queue that today's limits still allow.
 
     The limits are per kind of card and shared by all decks of that kind: new words studied
-    in one deck count against the new words left in the others.
+    in one deck count against the new words left in the others. A deck the learner gave its
+    own number of new cards a day is counted by itself instead.
     """
     settings = load_settings(await session.scalar(select(User.flashcard_settings).where(User.id == user_id)))
+    own_new_limit = settings.deck_new_per_day.get(str(deck_id)) if deck_id is not None else None
+    new_done_in_deck = 0
+    if own_new_limit is not None:
+        start, end = utc_day_bounds(now)
+        new_done_in_deck = int(
+            await session.scalar(
+                select(func.count())
+                .select_from(FlashcardReview)
+                .join(Flashcard, Flashcard.id == FlashcardReview.flashcard_id)
+                .where(
+                    FlashcardReview.user_id == user_id,
+                    FlashcardReview.reviewed_at >= start,
+                    FlashcardReview.reviewed_at < end,
+                    FlashcardReview.srs_state_before == "new",
+                    Flashcard.deck_id == deck_id,
+                )
+            )
+            or 0
+        )
     day_start, day_end = utc_day_bounds(now)
     stmt = (
         select(FlashcardReview.srs_state_before, func.count())
@@ -172,9 +193,11 @@ async def _limited(
     done = {state: int(count) for state, count in (await session.execute(stmt)).all()}
     return limit_queue(
         cards,
-        new_limit=settings.new_words_per_day if selection_type == "word" else settings.new_phrases_per_day,
+        new_limit=own_new_limit
+        if own_new_limit is not None
+        else (settings.new_words_per_day if selection_type == "word" else settings.new_phrases_per_day),
         review_limit=settings.max_reviews_per_day,
-        new_done=done.get("new", 0),
+        new_done=new_done_in_deck if own_new_limit is not None else done.get("new", 0),
         reviews_done=done.get("review", 0) + done.get("mastered", 0),
     )
 
@@ -261,6 +284,7 @@ async def get_deck_stats(
                 selection_type=selection_type,
                 language=language,
                 now=now,
+                deck_id=deck_id,
             )
         ),
     )
@@ -423,7 +447,9 @@ async def get_review_queue(
     )
     result = await session.execute(stmt)
     cards = sorted(result.scalars().all(), key=_queue_order(now))
-    cards = await _limited(session, user_id, cards, selection_type=selection_type, language=language, now=now)
+    cards = await _limited(
+        session, user_id, cards, selection_type=selection_type, language=language, now=now, deck_id=deck_id
+    )
     if limit is not None:
         cards = cards[:limit]
     return cards

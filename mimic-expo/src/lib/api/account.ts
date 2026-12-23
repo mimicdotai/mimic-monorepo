@@ -6,6 +6,8 @@ export type FlashcardSettings = {
   new_words_per_day: number;
   new_phrases_per_day: number;
   max_reviews_per_day: number;
+  /** New cards a day for a deck of the learner's own, by deck id. Missing on older servers. */
+  deck_new_per_day?: Record<string, number>;
   show_reading_on_question: boolean;
   autoplay_pronunciation: boolean;
   /** Type the meaning before the card turns over. */

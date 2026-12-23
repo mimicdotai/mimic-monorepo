@@ -74,6 +74,8 @@ export function saveSentenceCard(body: {
   meaning: string;
   sentence: string;
   translation: string;
+  /** One of the learner's own word decks; left out for the built-in Vocabulary deck. */
+  deck_id?: string;
 }): Promise<{ id: string; created: boolean }> {
   return apiFetch<{ id: string; created: boolean }>("/practice/cards", {
     method: "POST",

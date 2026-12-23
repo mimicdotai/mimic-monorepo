@@ -231,6 +231,9 @@ async def update_flashcard_settings(
     current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
 ):
+    # An app from before decks had their own limits sends none: keep the ones stored.
+    if "deck_new_per_day" not in body.model_fields_set:
+        body.deck_new_per_day = load_settings(current_user.flashcard_settings).deck_new_per_day
     current_user.flashcard_settings = body.model_dump()
     await session.commit()
     return body
