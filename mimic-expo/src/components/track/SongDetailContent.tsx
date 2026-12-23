@@ -344,16 +344,28 @@ export function TappableLyrics({
     const lineIndex = Number(match[2]);
     let tries = 0;
     let scrolled = false;
+    let selected = false;
+    let lastY: number | null = null;
     const timer = setInterval(() => {
       tries += 1;
       const now = focusState.current;
-      if (!scrolled) {
-        const top = stanzaY.current.get(stanzaIndex);
-        const offset = lineY.current.get(focus.lineId);
-        if (top !== undefined && offset !== undefined) {
-          now.reportActiveLine?.(rootY.current + top + offset);
-          scrolled = true;
+      // The line moves down as translations and romanisation arrive above it, so the
+      // scroll is done again each time it has moved, for the first few seconds.
+      const top = stanzaY.current.get(stanzaIndex);
+      const offset = lineY.current.get(focus.lineId);
+      if (top !== undefined && offset !== undefined) {
+        const y = rootY.current + top + offset;
+        if (lastY === null || Math.abs(y - lastY) > 4) {
+          now.reportActiveLine?.(y, "middle");
+          lastY = y;
         }
+        scrolled = true;
+      }
+      if (selected) {
+        if (tries >= 24) {
+          clearInterval(timer);
+        }
+        return;
       }
       const line = now.stanzas[stanzaIndex]?.split("\n")[lineIndex] ?? "";
       const serverTokens = now.lineTokens?.get(lyricLineKey(line));
@@ -378,7 +390,7 @@ export function TappableLyrics({
         if (index >= 0) {
           now.onWordPress(tokens[index].text, stanzaIndex, lineIndex, index);
         }
-        clearInterval(timer);
+        selected = true;
       } else if (tries >= 25) {
         clearInterval(timer);
       }

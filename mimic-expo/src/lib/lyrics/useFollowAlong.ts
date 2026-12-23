@@ -15,7 +15,7 @@ export type FollowAlong = {
   activeLineId: string | null;
   onToggle: () => void;
   /** The lyrics report where the line being sung is, measured from their own top. */
-  onActiveLineY: (y: number) => void;
+  onActiveLineY: (y: number, place?: "middle") => void;
 };
 
 /** The song starts a little before its first line, so the line is not missed. */
@@ -86,10 +86,12 @@ export function useFollowAlong({
     lyricsTop.current = event.nativeEvent.layout.y;
   }, []);
   const onActiveLineY = useCallback(
-    (y: number) => {
-      // A bit above the middle, clear of the player panel at the top.
+    (y: number, place?: "middle") => {
+      // A bit above the middle, clear of the player panel at the top. A line opened from
+      // elsewhere has its word selected, and the buttons that brings cover the bottom of
+      // the screen: the middle of what is left is higher up.
       scrollRef.current?.scrollTo({
-        y: Math.max(0, lyricsTop.current + y - height * 0.4),
+        y: Math.max(0, lyricsTop.current + y - height * (place === "middle" ? 0.3 : 0.4)),
         animated: true,
       });
     },
