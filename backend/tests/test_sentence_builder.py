@@ -122,3 +122,32 @@ def test_the_sentence_word_by_word() -> None:
         ("明日", "明日", "あした"), ("が", "が", None), ("楽しみ", "楽しみ", "たのしみ"), ("です", "です", None),
     ]  # fmt: skip
     assert made.words[0].meaning == "tomorrow"
+
+
+def test_suggested_sentences_come_word_by_word() -> None:
+    words = [SavedWord("旅", "journey")]
+    answer = {
+        "sentences": [
+            {
+                "pieces": [
+                    {"text": "旅", "base": "旅", "reading": "たび", "meaning": "trip"},
+                    {"text": "に", "base": "に", "reading": "", "meaning": "to"},
+                    {"text": "行こう", "base": "行く", "reading": "いく", "meaning": "let's go"},
+                ],
+                "translation": "Let's go on a trip.",
+                "uses": ["旅"],
+            }
+        ]
+    }
+    built = clean_sentences(answer, words, "ja", 5)
+    assert built[0].text == "旅に行こう" and built[0].pieces == ["旅", "に", "行こう"]
+    assert [(part.text, part.base, part.reading) for part in built[0].parts] == [
+        ("旅", "旅", "たび"), ("に", "に", None), ("行こう", "行く", "いく"),
+    ]  # fmt: skip
+
+
+def test_every_kind_of_sentence_says_what_it_is() -> None:
+    from app.services.sentence_builder import DEFAULT_TOPIC, TOPICS
+
+    assert DEFAULT_TOPIC in TOPICS and {"Thoughts", "Grocery store", "Airport"} <= set(TOPICS)
+    assert all(hint.strip() for hint in TOPICS.values())
