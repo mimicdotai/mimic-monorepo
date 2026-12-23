@@ -12,6 +12,7 @@ import {
   ActivityIndicator,
   Image,
   Pressable,
+  RefreshControl,
   ScrollView,
   Text,
   TextInput,
@@ -478,6 +479,44 @@ export default function HomeScreen() {
     loadHomeData();
   }, [loadHomeData]);
 
+  // Pulled down: the songs shown are fetched again, then a sync with the music service is
+  // offered. The sync is asked about because it can take a while.
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const refreshSongs = useCallback(async () => {
+    const playlistList = await fetchPlaylists();
+    setPlaylists(playlistList);
+    const shown = shownPlaylistId.current;
+    if (shown && playlistList.some((playlist) => playlist.id === shown)) {
+      await loadPlaylistTracks(shown);
+    }
+  }, [loadPlaylistTracks]);
+  const handleRefresh = useCallback(async () => {
+    setIsRefreshing(true);
+    try {
+      await refreshSongs();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        router.replace("/login");
+        return;
+      }
+    } finally {
+      setIsRefreshing(false);
+    }
+    Alert.alert("Sync your playlists?", "This fetches your playlists from your music service again.", [
+      { text: "Not now", style: "cancel" },
+      {
+        text: "Sync",
+        onPress: () => {
+          setIsSyncing(true);
+          syncPlaylists()
+            .then(refreshSongs)
+            .catch(() => Alert.alert("Could not sync", "Please try again in a moment."))
+            .finally(() => setIsSyncing(false));
+        },
+      },
+    ]);
+  }, [refreshSongs]);
+
   // What the playlists held when they were last shown, to notice a song saved elsewhere.
   const shownPlaylists = useRef("");
   const homeLoaded = useRef(false);
@@ -836,6 +875,15 @@ export default function HomeScreen() {
           className="flex-1 px-4"
           contentContainerClassName="pb-4 pt-4"
           showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={handleRefresh}
+              tintColor="#ffffff"
+              colors={["#1DB954"]}
+              progressBackgroundColor="#111111"
+            />
+          }
         >
           {filteredTracks.length === 0 ? (
             <View className="items-center py-16">
