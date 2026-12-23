@@ -1,5 +1,5 @@
-"""Sentence builder: short sentences made from the words a learner has saved, cut into pieces
-to put back in order."""
+"""Sentence builder: a sentence for a word typed in English with the places the learner's songs
+sing it, and short sentences made from the words a learner has saved."""
 
 import random
 import re
@@ -31,6 +31,110 @@ _PROMPT = (
     '"translation" is natural English. "uses" lists the saved words used, written exactly as '
     "given. Do not quote song lyrics."
 )
+
+
+_WORD_PROMPT = (
+    "You help someone learning a language through songs. You get the language code and a "
+    "word or short phrase in English. Give the most common everyday word for it in that "
+    "language, and one short, natural, everyday sentence (3-8 words) that uses it, with only "
+    "very common words around it. Answer in JSON: "
+    '{"word": "...", "reading": "...", "forms": [...], "sentence": "...", "translation": "..."}. '
+    '"word" is the dictionary form. "reading" is how it is read (kana for Japanese, pinyin '
+    'for Chinese), or "" when the writing already shows it. "forms" lists the word as '
+    "written in the sentence plus up to four other common written forms of it (inflected, "
+    "or in another script), for finding it in song lyrics. \"translation\" is the sentence in "
+    "natural English. Do not quote song lyrics. If the English is not a word or phrase that "
+    'can be translated, answer {"word": ""}.'
+)
+MAX_FORMS = 6
+MAX_LYRIC_PLACES = 6
+
+
+@dataclass
+class WordSentence:
+    word: str
+    reading: str | None
+    forms: list[str]
+    sentence: str
+    translation: str
+    romanization: str | None = None
+
+
+@dataclass
+class LyricPlace:
+    spotify_track_id: str
+    track_name: str
+    artist_name: str
+    line: str
+    # The form of the word as it stands in the line.
+    found: str
+
+
+def clean_word_sentence(answer: object, language: str) -> WordSentence | None:
+    """What the model wrote for one English word, or None when it cannot be shown."""
+    if not isinstance(answer, dict):
+        return None
+    word = answer.get("word")
+    sentence = answer.get("sentence")
+    translation = answer.get("translation")
+    if not all(isinstance(value, str) and value.strip() for value in (word, sentence, translation)):
+        return None
+    word, sentence = word.strip()[:MAX_PIECE_LENGTH], sentence.strip()[:200]
+    forms = [word]
+    for form in answer.get("forms") or []:
+        if isinstance(form, str) and form.strip() and len(form.strip()) <= MAX_PIECE_LENGTH:
+            forms.append(form.strip())
+    forms = list(dict.fromkeys(forms))[:MAX_FORMS]
+    reading = answer.get("reading")
+    reading = reading.strip()[:80] if isinstance(reading, str) and reading.strip() else None
+    romanization = romanize_line(sentence, language) if language in ROMANIZED_LANGUAGES else None
+    return WordSentence(
+        word=word,
+        reading=reading if reading != word else None,
+        forms=forms,
+        sentence=sentence,
+        translation=translation.strip()[:300],
+        romanization=romanization if romanization and romanization.lower() != sentence.lower() else None,
+    )
+
+
+async def sentence_for(english: str, language: str) -> WordSentence | None:
+    """The word in the study language with a sentence that uses it; None when the model could
+    not be asked or had nothing."""
+    answer = await openai_client._ask_json(
+        _WORD_PROMPT, {"language": language, "english": english}, "Sentence for a word"
+    )
+    return clean_word_sentence(answer, language)
+
+
+def _stands_in(form: str, line: str, language: str) -> bool:
+    if language in UNSPACED or language == "ko":
+        return form in line  # written together with what follows
+    return re.search(rf"(?<!\w){re.escape(form.lower())}(?!\w)", line.lower()) is not None
+
+
+def lyric_places(songs: list[tuple[str, str, str, str]], forms: list[str], language: str) -> list[LyricPlace]:
+    """Lines of the learner's songs that hold the word. ``songs`` are (track id, name, artist,
+    lyrics). One line a song first, so several songs are shown before one song twice."""
+    # A one-letter form of an unspaced language is in nearly every line; the longest forms decide.
+    wanted = sorted({form for form in forms if form}, key=len, reverse=True)
+    first: list[LyricPlace] = []
+    more: list[LyricPlace] = []
+    for track_id, name, artist, lyrics in songs:
+        seen: set[str] = set()
+        for raw in (lyrics or "").split("\n"):
+            line = raw.strip()
+            if not line or line in seen or len(line) > 200:
+                continue
+            found = next((form for form in wanted if _stands_in(form, line, language)), None)
+            if found is None:
+                continue
+            place = LyricPlace(track_id, name, artist, line, found)
+            (more if seen else first).append(place)
+            seen.add(line)
+            if len(seen) >= 2:
+                break
+    return (first + more)[:MAX_LYRIC_PLACES]
 
 
 @dataclass

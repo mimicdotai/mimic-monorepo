@@ -1,9 +1,7 @@
 import { apiFetch } from "./client";
 
-/** A sentence made from the learner's saved words, cut into pieces to put in order. */
+/** A sentence made from the learner's saved words. */
 export type PracticeSentence = {
-  /** The words of the sentence in the right order. */
-  pieces: string[];
   text: string;
   translation: string;
   romanization: string | null;
@@ -22,4 +20,33 @@ export type PracticeSentences = {
 /** New sentences made from the words saved in the study language. */
 export function fetchPracticeSentences(): Promise<PracticeSentences> {
   return apiFetch<PracticeSentences>("/practice/sentences");
+}
+
+/** A line of one of the learner's songs that holds a word. */
+export type LyricPlace = {
+  spotify_track_id: string;
+  track_name: string;
+  artist_name: string;
+  line: string;
+  /** The word as it stands in the line. */
+  found: string;
+};
+
+export type WordSentence = {
+  language: string;
+  /** The word in the study language; empty when no sentence could be made. */
+  word: string;
+  reading: string | null;
+  sentence: string;
+  translation: string;
+  romanization: string | null;
+  lyrics: LyricPlace[];
+};
+
+/** A word typed in English: a sentence that uses it, and where the learner's songs sing it. */
+export function fetchWordSentence(english: string): Promise<WordSentence> {
+  return apiFetch<WordSentence>("/practice/sentence", {
+    method: "POST",
+    body: JSON.stringify({ english }),
+  });
 }

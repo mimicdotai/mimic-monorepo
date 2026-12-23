@@ -58,3 +58,42 @@ def test_no_more_than_asked_for() -> None:
     }
     built = clean_sentences(answer, words, "it", 3)
     assert len(built) == 3 and built[0].romanization is None
+
+
+def test_a_word_typed_in_english() -> None:
+    from app.services.sentence_builder import clean_word_sentence
+
+    made = clean_word_sentence(
+        {"word": "水", "reading": "みず", "forms": ["水", "水を", "お水", ""], "sentence": "私は水を見る。", "translation": "I look at the water."},
+        "ja",
+    )
+    assert made.word == "水" and made.reading == "みず"
+    assert made.forms == ["水", "水を", "お水"]
+    assert made.sentence == "私は水を見る。" and made.romanization.startswith("watashi wa mizu")
+    assert clean_word_sentence({"word": ""}, "ja") is None
+    assert clean_word_sentence({"word": "水", "sentence": "", "translation": "x"}, "ja") is None
+    assert clean_word_sentence("no", "ja") is None
+
+
+def test_where_the_songs_sing_the_word() -> None:
+    from app.services.sentence_builder import lyric_places
+
+    songs = [
+        ("a", "Uta", "Kashu", "水を飲んで\n空を見る\n水を飲んで\nお水がほしい\n水の中"),
+        ("b", "Sora", "Hito", "空だけ\n青い空"),
+        ("c", "Umi", "Dare", "冷たい水"),
+    ]
+    places = lyric_places(songs, ["水", "お水"], "ja")
+    # One line of each song first, then a second line of the first song; never a line twice.
+    assert [(place.spotify_track_id, place.line) for place in places] == [
+        ("a", "水を飲んで"), ("c", "冷たい水"), ("a", "お水がほしい"),
+    ]  # fmt: skip
+    assert places[2].found == "お水"
+
+
+def test_a_spaced_language_matches_whole_words() -> None:
+    from app.services.sentence_builder import lyric_places
+
+    songs = [("a", "Canzone", "Artista", "L'acqua è fredda\nUn acquario grande\nBevo acqua, sempre")]
+    places = lyric_places(songs, ["acqua"], "it")
+    assert [place.line for place in places] == ["L'acqua è fredda", "Bevo acqua, sempre"]
