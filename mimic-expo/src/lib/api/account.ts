@@ -8,6 +8,11 @@ export type FlashcardSettings = {
   max_reviews_per_day: number;
   /** New cards a day for a deck of the learner's own, by deck id. Missing on older servers. */
   deck_new_per_day?: Record<string, number>;
+  /** Minutes a card being learned waits after Again and after Good. Missing on older servers. */
+  learning_again_minutes?: number;
+  learning_good_minutes?: number;
+  /** Days a card waits after Easy. Missing on older servers. */
+  easy_interval_days?: number;
   show_reading_on_question: boolean;
   autoplay_pronunciation: boolean;
   /** Type the meaning before the card turns over. */
@@ -32,6 +37,10 @@ export const DEFAULT_FLASHCARD_SETTINGS: FlashcardSettings = {
   new_words_per_day: 10,
   new_phrases_per_day: 5,
   max_reviews_per_day: 50,
+  deck_new_per_day: {},
+  learning_again_minutes: 1,
+  learning_good_minutes: 10,
+  easy_interval_days: 4,
   show_reading_on_question: true,
   autoplay_pronunciation: false,
   type_answer: false,

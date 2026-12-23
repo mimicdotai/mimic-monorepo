@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.deps import get_current_user
+from app.services.flashcard_settings import load_settings
 from app.data.supported_languages import validate_language_code
 from app.db.models import Flashcard, FlashcardDeck, TrackLyrics, User, UserActiveDay
 from app.db.session import get_session
@@ -39,11 +40,19 @@ from app.services.flashcard_srs import (
     get_deck_stats,
     get_user_decks,
     preview_labels,
+    reset_deck,
+    steps_from,
+    use_steps,
     get_review_queue,
     record_review,
 )
 
-router = APIRouter(prefix="/flashcards", tags=["flashcards"])
+async def _learner_steps(user: Annotated[User, Depends(get_current_user)]) -> None:
+    """Cards are scheduled with the steps this learner set."""
+    use_steps(steps_from(load_settings(user.flashcard_settings)))
+
+
+router = APIRouter(prefix="/flashcards", tags=["flashcards"], dependencies=[Depends(_learner_steps)])
 logger = logging.getLogger(__name__)
 
 
@@ -497,6 +506,38 @@ async def create_deck(
     await session.commit()
     await session.refresh(deck)
     return _deck_to_response(deck)
+
+
+class ResetDeckRequest(BaseModel):
+    selection_type: Literal["word", "verse"]
+    # One of the learner's own decks; none is the built-in deck of that kind.
+    deck_id: uuid.UUID | None = None
+    language: str | None = None
+
+
+class ResetDeckResponse(BaseModel):
+    cards: int
+
+
+@router.post("/decks/reset", response_model=ResetDeckResponse)
+async def reset_deck_progress(
+    body: ResetDeckRequest,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> ResetDeckResponse:
+    """Every card of one deck back to new. Cards are kept; what was learned about them is not."""
+    try:
+        language = _resolve_list_language(user, body.language)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    if language is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Pick a language first")
+    deck_id = await _deck_for_card(session, user, body.deck_id, selection_type=body.selection_type, language=language)
+    count = await reset_deck(
+        session, user.id, selection_type=body.selection_type, language=language, deck_id=deck_id
+    )
+    await session.commit()
+    return ResetDeckResponse(cards=count)
 
 
 @router.put("/decks/{deck_id}", response_model=DeckResponse)
