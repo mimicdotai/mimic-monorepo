@@ -296,9 +296,8 @@ async def _of_kind(session: AsyncSession, songs: list[FoundSong], language: str,
 async def popular(
     session: AsyncSession, user: User, language: str, limit: int, kind: str | None = None
 ) -> list[FoundSong]:
-    """Songs to start from: the ones most learners have, then what the charts brought. The
-    learner's own come last, marked as theirs, so the list is not empty for someone who
-    already has everything. With a kind of music, only songs of that kind."""
+    """Songs to start from: the ones most learners have, then what the charts brought. Never
+    a song the learner already has in a playlist. With a kind of music, only songs of that kind."""
     found = await _popular(session, user, language, max(limit, KIND_LOOKS_AT) if kind else limit)
     if kind:
         found = await _of_kind(session, found, language, kind)
@@ -339,16 +338,13 @@ async def label_ahead(user_id, language: str) -> None:
 async def _popular(session: AsyncSession, user: User, language: str, wanted: int) -> list[FoundSong]:
     own = await _own(session, user)
     songs: dict[tuple[str, str], FoundSong] = {}
-    theirs_too: dict[tuple[str, str], FoundSong] = {}
 
     def add(track) -> None:
         key = _song_key(track.name, track.artists)
         if track.spotify_track_id in own.found_ids or key in own.found_keys:
             return  # shown with the learner's found songs instead
         if track.spotify_track_id in own.ids or key in own.keys:
-            song = theirs_too.setdefault(key, _as_found(track))
-            song.in_library = True
-            return
+            return  # the learner's own songs are never offered, also under another id
         songs.setdefault(key, _as_found(track))
 
     held = func.count(func.distinct(PlaylistTrack.playlist_id))
@@ -394,11 +390,7 @@ async def _popular(session: AsyncSession, user: User, language: str, wanted: int
         )
         for track in rows.scalars().all():
             add(track)
-    if len(songs) < wanted and own.ids:
-        await held_most(PlaylistTrack.spotify_track_id.in_(sorted(own.ids)))
-    found = list(songs.values())[:wanted]
-    found += [song for key, song in theirs_too.items() if key not in songs][: wanted - len(found)]
-    return found
+    return list(songs.values())[:wanted]
 
 
 async def _known_song(session: AsyncSession, track_id: str):

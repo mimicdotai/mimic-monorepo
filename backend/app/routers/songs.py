@@ -90,7 +90,7 @@ async def popular_songs(
     limit: Annotated[int, Query(ge=1, le=50)] = 30,
     kind: Annotated[str | None, Query(max_length=40)] = None,
 ):
-    """Songs with lyrics in the study language, new ones first; of one kind of music if asked."""
+    """Songs with lyrics in the study language that the learner does not have; of one kind of music if asked."""
     language = _study_language(current_user)
     kind = kind if kind in song_search.KINDS else None
     songs = await song_search.mark_timed(
@@ -98,7 +98,7 @@ async def popular_songs(
     )
     if kind:
         background_tasks.add_task(song_search.label_ahead, current_user.id, language)
-    if not kind and sum(1 for song in songs if not song.in_library) < FEW_POPULAR:
+    if not kind and len(songs) < FEW_POPULAR:
         background_tasks.add_task(song_discovery.discover_task, current_user.id, language)
     response = _response(language, songs)
     kept = await song_search.mark_timed(
