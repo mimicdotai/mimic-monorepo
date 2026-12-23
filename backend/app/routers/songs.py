@@ -36,6 +36,8 @@ class SongsResponse(BaseModel):
     songs: list[SongResponse]
     # With the popular songs: the ones the learner has kept from searching.
     found: list[SongResponse] = []
+    # With the popular songs: the kinds of music the list can be narrowed to.
+    kinds: list[str] = []
 
 
 class PrepareResponse(BaseModel):
@@ -86,19 +88,22 @@ async def popular_songs(
     current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
     limit: Annotated[int, Query(ge=1, le=50)] = 30,
+    kind: Annotated[str | None, Query(max_length=40)] = None,
 ):
-    """Songs with lyrics in the study language that the learner does not have yet."""
+    """Songs with lyrics in the study language, new ones first; of one kind of music if asked."""
     language = _study_language(current_user)
+    kind = kind if kind in song_search.KINDS else None
     songs = await song_search.mark_timed(
-        session, await song_search.popular(session, current_user, language, limit)
+        session, await song_search.popular(session, current_user, language, limit, kind)
     )
-    if len(songs) < FEW_POPULAR:
+    if not kind and sum(1 for song in songs if not song.in_library) < FEW_POPULAR:
         background_tasks.add_task(song_discovery.discover_task, current_user.id, language)
     response = _response(language, songs)
     kept = await song_search.mark_timed(
         session, await song_search.found_songs(session, current_user, language)
     )
     response.found = [SongResponse(**vars(song)) for song in kept]
+    response.kinds = list(song_search.KINDS)
     return response
 
 

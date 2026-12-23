@@ -22,6 +22,8 @@ export type FoundSongs = {
   songs: FoundSong[];
   /** With the popular songs: the ones the learner has kept from searching. */
   found?: FoundSong[];
+  /** With the popular songs: the kinds of music the list can be narrowed to. */
+  kinds?: string[];
 };
 
 export type PrepareStatus =
@@ -36,9 +38,11 @@ export function searchSongs(query: string): Promise<FoundSongs> {
   return apiFetch<FoundSongs>(`/songs/search?q=${encodeURIComponent(query)}`);
 }
 
-/** Songs with lyrics in the study language that the learner does not have yet. */
-export function fetchPopularSongs(): Promise<FoundSongs> {
-  return apiFetch<FoundSongs>("/songs/popular");
+/** Popular songs with lyrics in the study language, new ones first; of one kind of music if given. */
+export function fetchPopularSongs(kind?: string | null): Promise<FoundSongs> {
+  return apiFetch<FoundSongs>(
+    kind ? `/songs/popular?kind=${encodeURIComponent(kind)}` : "/songs/popular",
+  );
 }
 
 /** Looks the song's lyrics up if needed and says whether it can be studied. */
