@@ -128,15 +128,29 @@ export default function FindSongsScreen() {
   // Songs that turned out to have no usable lyrics are taken off the list.
   const [droppedIds, setDroppedIds] = useState<Set<string>>(new Set());
   const latestSearch = useRef(0);
+  // The kinds of music the popular songs can be narrowed to, and the one picked.
+  const [kinds, setKinds] = useState<string[]>([]);
+  const [kind, setKind] = useState<string | null>(null);
+  const latestPopular = useRef(0);
 
   const loadPopular = useCallback(() => {
+    const mine = ++latestPopular.current;
     setFailed(false);
-    fetchPopularSongs()
+    setPopular(null);
+    fetchPopularSongs(kind)
       .then((data) => {
+        // The answer for a kind picked earlier is not shown under the one picked now.
+        if (mine !== latestPopular.current) {
+          return;
+        }
         setPopular(data.songs);
         setKept(data.found ?? []);
+        setKinds(data.kinds ?? []);
       })
       .catch((error) => {
+        if (mine !== latestPopular.current) {
+          return;
+        }
         if (error instanceof ApiError && error.status === 401) {
           router.replace("/login");
           return;
@@ -144,7 +158,7 @@ export default function FindSongsScreen() {
         setPopular([]);
         setFailed(true);
       });
-  }, []);
+  }, [kind]);
 
   useEffect(() => {
     loadPopular();
@@ -318,6 +332,37 @@ export default function FindSongsScreen() {
         {!trimmed ? (
           <Text className="mb-4 text-[17px] font-bold text-white">Popular songs to start with</Text>
         ) : null}
+        {!trimmed && kinds.length > 0 ? (
+          <ScrollView
+            horizontal
+            className="mb-5"
+            style={{ marginHorizontal: -16 }}
+            contentContainerStyle={{ paddingHorizontal: 16 }}
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {[null, ...kinds].map((item) => {
+              const isPicked = item === kind;
+              return (
+                <Pressable
+                  key={item ?? "all"}
+                  className={`mr-2 border px-4 py-2 active:opacity-70 ${
+                    isPicked ? "border-white bg-white" : "border-[#333333]"
+                  }`}
+                  onPress={() => setKind(item)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isPicked }}
+                >
+                  <Text
+                    className={`text-[14px] font-bold ${isPicked ? "text-black" : "text-white"}`}
+                  >
+                    {item ?? "All"}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
         {isLoading ? (
           <View className="items-center py-16">
             <ActivityIndicator color="#ffffff" size="large" />
@@ -340,7 +385,9 @@ export default function FindSongsScreen() {
                 ? "Could not load songs. Check your connection."
                 : trimmed
                   ? `No songs found for “${trimmed}” with lyrics in the language you are learning.`
-                  : "Mimic is still collecting songs in this language. Try again in a minute, or search for a song you know."}
+                  : kind
+                    ? `Mimic has no ${kind} songs in this language yet. Pick another kind, or search for a song you know.`
+                    : "Mimic is still collecting songs in this language. Try again in a minute, or search for a song you know."}
             </Text>
             {failed && !trimmed ? (
               <Pressable

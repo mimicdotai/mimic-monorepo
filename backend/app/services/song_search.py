@@ -262,38 +262,68 @@ async def found_songs(session: AsyncSession, user: User, language: str) -> list[
     return songs
 
 
-async def popular(session: AsyncSession, user: User, language: str, limit: int) -> list[FoundSong]:
-    """Songs to start from: the ones most learners have, then what the charts brought, less the
-    learner's own."""
+# The kinds of music the popular songs can be narrowed to: the playlist maker's styles.
+KINDS: tuple[str, ...] = tuple(
+    tag for tag in generator.TAG_GROUPS[0][1] if tag not in (generator.POPULAR, "Classics", "Slow songs")
+)
+# With a kind picked, this many times the songs asked for are looked through for ones of that kind.
+KIND_WIDENS = 4
+
+
+async def _of_kind(session: AsyncSession, songs: list[FoundSong], language: str, kind: str) -> list[FoundSong]:
+    """The songs of one kind of music, by the tags the playlist maker gives songs."""
+    pool = [
+        generator.PoolSong(
+            spotify_track_id=song.spotify_track_id,
+            name=song.name,
+            artists=song.artists,
+            album_images=None,
+            duration_ms=song.duration_ms,
+            popularity=0,
+            words=0,
+        )
+        for song in songs
+    ]
+    await generator.attach_tags(session, pool, language)
+    fits = {song.spotify_track_id for song in pool if kind in song.tags}
+    return [song for song in songs if song.spotify_track_id in fits]
+
+
+async def popular(
+    session: AsyncSession, user: User, language: str, limit: int, kind: str | None = None
+) -> list[FoundSong]:
+    """Songs to start from: the ones most learners have, then what the charts brought. The
+    learner's own come last, marked as theirs, so the list is not empty for someone who
+    already has everything. With a kind of music, only songs of that kind."""
     own = await _own(session, user)
+    wanted = limit * KIND_WIDENS if kind else limit
     songs: dict[tuple[str, str], FoundSong] = {}
+    theirs_too: dict[tuple[str, str], FoundSong] = {}
 
     def add(track) -> None:
         key = _song_key(track.name, track.artists)
-        if track.spotify_track_id in own.ids or key in own.keys:
-            return
         if track.spotify_track_id in own.found_ids or key in own.found_keys:
             return  # shown with the learner's found songs instead
+        if track.spotify_track_id in own.ids or key in own.keys:
+            song = theirs_too.setdefault(key, _as_found(track))
+            song.in_library = True
+            return
         songs.setdefault(key, _as_found(track))
 
-    # The learner's own songs are left out where the songs are counted. Left out afterwards, a
-    # learner who already has the most widely held songs was shown none at all.
-    theirs = sorted(own.ids | own.found_ids) or [""]
     held = func.count(func.distinct(PlaylistTrack.playlist_id))
-    ranked = await session.execute(
-        select(PlaylistTrack.spotify_track_id)
-        .join(TrackLyrics, TrackLyrics.spotify_track_id == PlaylistTrack.spotify_track_id)
-        .where(
-            *_usable_lyrics(language),
-            generator._playable(user),
-            PlaylistTrack.spotify_track_id.not_in(theirs),
+
+    async def held_most(condition) -> None:
+        ranked = await session.execute(
+            select(PlaylistTrack.spotify_track_id)
+            .join(TrackLyrics, TrackLyrics.spotify_track_id == PlaylistTrack.spotify_track_id)
+            .where(*_usable_lyrics(language), generator._playable(user), condition)
+            .group_by(PlaylistTrack.spotify_track_id)
+            .order_by(held.desc(), PlaylistTrack.spotify_track_id)
+            .limit(wanted * 3)
         )
-        .group_by(PlaylistTrack.spotify_track_id)
-        .order_by(held.desc(), PlaylistTrack.spotify_track_id)
-        .limit(limit * 3)
-    )
-    order = [track_id for (track_id,) in ranked.all()]
-    if order:
+        order = [track_id for (track_id,) in ranked.all()]
+        if not order:
+            return
         rows = await session.execute(
             select(PlaylistTrack)
             .where(PlaylistTrack.spotify_track_id.in_(order))
@@ -304,7 +334,12 @@ async def popular(session: AsyncSession, user: User, language: str, limit: int) 
         for track_id in order:
             if track_id in by_id:
                 add(by_id[track_id])
-    if len(songs) < limit:
+
+    # The learner's own songs are left out where the songs are counted. Left out afterwards, a
+    # learner who already has the most widely held songs was shown none at all.
+    theirs = sorted(own.ids | own.found_ids) or [""]
+    await held_most(PlaylistTrack.spotify_track_id.not_in(theirs))
+    if len(songs) < wanted:
         rows = await session.execute(
             select(DiscoveredSong)
             .join(TrackLyrics, TrackLyrics.spotify_track_id == DiscoveredSong.spotify_track_id)
@@ -314,11 +349,17 @@ async def popular(session: AsyncSession, user: User, language: str, limit: int) 
                 DiscoveredSong.spotify_track_id.not_in(theirs),
             )
             .order_by(DiscoveredSong.discovered_at, DiscoveredSong.spotify_track_id)
-            .limit(limit * 3)
+            .limit(wanted * 3)
         )
         for track in rows.scalars().all():
             add(track)
-    return list(songs.values())[:limit]
+    if len(songs) < wanted and own.ids:
+        await held_most(PlaylistTrack.spotify_track_id.in_(sorted(own.ids)))
+    found = list(songs.values())[:wanted]
+    found += [song for key, song in theirs_too.items() if key not in songs][: wanted - len(found)]
+    if kind:
+        found = await _of_kind(session, found, language, kind)
+    return found[:limit]
 
 
 async def _known_song(session: AsyncSession, track_id: str):
