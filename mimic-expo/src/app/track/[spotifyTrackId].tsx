@@ -50,7 +50,7 @@ import { useFollowAlong } from "../../lib/lyrics/useFollowAlong";
 import { useLineLoop } from "../../lib/spotify/useLineLoop";
 import { pausePlayback } from "../../lib/api/tracks";
 import { reportSpeechFailure, speakText } from "../../lib/flashcards/audio";
-import { cancelClipPause, playLineClip } from "../../lib/spotify/playMoment";
+import { cancelClipPause, pauseSpotify, playLineClip } from "../../lib/spotify/playMoment";
 import { useLyricWordTools } from "../../lib/lyrics/useLyricWordTools";
 import { useLyricsTranslation } from "../../lib/lyrics/useLyricsTranslation";
 import { useFlashcardSettings } from "../../lib/api/account";
@@ -302,10 +302,12 @@ export default function TrackDetailScreen() {
         : null;
 
   // Play and the streaming-app button. The row scrolls away with the page, and is
-  // held at the top only while the song plays, so it can be stopped from any line.
+  // held at the top only while the song plays or is paused, so it can be paused and taken
+  // up again from any line.
   const showSongButtons =
     activeTab === "lyrics" && !isLoading && !loadError && stanzas.length > 0 && Boolean(spotifyTrackId);
-  const songButtonsPinned = showSongButtons && follow.available && follow.playing;
+  const songButtonsPinned =
+    showSongButtons && follow.available && (follow.playing || follow.paused);
   const tabs = <SongDetailTabs activeTab={activeTab} onTabChange={setActiveTab} />;
   const songButtons = (
     <View className="flex-row items-stretch">
@@ -498,6 +500,11 @@ export default function TrackDetailScreen() {
         <View className="px-4 pb-2 pt-3">
           <LineButtons
             startMs={timings.startMsFor(selection)}
+            spotifyTrackId={spotifyTrackId}
+            onPause={() => {
+              lineLoop.stopLoop();
+              void pauseSpotify();
+            }}
             onPlayFrom={(ms) => {
               if (spotifyTrackId) {
                 lineLoop.stopLoop();

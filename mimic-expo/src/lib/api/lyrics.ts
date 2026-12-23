@@ -106,6 +106,9 @@ export type WordMatch = {
   reading: string | null;
   meaning: string | null;
   highlights: TextRange[];
+  /** The line in Latin letters, and where the selection sits in it. Newer servers only. */
+  romanization_line?: string | null;
+  romanization_highlights?: TextRange[];
 };
 
 /** Meaning of a lyric word or phrase and where the line's English translation says it. */

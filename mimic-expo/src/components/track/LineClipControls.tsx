@@ -5,6 +5,7 @@ import {
   formatTimestamp,
   pauseSpotify,
   playLineClip,
+  useLinePlaying,
   type SpokenLine,
 } from "../../lib/spotify/playMoment";
 import { useLineLoop } from "../../lib/spotify/useLineLoop";
@@ -25,6 +26,7 @@ type LineClipControlsProps = {
 export function LineClipControls({ spotifyTrackId, startMs, endMs, spoken }: LineClipControlsProps) {
   const loop = useLineLoop(spotifyTrackId);
   const isLooping = loop.loopingStartMs === startMs;
+  const isPlaying = useLinePlaying(spotifyTrackId, startMs) && !isLooping;
   const button =
     "h-12 flex-row items-center justify-center border px-4 active:opacity-80";
 
@@ -35,14 +37,20 @@ export function LineClipControls({ spotifyTrackId, startMs, endMs, spoken }: Lin
           className={`${button} flex-1 border-[#1DB954]`}
           onPress={() => {
             loop.stopLoop();
+            if (isPlaying) {
+              void pauseSpotify();
+              return;
+            }
             void playLineClip(spotifyTrackId, startMs, endMs, spoken);
           }}
           accessibilityRole="button"
-          accessibilityLabel={`Play the line from ${formatTimestamp(startMs)}`}
+          accessibilityLabel={
+            isPlaying ? "Pause the line" : `Play the line from ${formatTimestamp(startMs)}`
+          }
         >
-          <FontAwesome5 name="play" size={11} color="#1DB954" />
+          <FontAwesome5 name={isPlaying ? "pause" : "play"} size={11} color="#1DB954" />
           <Text className="ml-3 text-[14px] font-bold text-[#1DB954]" numberOfLines={1}>
-            Play line {formatTimestamp(startMs)}
+            {isPlaying ? "Pause" : `Play line ${formatTimestamp(startMs)}`}
           </Text>
         </Pressable>
         <Pressable

@@ -318,3 +318,60 @@ def romanize_card(front_word: str, reading: str | None, language: str | None) ->
     else:
         text = romanize_line(front_word.strip(), language)
     return text if text and text.lower() != front_word.strip().lower() else None
+
+
+def romanized_selection(
+    line: str, selected: str, prefix: str | None, language: str | None
+) -> tuple[str, list[tuple[int, int]]] | None:
+    """Where a selected word or phrase of a lyric line sits in the line's romanisation.
+
+    Returns the romanised line, as the app shows it, and the (start, end) of the selection in
+    it; None when the line is not romanised or the selection cannot be placed with certainty.
+    ``prefix`` is the line's text before the selection.
+    """
+    from app.services.word_alignment import locate_span
+
+    language = (language or "").strip().lower()
+    if language not in ROMANIZED_LANGUAGES:
+        return None
+    key = lyric_line_key(line)
+    whole = romanize_line(key, language) if key else None
+    if not whole or not selected.strip():
+        return None
+    span = locate_span(key, selected, prefix)
+    if span is None:
+        return None
+    low = whole.lower()
+
+    def edges_ok(start: int, end: int) -> bool:
+        # A selection is whole words of the romanised line, never part of one.
+        before = low[start - 1] if start > 0 else " "
+        after = low[end] if end < len(low) else " "
+        return not before.isalnum() and not after.isalnum()
+
+    # Read in its place: the line up to the selection, and up to its end. A word read by what
+    # stands around it (は as "wa") comes out as it does in the whole line.
+    before = (romanize_line(key[: span[0]], language) or "").strip().lower() if key[: span[0]].strip() else ""
+    through = (romanize_line(key[: span[1]], language) or "").strip().lower()
+    if through and low.startswith(through) and through.startswith(before):
+        start = len(before)
+        while start < len(through) and not through[start].isalnum():
+            start += 1
+        if start < len(through) and edges_ok(start, len(through)):
+            return whole, [(start, len(through))]
+    # Otherwise the selection read by itself, at the place it has among its repeats.
+    alone = (romanize_line(key[span[0] : span[1]], language) or "").strip().lower()
+    if not alone:
+        return None
+    places = [
+        match.start()
+        for match in re.finditer(re.escape(alone), low)
+        if edges_ok(match.start(), match.start() + len(alone))
+    ]
+    if not places:
+        return None
+    earlier = key[: span[0]].count(key[span[0] : span[1]])
+    start = places[earlier] if earlier < len(places) else places[0] if len(places) == 1 else None
+    if start is None:
+        return None
+    return whole, [(start, start + len(alone))]

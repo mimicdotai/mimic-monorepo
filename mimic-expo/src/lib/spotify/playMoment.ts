@@ -2,6 +2,7 @@ import { Alert, Linking } from "react-native";
 
 
 import { ApiError } from "../api/client";
+import { usePlaybackValue } from "../playback/clock";
 import { pausePlayback, playsOnAppleMusic, playTrackFrom } from "../api/tracks";
 import {
   APPLE_MUSIC_SETTINGS_URL,
@@ -170,9 +171,20 @@ const MAX_CLIP_MS = 20000;
 const CLIP_LATENCY_MS = 1500;
 
 let clipTimer: ReturnType<typeof setTimeout> | null = null;
+/** The single line asked for with "Play line", while it is the thing playing. */
+let playedLine: { trackId: string; startMs: number } | null = null;
+
+/** Whether this line, asked for with "Play line", is playing now: its button then pauses. */
+export function useLinePlaying(trackId: string | null | undefined, startMs: number | null): boolean {
+  return usePlaybackValue(
+    trackId,
+    (ms) => ms !== null && playedLine?.trackId === trackId && playedLine?.startMs === startMs,
+  );
+}
 
 /** Forget a pending automatic pause (a new clip, a manual pause, or continuous play). */
 export function cancelClipPause(): void {
+  playedLine = null;
   if (clipTimer) {
     clearTimeout(clipTimer);
     clipTimer = null;
@@ -218,7 +230,12 @@ export async function playLineClip(
 ): Promise<void> {
   cancelClipPause();
   const askedAt = Date.now();
+  const line = { trackId: spotifyTrackId, startMs };
+  playedLine = line;
   if (!(await playSongMoment(spotifyTrackId, startMs, spoken))) {
+    if (playedLine === line) {
+      playedLine = null;
+    }
     return;
   }
   const stopAt = clipEndsAt(clipClock(spotifyTrackId, askedAt), startMs, endMs);

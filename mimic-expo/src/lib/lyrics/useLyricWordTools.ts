@@ -41,6 +41,8 @@ export type TranslationHighlight = {
   /** The line it belongs to, as a verse selection id. */
   lineId: string;
   ranges: TextRange[];
+  /** Where the selection sits in the line's romanisation, with the romanisation it counts in. */
+  romanization?: { line: string; ranges: TextRange[] } | null;
 };
 
 type Options = {
@@ -270,9 +272,15 @@ export function useLyricWordTools({
       }
     : null;
 
+  const romanRanges = current?.result?.romanization_highlights ?? [];
+  const romanLine = current?.result?.romanization_line ?? null;
   const highlight: TranslationHighlight | null =
-    current?.result && selected && current.result.highlights.length > 0
-      ? { lineId: selected.lineId, ranges: current.result.highlights }
+    current?.result && selected && (current.result.highlights.length > 0 || romanRanges.length > 0)
+      ? {
+          lineId: selected.lineId,
+          ranges: current.result.highlights,
+          romanization: romanLine && romanRanges.length > 0 ? { line: romanLine, ranges: romanRanges } : null,
+        }
       : null;
 
   return { lineTokens, wordInfo, highlight, romanizations };

@@ -52,3 +52,25 @@ def test_a_card_front_is_romanised_from_its_reading_or_its_own_letters():
     # Pinyin is the reading already, and Latin-script languages need nothing.
     assert romanize_card("爱", "ài", "zh") is None
     assert romanize_card("amour", None, "fr") is None
+
+
+def test_a_selected_word_is_found_in_the_lines_romanisation():
+    from app.services.romanization import romanized_selection
+
+    def marked(line, selected, prefix, language):
+        found = romanized_selection(line, selected, prefix, language)
+        return None if found is None else [found[0][start:end] for start, end in found[1]]
+
+    line = "逃げ方とか言い訳のし方とか"
+    assert romanized_selection(line, "言い訳", "逃げ方とか", "ja")[0] == "nige kata to ka iiwake no shikata to ka"
+    assert marked(line, "言い訳", "逃げ方とか", "ja") == ["iiwake"]
+    # A repeated word is the one that was tapped: the second とか starts at its own place.
+    first = romanized_selection(line, "とか", "逃げ方", "ja")[1]
+    second = romanized_selection(line, "とか", "逃げ方とか言い訳のし方", "ja")[1]
+    assert first != second and second[0][0] > first[0][0]
+    # Read as it is in the line: は after a noun is "wa".
+    assert marked("私は学生です", "は", "私", "ja") == ["wa"]
+    assert marked("身につけて来た柔らかい頭", "柔らかい頭", "身につけて来た", "ja") == ["yawarakai atama"]
+    assert marked("Я люблю тебя", "люблю", "Я ", "ru") == ["lyublyu"]
+    # A language written in Latin letters has no romanisation to mark.
+    assert romanized_selection("hello world", "world", "hello ", "en") is None
