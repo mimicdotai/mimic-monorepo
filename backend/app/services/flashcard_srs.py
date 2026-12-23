@@ -79,6 +79,10 @@ class DeckStats:
     review: int
     due_today: int
     reviewed_today: int
+    # Today counted in cards, not answers: the cards finished for today, and those plus the
+    # ones still to do. A card answered five times is one card.
+    cards_done_today: int = 0
+    cards_today: int = 0
     # Cards that can be studied right now: never-seen cards plus those whose time has come.
     available_now: int = 0
     # Set for a deck the user made; None for the built-in deck of this type.
@@ -228,6 +232,21 @@ async def _limited(
     if language is not None:
         stmt = stmt.where(Flashcard.language == language)
     done = {state: int(count) for state, count in (await session.execute(stmt)).all()}
+    if own_new_limit is None and settings.deck_new_per_day:
+        # New cards studied in a deck with its own number do not use up the shared allowance.
+        own_decks = []
+        for key in settings.deck_new_per_day:
+            try:
+                own_decks.append(uuid.UUID(key))
+            except ValueError:
+                continue
+        if own_decks:
+            elsewhere = await session.scalar(
+                stmt.with_only_columns(func.count())
+                .group_by(None)
+                .where(FlashcardReview.srs_state_before == "new", Flashcard.deck_id.in_(own_decks))
+            )
+            done["new"] = max(0, done.get("new", 0) - int(elsewhere or 0))
     return limit_queue(
         cards,
         new_limit=own_new_limit
@@ -306,6 +325,33 @@ async def get_deck_stats(
         deck_id,
     )
 
+    available = await _limited(
+        session,
+        user_id,
+        sorted((card for card in cards if _is_ready(card, now)), key=_queue_order(now)),
+        selection_type=selection_type,
+        language=language,
+        now=now,
+        deck_id=deck_id,
+    )
+    # Still to do today: what can be studied now, and cards being learned that come back later.
+    waiting = {card.id for card in available} | {card.id for card in cards if card.srs_state == "learning"}
+    answered = set(
+        (
+            await session.execute(
+                select(FlashcardReview.flashcard_id)
+                .where(
+                    FlashcardReview.user_id == user_id,
+                    FlashcardReview.reviewed_at >= day_start,
+                    FlashcardReview.reviewed_at < day_end,
+                    FlashcardReview.srs_state_before != "reset",
+                )
+                .distinct()
+            )
+        ).scalars()
+    )
+    done = {card.id for card in cards if card.id in answered} - waiting
+
     return DeckStats(
         deck_id=deck_id,
         deck_type=deck_type,
@@ -319,17 +365,9 @@ async def get_deck_stats(
         review=review,
         due_today=due_today,
         reviewed_today=reviewed_today,
-        available_now=len(
-            await _limited(
-                session,
-                user_id,
-                sorted((card for card in cards if _is_ready(card, now)), key=_queue_order(now)),
-                selection_type=selection_type,
-                language=language,
-                now=now,
-                deck_id=deck_id,
-            )
-        ),
+        available_now=len(available),
+        cards_done_today=len(done),
+        cards_today=len(done) + len(waiting),
     )
 
 

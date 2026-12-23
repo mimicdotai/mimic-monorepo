@@ -220,8 +220,20 @@ export default function HomeScreen() {
           void showCardsLeft(data, selectedLanguageCode);
           if (!cancelled) {
             const decks = allDailyDecks(data);
-            setReviewsToday(decks.reduce((sum, deck) => sum + deck.reviewed_today, 0));
-            setLeftToday(decks.reduce((sum, deck) => sum + deck.remaining_today, 0));
+            // Counted in cards where the server says so: a card answered five times is one.
+            const done = decks.reduce(
+              (sum, deck) => sum + (deck.cards_done_today ?? deck.reviewed_today),
+              0,
+            );
+            const all = decks.reduce(
+              (sum, deck) =>
+                sum +
+                (deck.cards_today ??
+                  (deck.cards_done_today ?? deck.reviewed_today) + deck.remaining_today),
+              0,
+            );
+            setReviewsToday(done);
+            setLeftToday(Math.max(0, all - done));
           }
         })
         .catch(() => {});
