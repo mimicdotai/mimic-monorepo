@@ -1,4 +1,5 @@
 import { FontAwesome5 } from "@expo/vector-icons";
+import { SENTENCE_SOURCE_ID } from "../../lib/api/practice";
 import { router, useFocusEffect } from "expo-router";
 import {
   ExpoSpeechRecognitionModule,
@@ -229,7 +230,8 @@ export default function HomeScreen() {
           }
           const bySong = new Map<string, PlaylistTrack>();
           for (const card of data.flashcards) {
-            if (!bySong.has(card.spotify_track_id)) {
+            // A card made in the sentence builder has no song to list.
+            if (card.spotify_track_id !== SENTENCE_SOURCE_ID && !bySong.has(card.spotify_track_id)) {
               bySong.set(card.spotify_track_id, {
                 id: `saved-${card.spotify_track_id}`,
                 spotify_track_id: card.spotify_track_id,

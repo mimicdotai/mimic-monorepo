@@ -4,6 +4,7 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Keyboard,
   Pressable,
   ScrollView,
@@ -15,14 +16,19 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ScreenHeader } from "../components/settings/ScreenHeader";
 import { ApiError } from "../lib/api/client";
+import { generateFlashcard } from "../lib/api/flashcards";
 import {
   fetchPracticeSentences,
   fetchWordSentence,
+  saveSentenceCard,
+  type LyricPlace,
   type PracticeSentence,
   type PracticeSentences,
+  type SentenceWord,
   type WordSentence,
 } from "../lib/api/practice";
 import { reportSpeechFailure, speakText } from "../lib/flashcards/audio";
+import { flashcardDraftFromApi, setFlashcardDraft } from "../lib/flashcards/draft";
 
 const NO_SUGGESTIONS: Record<NonNullable<PracticeSentences["reason"]>, string> = {
   no_language: "Pick a language to study first.",
@@ -91,6 +97,10 @@ export default function SentenceBuilderScreen() {
   const [made, setMade] = useState<WordSentence | null>(null);
   const [makeError, setMakeError] = useState<string | null>(null);
   const latest = useRef(0);
+  // The word of the sentence that is picked, and the words made cards here.
+  const [pickedIndex, setPickedIndex] = useState<number | null>(null);
+  const [isMakingCard, setIsMakingCard] = useState(false);
+  const [carded, setCarded] = useState<Set<string>>(new Set());
 
   const [suggested, setSuggested] = useState<PracticeSentence[] | null>(null);
   const [suggestedLanguage, setSuggestedLanguage] = useState<string | null>(null);
@@ -136,6 +146,8 @@ export default function SentenceBuilderScreen() {
     setIsMaking(true);
     setMakeError(null);
     setMade(null);
+    setPickedIndex(null);
+    setCarded(new Set());
     fetchWordSentence(english)
       .then((data) => {
         if (mine !== latest.current) {
@@ -163,6 +175,62 @@ export default function SentenceBuilderScreen() {
       });
   };
 
+  const openSong = (place: LyricPlace) =>
+    router.push({
+      pathname: "/track/[spotifyTrackId]",
+      params: {
+        spotifyTrackId: place.spotify_track_id,
+        trackName: place.track_name,
+        artistName: place.artist_name,
+        focusLine: place.line,
+        focusWord: place.found,
+      },
+    });
+
+  const words = made?.words ?? [];
+  // A whole sentence was typed: what came back is the sentence itself, not one word of it.
+  const bare = (text: string) => text.replace(/[\s.,!?。、！？]/g, "").toLowerCase();
+  const isWholeSentence = made !== null && bare(made.word) === bare(made.sentence);
+  const picked = pickedIndex !== null ? (words[pickedIndex] ?? null) : null;
+  const hasCard = (word: SentenceWord) => word.has_card || carded.has(word.base);
+
+  /** A word sung in a song becomes a card from that song's line; any other from the sentence. */
+  const makeCard = async (word: SentenceWord) => {
+    if (!made || isMakingCard) {
+      return;
+    }
+    setIsMakingCard(true);
+    try {
+      const place = word.lyrics[0];
+      if (place) {
+        const response = await generateFlashcard({
+          spotify_track_id: place.spotify_track_id,
+          selection_type: "word",
+          selected_text: place.found,
+          context_line: place.line,
+          language: made.language,
+        });
+        setFlashcardDraft(flashcardDraftFromApi(response.draft, "word", made.language));
+        router.push("/track/card/edit");
+      } else {
+        await saveSentenceCard({
+          word: word.base,
+          reading: word.reading,
+          meaning: word.meaning,
+          sentence: made.sentence,
+          translation: made.translation,
+        });
+        setCarded((current) => new Set(current).add(word.base));
+      }
+    } catch (error) {
+      if (!signedOut(error)) {
+        Alert.alert("Could not make the card", "Please try again in a moment.");
+      }
+    } finally {
+      setIsMakingCard(false);
+    }
+  };
+
   return (
     <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
       <ScreenHeader title="Sentence builder" />
@@ -173,13 +241,14 @@ export default function SentenceBuilderScreen() {
         showsVerticalScrollIndicator={false}
       >
         <Text className="mt-2 text-[15px] leading-6 text-[#888888]">
-          Type a word in English. You get a sentence that uses it, and the places your songs sing it.
+          Type a word or a sentence in English. You get it in the language you are learning, word
+          by word, with the places your songs sing it.
         </Text>
         <View className="mt-4 flex-row">
           <View className="h-12 flex-1 flex-row items-center border border-[#333333] px-3">
             <TextInput
               className="flex-1 py-0 text-[16px] text-white"
-              placeholder="A word in English, like water"
+              placeholder="A word or a sentence in English"
               placeholderTextColor="#666666"
               value={typed}
               onChangeText={setTyped}
@@ -187,7 +256,7 @@ export default function SentenceBuilderScreen() {
               autoCorrect={false}
               autoCapitalize="none"
               returnKeyType="go"
-              maxLength={60}
+              maxLength={120}
             />
           </View>
           <Pressable
@@ -216,11 +285,15 @@ export default function SentenceBuilderScreen() {
         {made ? (
           <View>
             <SectionTitle>{`“${asked}”`}</SectionTitle>
-            <Text className="text-[30px] font-bold leading-10 text-white">{made.word}</Text>
-            {made.reading ? (
-              <Text className="mt-1 text-[16px] text-[#aaaaaa]">{made.reading}</Text>
-            ) : null}
-            <View className="mt-4">
+            {isWholeSentence ? null : (
+              <>
+                <Text className="text-[30px] font-bold leading-10 text-white">{made.word}</Text>
+                {made.reading ? (
+                  <Text className="mt-1 text-[16px] text-[#aaaaaa]">{made.reading}</Text>
+                ) : null}
+              </>
+            )}
+            <View className={isWholeSentence ? "" : "mt-4"}>
               <SentenceCard
                 text={made.sentence}
                 romanization={made.romanization}
@@ -229,8 +302,107 @@ export default function SentenceBuilderScreen() {
               />
             </View>
 
-            <SectionTitle>In your songs</SectionTitle>
-            {made.lyrics.length === 0 ? (
+            {words.length > 0 ? (
+              <View>
+                <SectionTitle>Words in this sentence</SectionTitle>
+                <Text className="mb-3 text-[13px] leading-5 text-[#888888]">
+                  Tap a word to see it and make it a card. Green words are sung in your songs.
+                </Text>
+                <View className="flex-row flex-wrap">
+                  {words.map((word, index) => {
+                    const inSongs = word.lyrics.length > 0;
+                    const isPicked = index === pickedIndex;
+                    return (
+                      <Pressable
+                        key={`${word.text}-${index}`}
+                        className={`mb-2 mr-2 flex-row items-center border px-3 py-2 active:opacity-70 ${
+                          isPicked ? "border-white bg-white" : inSongs ? "border-[#1DB954]" : "border-[#444444]"
+                        }`}
+                        onPress={() => setPickedIndex(isPicked ? null : index)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isPicked }}
+                        accessibilityLabel={`${word.text}, ${word.meaning}${inSongs ? ", in your songs" : ""}`}
+                      >
+                        <Text
+                          className={`text-[18px] font-bold ${
+                            isPicked ? "text-black" : inSongs ? "text-[#1DB954]" : "text-white"
+                          }`}
+                        >
+                          {word.text}
+                        </Text>
+                        {hasCard(word) ? (
+                          <FontAwesome5
+                            name="check"
+                            size={10}
+                            color={isPicked ? "#000000" : "#888888"}
+                            style={{ marginLeft: 6 }}
+                          />
+                        ) : null}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {picked ? (
+                  <View className="mt-2 border border-[#333333] p-4">
+                    <Text className="text-[24px] font-bold leading-8 text-white">{picked.base}</Text>
+                    {picked.reading ? (
+                      <Text className="mt-1 text-[15px] text-[#aaaaaa]">{picked.reading}</Text>
+                    ) : null}
+                    <Text className="mt-2 text-[16px] leading-6 text-[#cccccc]">{picked.meaning}</Text>
+                    {picked.lyrics.map((place, index) => (
+                      <Pressable
+                        key={`${place.spotify_track_id}-${index}`}
+                        className="mt-3 flex-row items-center border border-[#1DB954] px-3 py-3 active:opacity-80"
+                        onPress={() => openSong(place)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${place.line}. From ${place.track_name}. Open the song.`}
+                      >
+                        <View className="flex-1 pr-3">
+                          <Text className="text-[16px] leading-6 text-white">{place.line}</Text>
+                          <Text className="mt-1 text-[13px] text-[#888888]" numberOfLines={1}>
+                            {place.track_name}
+                            {place.artist_name ? ` · ${place.artist_name}` : ""}
+                          </Text>
+                        </View>
+                        <FontAwesome5 name="chevron-right" size={12} color="#1DB954" />
+                      </Pressable>
+                    ))}
+                    {picked.lyrics.length === 0 ? (
+                      <Text className="mt-3 text-[13px] leading-5 text-[#888888]">
+                        Not in your songs yet. The card will use this sentence as its example.
+                      </Text>
+                    ) : null}
+                    {hasCard(picked) ? (
+                      <View className="mt-4 flex-row items-center justify-center border border-[#333333] py-3">
+                        <FontAwesome5 name="check" size={12} color="#1DB954" />
+                        <Text className="ml-2 text-[15px] font-bold text-[#1DB954]">In your cards</Text>
+                      </View>
+                    ) : (
+                      <Pressable
+                        className="mt-4 flex-row items-center justify-center bg-white py-3 active:opacity-80"
+                        onPress={() => makeCard(picked)}
+                        disabled={isMakingCard}
+                        accessibilityRole="button"
+                      >
+                        {isMakingCard ? (
+                          <ActivityIndicator color="#000000" size="small" />
+                        ) : (
+                          <>
+                            <FontAwesome5 name="plus" size={12} color="#000000" />
+                            <Text className="ml-2 text-[15px] font-bold text-black">Create flash card</Text>
+                          </>
+                        )}
+                      </Pressable>
+                    )}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
+            {isWholeSentence && words.length > 0 ? null : (
+              <SectionTitle>In your songs</SectionTitle>
+            )}
+            {isWholeSentence && words.length > 0 ? null : made.lyrics.length === 0 ? (
               <Text className="text-[14px] leading-6 text-[#888888]">
                 None of your songs sings this word yet.
               </Text>
@@ -239,18 +411,7 @@ export default function SentenceBuilderScreen() {
                 <Pressable
                   key={`${place.spotify_track_id}-${index}`}
                   className="mb-2 flex-row items-center border border-[#333333] px-4 py-3 active:opacity-80"
-                  onPress={() =>
-                    router.push({
-                      pathname: "/track/[spotifyTrackId]",
-                      params: {
-                        spotifyTrackId: place.spotify_track_id,
-                        trackName: place.track_name,
-                        artistName: place.artist_name,
-                        focusLine: place.line,
-                        focusWord: place.found,
-                      },
-                    })
-                  }
+                  onPress={() => openSong(place)}
                   accessibilityRole="button"
                   accessibilityLabel={`${place.line}. From ${place.track_name}. Open the song.`}
                 >

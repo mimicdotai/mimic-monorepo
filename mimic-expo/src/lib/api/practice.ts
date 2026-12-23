@@ -32,6 +32,21 @@ export type LyricPlace = {
   found: string;
 };
 
+/** One word of a built sentence. */
+export type SentenceWord = {
+  /** The word as written in the sentence, and its dictionary form. */
+  text: string;
+  base: string;
+  reading: string | null;
+  meaning: string;
+  /** Lines of the learner's songs that hold the word; empty when none does. */
+  lyrics: LyricPlace[];
+  has_card: boolean;
+};
+
+/** What stands in place of a song on a card made from a built sentence. */
+export const SENTENCE_SOURCE_ID = "mimic.sentence";
+
 export type WordSentence = {
   language: string;
   /** The word in the study language; empty when no sentence could be made. */
@@ -41,7 +56,23 @@ export type WordSentence = {
   translation: string;
   romanization: string | null;
   lyrics: LyricPlace[];
+  /** The sentence word by word. Newer servers only. */
+  words?: SentenceWord[];
 };
+
+/** A card for a word that is in none of the learner's songs, with the sentence as its example. */
+export function saveSentenceCard(body: {
+  word: string;
+  reading: string | null;
+  meaning: string;
+  sentence: string;
+  translation: string;
+}): Promise<{ id: string; created: boolean }> {
+  return apiFetch<{ id: string; created: boolean }>("/practice/cards", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
 
 /** A word typed in English: a sentence that uses it, and where the learner's songs sing it. */
 export function fetchWordSentence(english: string): Promise<WordSentence> {
