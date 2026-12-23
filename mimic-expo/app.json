@@ -20,7 +20,13 @@
       "expo-status-bar",
       "expo-web-browser",
       "expo-secure-store",
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#000000"
+        }
+      ],
       [
         "expo-speech-recognition",
         {
