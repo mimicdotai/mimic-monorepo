@@ -29,6 +29,7 @@ from app.routers import (
     google,
     lyrics,
     playlists,
+    practice,
     public,
     site,
     songs,
@@ -109,6 +110,7 @@ app.include_router(card_reports.router)
 app.include_router(flashcards.router)
 app.include_router(dictionary.router)
 app.include_router(songs.router)
+app.include_router(practice.router)
 app.include_router(public.router)
 app.include_router(site.router)
 app.include_router(card_reports.pages)
