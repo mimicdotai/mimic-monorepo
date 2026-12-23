@@ -276,14 +276,21 @@ async def popular(session: AsyncSession, user: User, language: str, limit: int) 
             return  # shown with the learner's found songs instead
         songs.setdefault(key, _as_found(track))
 
+    # The learner's own songs are left out where the songs are counted. Left out afterwards, a
+    # learner who already has the most widely held songs was shown none at all.
+    theirs = sorted(own.ids | own.found_ids) or [""]
     held = func.count(func.distinct(PlaylistTrack.playlist_id))
     ranked = await session.execute(
         select(PlaylistTrack.spotify_track_id)
         .join(TrackLyrics, TrackLyrics.spotify_track_id == PlaylistTrack.spotify_track_id)
-        .where(*_usable_lyrics(language), generator._playable(user))
+        .where(
+            *_usable_lyrics(language),
+            generator._playable(user),
+            PlaylistTrack.spotify_track_id.not_in(theirs),
+        )
         .group_by(PlaylistTrack.spotify_track_id)
         .order_by(held.desc(), PlaylistTrack.spotify_track_id)
-        .limit(limit * 2 + len(own.found_ids))
+        .limit(limit * 3)
     )
     order = [track_id for (track_id,) in ranked.all()]
     if order:
@@ -301,9 +308,13 @@ async def popular(session: AsyncSession, user: User, language: str, limit: int) 
         rows = await session.execute(
             select(DiscoveredSong)
             .join(TrackLyrics, TrackLyrics.spotify_track_id == DiscoveredSong.spotify_track_id)
-            .where(*_usable_lyrics(language), generator._playable(user, DiscoveredSong.spotify_track_id))
+            .where(
+                *_usable_lyrics(language),
+                generator._playable(user, DiscoveredSong.spotify_track_id),
+                DiscoveredSong.spotify_track_id.not_in(theirs),
+            )
             .order_by(DiscoveredSong.discovered_at, DiscoveredSong.spotify_track_id)
-            .limit(limit * 2)
+            .limit(limit * 3)
         )
         for track in rows.scalars().all():
             add(track)
