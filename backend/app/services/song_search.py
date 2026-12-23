@@ -17,7 +17,7 @@ from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.apple import developer_token
-from app.db.models import AppleMusicCredential, DiscoveredSong, Playlist, PlaylistTrack, TrackLyrics, User
+from app.db.models import AppleMusicCredential, DiscoveredSong, Playlist, PlaylistTrack, TrackLyrics, TrackTags, User
 from app.db.session import async_session_factory
 from app.services import apple_music
 from app.services import playlist_generator as generator
@@ -266,8 +266,12 @@ async def found_songs(session: AsyncSession, user: User, language: str) -> list[
 KINDS: tuple[str, ...] = tuple(
     tag for tag in generator.TAG_GROUPS[0][1] if tag not in (generator.POPULAR, "Classics", "Slow songs")
 )
-# With a kind picked, this many times the songs asked for are looked through for ones of that kind.
-KIND_WIDENS = 4
+# With a kind picked, this many of the songs Mimic has are looked through for ones of that kind.
+KIND_LOOKS_AT = 600
+# Songs get their kinds from the language model, some with each look; the rest are done after
+# the answer has gone out, in this many rounds at most.
+LABEL_ROUNDS = 6
+_labelling: set[tuple[str, str]] = set()
 
 
 async def _of_kind(session: AsyncSession, songs: list[FoundSong], language: str, kind: str) -> list[FoundSong]:
@@ -295,8 +299,45 @@ async def popular(
     """Songs to start from: the ones most learners have, then what the charts brought. The
     learner's own come last, marked as theirs, so the list is not empty for someone who
     already has everything. With a kind of music, only songs of that kind."""
+    found = await _popular(session, user, language, max(limit, KIND_LOOKS_AT) if kind else limit)
+    if kind:
+        found = await _of_kind(session, found, language, kind)
+    return found[:limit]
+
+
+async def label_ahead(user_id, language: str) -> None:
+    """Give the songs a kind can be picked from their kinds, after the answer has gone out, so
+    the next pick finds more of them."""
+    key = (str(user_id), language)
+    if key in _labelling:
+        return
+    _labelling.add(key)
+    try:
+        async with async_session_factory() as session:
+            user = await session.get(User, user_id)
+            if user is None:
+                return
+            songs = await _popular(session, user, language, KIND_LOOKS_AT)
+            before = None
+            for _ in range(LABEL_ROUNDS):
+                ids = [song.spotify_track_id for song in songs]
+                rows = await session.execute(
+                    select(TrackTags.spotify_track_id).where(TrackTags.spotify_track_id.in_(ids))
+                )
+                done = {track_id for (track_id,) in rows.all()}
+                songs = [song for song in songs if song.spotify_track_id not in done]
+                if not songs or len(songs) == before:
+                    return  # all have their kinds, or the model is not answering
+                before = len(songs)
+                await _of_kind(session, songs, language, "")
+    except Exception:
+        logger.exception("Labelling songs by kind failed for %s", language)
+    finally:
+        _labelling.discard(key)
+
+
+async def _popular(session: AsyncSession, user: User, language: str, wanted: int) -> list[FoundSong]:
     own = await _own(session, user)
-    wanted = limit * KIND_WIDENS if kind else limit
     songs: dict[tuple[str, str], FoundSong] = {}
     theirs_too: dict[tuple[str, str], FoundSong] = {}
 
@@ -357,9 +398,7 @@ async def popular(
         await held_most(PlaylistTrack.spotify_track_id.in_(sorted(own.ids)))
     found = list(songs.values())[:wanted]
     found += [song for key, song in theirs_too.items() if key not in songs][: wanted - len(found)]
-    if kind:
-        found = await _of_kind(session, found, language, kind)
-    return found[:limit]
+    return found
 
 
 async def _known_song(session: AsyncSession, track_id: str):

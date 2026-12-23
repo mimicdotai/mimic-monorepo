@@ -96,6 +96,8 @@ async def popular_songs(
     songs = await song_search.mark_timed(
         session, await song_search.popular(session, current_user, language, limit, kind)
     )
+    if kind:
+        background_tasks.add_task(song_search.label_ahead, current_user.id, language)
     if not kind and sum(1 for song in songs if not song.in_library) < FEW_POPULAR:
         background_tasks.add_task(song_discovery.discover_task, current_user.id, language)
     response = _response(language, songs)
