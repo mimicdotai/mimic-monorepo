@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Flashcard, FlashcardDeck, FlashcardReview, User
@@ -487,6 +487,20 @@ async def reset_deck(
         card.last_reviewed_at = None
         card.last_rating = None
         card.reps_completed = 0
+    # What was studied in the deck earlier today no longer counts against today's limits:
+    # without this a deck reset after a day's study has nothing left to offer until tomorrow.
+    if cards:
+        day_start, day_end = utc_day_bounds(now)
+        await session.execute(
+            update(FlashcardReview)
+            .where(
+                FlashcardReview.user_id == user_id,
+                FlashcardReview.flashcard_id.in_([card.id for card in cards]),
+                FlashcardReview.reviewed_at >= day_start,
+                FlashcardReview.reviewed_at < day_end,
+            )
+            .values(srs_state_before="reset")
+        )
     return len(cards)
 
 
