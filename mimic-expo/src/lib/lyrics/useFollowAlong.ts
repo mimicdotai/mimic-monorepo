@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useWindowDimensions, type LayoutChangeEvent, type ScrollView } from "react-native";
 
 import { usePlaybackValue } from "../playback/clock";
@@ -10,6 +10,8 @@ export type LineStart = { lineId: string; startMs: number };
 export type FollowAlong = {
   available: boolean;
   playing: boolean;
+  /** Paused part-way: the button takes the song up again where it stood. */
+  paused: boolean;
   activeLineId: string | null;
   onToggle: () => void;
   /** The lyrics report where the line being sung is, measured from their own top. */
@@ -43,19 +45,40 @@ export function useFollowAlong({
     [lineStarts],
   );
   const playing = usePlaybackValue(spotifyTrackId, (ms) => ms !== null);
-  const activeLineId = usePlaybackValue(spotifyTrackId, (ms) => {
+  // Where the song is, kept for the pause button.
+  const positionMs = useRef<number | null>(null);
+  const [pausedAtMs, setPausedAtMs] = useState<number | null>(null);
+  useEffect(() => {
+    setPausedAtMs(null);
+  }, [spotifyTrackId]);
+  useEffect(() => {
+    // Anything that starts playing (the song again, one line, a repeat) ends the pause.
+    if (playing) {
+      setPausedAtMs(null);
+    }
+  }, [playing]);
+  const lineAt = useCallback(
+    (ms: number) => {
+      let found: string | null = null;
+      for (const line of ordered) {
+        if (line.startMs > ms + EARLY_MS) {
+          break;
+        }
+        found = line.lineId;
+      }
+      return found;
+    },
+    [ordered],
+  );
+  const sungLineId = usePlaybackValue(spotifyTrackId, (ms) => {
     if (ms === null) {
       return null;
     }
-    let found: string | null = null;
-    for (const line of ordered) {
-      if (line.startMs > ms + EARLY_MS) {
-        break;
-      }
-      found = line.lineId;
-    }
-    return found;
+    positionMs.current = ms;
+    return lineAt(ms);
   });
+  // While paused the line the song stopped on stays lit.
+  const activeLineId = sungLineId ?? (pausedAtMs !== null ? lineAt(pausedAtMs) : null);
 
   // Where the lyrics sit inside the scrolling page.
   const lyricsTop = useRef(0);
@@ -80,16 +103,20 @@ export function useFollowAlong({
     }
     onBeforePlay?.();
     if (playing) {
+      setPausedAtMs(positionMs.current);
       void pauseSpotify();
       return;
     }
     cancelClipPause();
-    void playSongMoment(spotifyTrackId, Math.max(0, firstMs - LEAD_IN_MS));
-  }, [firstMs, onBeforePlay, playing, spotifyTrackId]);
+    const from = pausedAtMs ?? Math.max(0, firstMs - LEAD_IN_MS);
+    setPausedAtMs(null);
+    void playSongMoment(spotifyTrackId, from);
+  }, [firstMs, onBeforePlay, pausedAtMs, playing, spotifyTrackId]);
 
   const follow: FollowAlong = {
     available: firstMs !== null,
     playing,
+    paused: !playing && pausedAtMs !== null,
     activeLineId,
     onToggle,
     onActiveLineY,

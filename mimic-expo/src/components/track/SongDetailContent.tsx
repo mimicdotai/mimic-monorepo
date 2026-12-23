@@ -267,10 +267,16 @@ export function FollowButton({ follow }: { follow: FollowAlong }) {
       }`}
       onPress={follow.onToggle}
       accessibilityRole="button"
-      accessibilityLabel={follow.playing ? "Stop the song" : "Play the song and follow the lyrics"}
+      accessibilityLabel={
+        follow.playing
+          ? "Pause the song"
+          : follow.paused
+            ? "Go on with the song"
+            : "Play the song and follow the lyrics"
+      }
     >
       <FontAwesome5
-        name={follow.playing ? "stop" : "play"}
+        name={follow.playing ? "pause" : "play"}
         size={13}
         color={follow.playing ? "#1DB954" : "#ffffff"}
       />
@@ -280,7 +286,7 @@ export function FollowButton({ follow }: { follow: FollowAlong }) {
         }`}
         numberOfLines={1}
       >
-        {follow.playing ? "Stop" : "Play and follow along"}
+        {follow.playing ? "Pause" : follow.paused ? "Resume" : "Play and follow along"}
       </Text>
     </Pressable>
   );
@@ -534,8 +540,18 @@ export function TappableLyrics({
                   : token,
               );
             const highlightRanges =
-              highlight && highlight.lineId === verseId ? highlight.ranges : null;
+              highlight && highlight.lineId === verseId && highlight.ranges.length > 0
+                ? highlight.ranges
+                : null;
             const romanization = showRomanization ? (romanizations?.get(lineKey) ?? null) : null;
+            // Only when the server placed the word in this very romanisation.
+            const romanRanges =
+              highlight &&
+              highlight.lineId === verseId &&
+              romanization &&
+              highlight.romanization?.line === romanization
+                ? highlight.romanization.ranges
+                : null;
             const candidate = translations?.get(lineKey);
             // A translation identical to the line adds nothing.
             const translation =
@@ -590,7 +606,17 @@ export function TappableLyrics({
                     }`}
                     style={{ writingDirection: "ltr" }}
                   >
-                    {romanization}
+                    {romanRanges
+                      ? splitByRanges(romanization, romanRanges).map((part, index) =>
+                          part.marked ? (
+                            <Text key={index} className="font-bold text-white underline">
+                              {part.text}
+                            </Text>
+                          ) : (
+                            part.text
+                          ),
+                        )
+                      : romanization}
                   </Text>
                 ) : null}
                 {translation ? (

@@ -25,7 +25,7 @@ from app.services.lyric_tokens import japanese_word_kind, tokenize_lyrics
 from app.services.lyrics import sync_user_lyrics, sync_user_lyrics_task
 from app.services.openai_client import OpenAIError
 from app.services.readings import japanese_reading
-from app.services.romanization import romanize_lyrics
+from app.services.romanization import romanize_lyrics, romanized_selection
 from app.services.translation import translate_word
 from app.services.word_alignment import (
     MarkedTranslation,
@@ -142,6 +142,9 @@ class WordMatchResponse(BaseModel):
     reading: str | None = None
     meaning: str | None = None
     highlights: list[TextRange]
+    # The line in Latin letters as the app shows it, and where the selection sits in it.
+    romanization_line: str | None = None
+    romanization_highlights: list[TextRange] = []
 
 
 @router.post("/word-match", response_model=WordMatchResponse)
@@ -227,6 +230,7 @@ async def match_word_in_translation(
     if reading is None and language == "ja":
         reading = japanese_reading(lookup_form)
 
+    romanized = await run_in_threadpool(romanized_selection, line, word, body.prefix, language) if line else None
     return WordMatchResponse(
         word=word,
         kind=body.kind,
@@ -234,6 +238,8 @@ async def match_word_in_translation(
         reading=reading,
         meaning=meaning,
         highlights=[TextRange(**item) for item in highlights],
+        romanization_line=romanized[0] if romanized else None,
+        romanization_highlights=[TextRange(start=start, end=end) for start, end in romanized[1]] if romanized else [],
     )
 
 
