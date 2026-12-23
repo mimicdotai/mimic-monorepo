@@ -22,7 +22,6 @@ export default function Layout() {
         <Stack.Screen name="find-songs" />
         <Stack.Screen name="rewards" />
         <Stack.Screen name="analytics" />
-        <Stack.Screen name="sentence-builder" />
         <Stack.Screen name="games/index" />
         <Stack.Screen name="games/speed" />
         <Stack.Screen name="games/listen" />

@@ -22,68 +22,6 @@ class SentenceWord(BaseModel):
     meaning: str
 
 
-class PracticeSentence(BaseModel):
-    # The sentence cut into its words, in order.
-    pieces: list[str]
-    text: str
-    translation: str
-    romanization: str | None = None
-    # The saved words the sentence was made around.
-    words: list[SentenceWord]
-
-
-class PracticeSentencesResponse(BaseModel):
-    language: str | None = None
-    sentences: list[PracticeSentence] = []
-    # Why there are none: no language picked, too few saved words, or the writer is not answering.
-    reason: Literal["no_language", "few_words", "unavailable"] | None = None
-    saved_words: int = 0
-
-
-@router.get("/sentences", response_model=PracticeSentencesResponse)
-async def practice_sentences(
-    user: Annotated[User, Depends(get_current_user)],
-    session: Annotated[AsyncSession, Depends(get_session)],
-    count: Annotated[int, Query(ge=1, le=8)] = 5,
-) -> PracticeSentencesResponse:
-    """New sentences made from the words the learner has saved."""
-    language = (user.preferred_language or "").strip().lower()
-    if not language:
-        return PracticeSentencesResponse(reason="no_language")
-    rows = await session.execute(
-        select(Flashcard).where(
-            Flashcard.user_id == user.id,
-            Flashcard.language == language,
-            Flashcard.selection_type == "word",
-            Flashcard.is_suspended.is_(False),
-        )
-    )
-    words = sentence_builder.pick_words(list(rows.scalars().all()))
-    if len(words) < sentence_builder.FEWEST_WORDS:
-        return PracticeSentencesResponse(language=language, reason="few_words", saved_words=len(words))
-    built = await sentence_builder.build_sentences(words, language, count)
-    if not built:
-        return PracticeSentencesResponse(language=language, reason="unavailable", saved_words=len(words))
-    return PracticeSentencesResponse(
-        language=language,
-        saved_words=len(words),
-        sentences=[
-            PracticeSentence(
-                pieces=sentence.pieces,
-                text=sentence.text,
-                translation=sentence.translation,
-                romanization=sentence.romanization,
-                words=[SentenceWord(word=saved.word, meaning=saved.meaning) for saved in sentence.words],
-            )
-            for sentence in built
-        ],
-    )
-
-
-class WordSentenceRequest(BaseModel):
-    english: str = Field(min_length=1, max_length=120)
-
-
 class LyricPlaceResponse(BaseModel):
     spotify_track_id: str
     track_name: str
@@ -102,6 +40,133 @@ class SentenceWordResponse(BaseModel):
     lyrics: list[LyricPlaceResponse] = []
     # The learner already has a card for it.
     has_card: bool = False
+
+
+class PracticeSentence(BaseModel):
+    # The sentence cut into its words, in order.
+    pieces: list[str]
+    text: str
+    translation: str
+    romanization: str | None = None
+    # The saved words the sentence was made around.
+    words: list[SentenceWord]
+    # The sentence word by word, each with the learner's song lines that hold it.
+    parts: list[SentenceWordResponse] = []
+
+
+class PracticeSentencesResponse(BaseModel):
+    language: str | None = None
+    sentences: list[PracticeSentence] = []
+    # Why there are none: no language picked, too few saved words, or the writer is not answering.
+    reason: Literal["no_language", "few_words", "unavailable"] | None = None
+    saved_words: int = 0
+    # The kinds of sentences that can be asked for, and the kind these are.
+    topics: list[str] = []
+    topic: str | None = None
+
+
+async def _songs(session: AsyncSession, user: User, language: str) -> list[tuple[str, str, str, str]]:
+    """The learner's songs with lyrics in the language: (track id, name, artists, lyrics)."""
+    rows = await session.execute(
+        select(PlaylistTrack.spotify_track_id, PlaylistTrack.name, PlaylistTrack.artists, TrackLyrics.lyrics_body)
+        .join(Playlist, Playlist.id == PlaylistTrack.playlist_id)
+        .join(TrackLyrics, TrackLyrics.spotify_track_id == PlaylistTrack.spotify_track_id)
+        .where(
+            Playlist.user_id == user.id,
+            TrackLyrics.status == "found",
+            func.lower(TrackLyrics.lyrics_language) == language,
+        )
+        .distinct(PlaylistTrack.spotify_track_id)
+        .order_by(PlaylistTrack.spotify_track_id)
+    )
+    return [(track_id, name, ", ".join(artists or []), lyrics or "") for track_id, name, artists, lyrics in rows.all()]
+
+
+async def _carded(session: AsyncSession, user: User, language: str) -> set[str]:
+    """The words the learner has a card for, lower-cased."""
+    rows = await session.execute(
+        select(func.lower(Flashcard.front_word)).where(
+            Flashcard.user_id == user.id, Flashcard.language == language, Flashcard.selection_type == "word"
+        )
+    )
+    return set(rows.scalars())
+
+
+def _word_by_word(
+    parts: list[sentence_builder.SentenceWord], songs: list[tuple[str, str, str, str]], have: set[str], language: str
+) -> list[SentenceWordResponse]:
+    return [
+        SentenceWordResponse(
+            text=word.text,
+            base=word.base,
+            reading=word.reading,
+            meaning=word.meaning,
+            lyrics=[
+                LyricPlaceResponse(**vars(place))
+                for place in sentence_builder.lyric_places(
+                    songs, [word.text, word.base], language, limit=sentence_builder.PLACES_A_WORD
+                )
+            ],
+            has_card=word.base.lower() in have or word.text.lower() in have,
+        )
+        for word in parts
+    ]
+
+
+@router.get("/sentences", response_model=PracticeSentencesResponse)
+async def practice_sentences(
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    count: Annotated[int, Query(ge=1, le=8)] = 5,
+    topic: Annotated[str | None, Query(max_length=40)] = None,
+) -> PracticeSentencesResponse:
+    """New sentences made from the words the learner has saved, of the kind asked for."""
+    topics = list(sentence_builder.TOPICS)
+    topic = topic if topic in sentence_builder.TOPICS else sentence_builder.DEFAULT_TOPIC
+    language = (user.preferred_language or "").strip().lower()
+    if not language:
+        return PracticeSentencesResponse(reason="no_language", topics=topics, topic=topic)
+    rows = await session.execute(
+        select(Flashcard).where(
+            Flashcard.user_id == user.id,
+            Flashcard.language == language,
+            Flashcard.selection_type == "word",
+            Flashcard.is_suspended.is_(False),
+        )
+    )
+    words = sentence_builder.pick_words(list(rows.scalars().all()))
+    if len(words) < sentence_builder.FEWEST_WORDS:
+        return PracticeSentencesResponse(
+            language=language, reason="few_words", saved_words=len(words), topics=topics, topic=topic
+        )
+    built = await sentence_builder.build_sentences(words, language, count, topic)
+    if not built:
+        return PracticeSentencesResponse(
+            language=language, reason="unavailable", saved_words=len(words), topics=topics, topic=topic
+        )
+    songs = await _songs(session, user, language)
+    have = await _carded(session, user, language)
+    return PracticeSentencesResponse(
+        language=language,
+        saved_words=len(words),
+        topics=topics,
+        topic=topic,
+        sentences=[
+            PracticeSentence(
+                pieces=sentence.pieces,
+                text=sentence.text,
+                translation=sentence.translation,
+                romanization=sentence.romanization,
+                words=[SentenceWord(word=saved.word, meaning=saved.meaning) for saved in sentence.words],
+                parts=_word_by_word(sentence.parts, songs, have, language),
+            )
+            for sentence in built
+        ],
+    )
+
+
+class WordSentenceRequest(BaseModel):
+    english: str = Field(min_length=1, max_length=120)
 
 
 class WordSentenceResponse(BaseModel):
@@ -132,47 +197,9 @@ async def sentence_for_word(
     made = await sentence_builder.sentence_for(body.english.strip(), language)
     if made is None:
         return WordSentenceResponse(language=language)
-    rows = await session.execute(
-        select(PlaylistTrack.spotify_track_id, PlaylistTrack.name, PlaylistTrack.artists, TrackLyrics.lyrics_body)
-        .join(Playlist, Playlist.id == PlaylistTrack.playlist_id)
-        .join(TrackLyrics, TrackLyrics.spotify_track_id == PlaylistTrack.spotify_track_id)
-        .where(
-            Playlist.user_id == user.id,
-            TrackLyrics.status == "found",
-            func.lower(TrackLyrics.lyrics_language) == language,
-        )
-        .distinct(PlaylistTrack.spotify_track_id)
-        .order_by(PlaylistTrack.spotify_track_id)
-    )
-    songs = [
-        (track_id, name, ", ".join(artists or []), lyrics or "") for track_id, name, artists, lyrics in rows.all()
-    ]
+    songs = await _songs(session, user, language)
     places = sentence_builder.lyric_places(songs, made.forms, language)
-    have = set(
-        (
-            await session.execute(
-                select(func.lower(Flashcard.front_word)).where(
-                    Flashcard.user_id == user.id, Flashcard.language == language, Flashcard.selection_type == "word"
-                )
-            )
-        ).scalars()
-    )
-    words = [
-        SentenceWordResponse(
-            text=word.text,
-            base=word.base,
-            reading=word.reading,
-            meaning=word.meaning,
-            lyrics=[
-                LyricPlaceResponse(**vars(place))
-                for place in sentence_builder.lyric_places(
-                    songs, [word.text, word.base], language, limit=sentence_builder.PLACES_A_WORD
-                )
-            ],
-            has_card=word.base.lower() in have or word.text.lower() in have,
-        )
-        for word in made.words
-    ]
+    words = _word_by_word(made.words, songs, await _carded(session, user, language), language)
     return WordSentenceResponse(
         language=language,
         word=made.word,

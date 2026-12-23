@@ -22,12 +22,17 @@ _EDGE_PUNCTUATION = re.compile(r"^[\s.,!?;:。、！？…「」『』\"“”()
 _PROMPT = (
     "You write practice sentences for someone learning a language through songs. You get the "
     "language code and words the learner has saved, each with its meaning. Write the asked "
-    "number of short, natural, everyday sentences in that language. Each sentence uses at "
+    "number of short, natural sentences in that language, of the kind the \"topic\" asks for: "
+    "what someone would really say or think there. Each sentence uses at "
     "least one of the saved words (two when it stays natural), in any correct form, and "
-    "otherwise only very common words a beginner knows. Keep each sentence to 3-8 words. "
+    "otherwise only very common words a beginner knows. If a saved word does not fit the "
+    "topic, use the ones that do. Keep each sentence to 3-8 words. "
     'Answer in JSON: {"sentences": [{"pieces": [...], "translation": "...", "uses": [...]}]}. '
     '"pieces" is the sentence cut into its words in order, without punctuation; for a '
     "language written without spaces, cut it into words with particles as their own pieces. "
+    'Each piece is {"text": the word as written, "base": its dictionary form, "reading": how '
+    'the base is read (kana for Japanese, pinyin for Chinese) or "", "meaning": its meaning '
+    "in English in a few words}. "
     '"translation" is natural English. "uses" lists the saved words used, written exactly as '
     "given. Do not quote song lyrics."
 )
@@ -189,6 +194,22 @@ def lyric_places(
     return (first + more)[:limit]
 
 
+# The kinds of sentences a learner can ask for, each with what the model is told.
+TOPICS: dict[str, str] = {
+    "Everyday": "everyday life: home, weather, plans, small talk",
+    "Thoughts": "inner thoughts and reflections, the way someone talks to themselves",
+    "Feelings": "saying how you feel, and asking how someone else feels",
+    "Friends": "casual talk between friends",
+    "Grocery store": "shopping for food at a grocery store: asking, finding, paying",
+    "Restaurant": "eating out: ordering, asking about the food, paying",
+    "Airport": "at the airport: check-in, security, boarding, luggage",
+    "Travel": "travelling: directions, trains and buses, hotels, sightseeing",
+    "Work": "at work: colleagues, meetings, tasks",
+    "School": "at school or in class: studying, questions, homework",
+}
+DEFAULT_TOPIC = "Everyday"
+
+
 @dataclass
 class SavedWord:
     word: str
@@ -202,6 +223,8 @@ class BuiltSentence:
     translation: str
     romanization: str | None = None
     words: list[SavedWord] = field(default_factory=list)
+    # The sentence word by word, where the model said what each word is.
+    parts: list["SentenceWord"] = field(default_factory=list)
 
 
 def pick_words(cards: list, seed: int | None = None) -> list[SavedWord]:
@@ -239,9 +262,9 @@ def clean_sentences(answer: object, words: list[SavedWord], language: str, count
     for item in answer["sentences"]:
         if not isinstance(item, dict) or not isinstance(item.get("pieces"), list):
             continue
-        pieces = [
-            _EDGE_PUNCTUATION.sub("", piece) for piece in item["pieces"] if isinstance(piece, str)
-        ]
+        # A piece is the word alone, or the word with what it is.
+        raw = [piece.get("text") if isinstance(piece, dict) else piece for piece in item["pieces"]]
+        pieces = [_EDGE_PUNCTUATION.sub("", piece) for piece in raw if isinstance(piece, str)]
         pieces = [piece for piece in pieces if piece]
         translation = item.get("translation")
         if not isinstance(translation, str) or not translation.strip():
@@ -270,6 +293,7 @@ def clean_sentences(answer: object, words: list[SavedWord], language: str, count
                 translation=translation.strip()[:300],
                 romanization=romanization if romanization and romanization.lower() != text.lower() else None,
                 words=used[:3],
+                parts=_sentence_words([piece for piece in item["pieces"] if isinstance(piece, dict)], text),
             )
         )
         if len(built) >= count:
@@ -277,12 +301,15 @@ def clean_sentences(answer: object, words: list[SavedWord], language: str, count
     return built
 
 
-async def build_sentences(words: list[SavedWord], language: str, count: int) -> list[BuiltSentence] | None:
+async def build_sentences(
+    words: list[SavedWord], language: str, count: int, topic: str = DEFAULT_TOPIC
+) -> list[BuiltSentence] | None:
     """Sentences from the saved words; None when the model could not be asked."""
     answer = await openai_client._ask_json(
         _PROMPT,
         {
             "language": language,
+            "topic": TOPICS.get(topic, TOPICS[DEFAULT_TOPIC]),
             "sentences": count + 2,  # a few to spare: some are dropped on checking
             "saved_words": [{"word": saved.word, "meaning": saved.meaning} for saved in words],
         },

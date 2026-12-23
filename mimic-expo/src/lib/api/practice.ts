@@ -7,6 +7,8 @@ export type PracticeSentence = {
   romanization: string | null;
   /** The saved words the sentence was made around. */
   words: { word: string; meaning: string }[];
+  /** The sentence word by word. Newer servers only. */
+  parts?: SentenceWord[];
 };
 
 export type PracticeSentences = {
@@ -15,11 +17,16 @@ export type PracticeSentences = {
   /** Why there are none. */
   reason: "no_language" | "few_words" | "unavailable" | null;
   saved_words: number;
+  /** The kinds of sentences that can be asked for, and the kind these are. Newer servers only. */
+  topics?: string[];
+  topic?: string | null;
 };
 
 /** New sentences made from the words saved in the study language. */
-export function fetchPracticeSentences(): Promise<PracticeSentences> {
-  return apiFetch<PracticeSentences>("/practice/sentences");
+export function fetchPracticeSentences(topic?: string | null): Promise<PracticeSentences> {
+  return apiFetch<PracticeSentences>(
+    topic ? `/practice/sentences?topic=${encodeURIComponent(topic)}` : "/practice/sentences",
+  );
 }
 
 /** A line of one of the learner's songs that holds a word. */
