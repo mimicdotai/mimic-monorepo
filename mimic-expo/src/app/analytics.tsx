@@ -144,6 +144,23 @@ export default function AnalyticsScreen() {
           contentContainerClassName="pb-8"
           showsVerticalScrollIndicator={false}
         >
+          <Pressable
+            className="mb-4 flex-row items-center border border-white p-4 active:opacity-80"
+            onPress={() => router.push("/sentence-builder")}
+            accessibilityRole="button"
+            accessibilityLabel="Sentence builder. Build sentences from the words you are learning."
+          >
+            <View className="h-12 w-12 items-center justify-center border border-[#333333]">
+              <FontAwesome5 name="stream" size={18} color="#1DB954" />
+            </View>
+            <View className="ml-4 flex-1">
+              <Text className="text-[18px] font-bold text-white">Sentence builder</Text>
+              <Text className="mt-1 text-[13px] leading-5 text-[#888888]">
+                Build sentences from the words you are learning.
+              </Text>
+            </View>
+            <FontAwesome5 name="chevron-right" size={14} color="#888888" />
+          </Pressable>
           <View className="flex-row gap-3">
             <StatBox value={streak?.current_streak ?? 0} label="Day streak" />
             <StatBox value={streak?.longest_streak ?? 0} label="Best streak" />
