@@ -1,306 +1,309 @@
 import { FontAwesome5 } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Keyboard,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ScreenHeader } from "../components/settings/ScreenHeader";
 import { ApiError } from "../lib/api/client";
 import {
   fetchPracticeSentences,
+  fetchWordSentence,
   type PracticeSentence,
   type PracticeSentences,
+  type WordSentence,
 } from "../lib/api/practice";
 import { reportSpeechFailure, speakText } from "../lib/flashcards/audio";
-import { isRightOrder, shuffledTiles, type Tile } from "../lib/games/sentenceBuilder";
 
-type Phase = "loading" | "failed" | "empty" | "playing" | "done";
-
-const EMPTY_TEXT: Record<NonNullable<PracticeSentences["reason"]>, string> = {
+const NO_SUGGESTIONS: Record<NonNullable<PracticeSentences["reason"]>, string> = {
   no_language: "Pick a language to study first.",
-  few_words: "Save at least three words from your songs, and sentences are made from them here.",
-  unavailable: "Sentences could not be made right now. Try again in a moment.",
+  few_words: "Save at least three words from your songs, and sentences made from them show up here.",
+  unavailable: "Sentences could not be made right now.",
 };
 
-function TileButton({
-  tile,
-  onPress,
-  tone = "plain",
-}: {
-  tile: Tile;
-  onPress?: () => void;
-  tone?: "plain" | "right" | "wrong";
-}) {
-  const border =
-    tone === "right" ? "border-[#1DB954]" : tone === "wrong" ? "border-[#ff5a5a]" : "border-white";
+function SayButton({ text, language }: { text: string; language: string | null }) {
   return (
     <Pressable
-      className={`mb-2 mr-2 border px-4 py-3 active:opacity-70 ${border}`}
-      onPress={onPress}
-      disabled={!onPress}
+      className="h-10 w-10 items-center justify-center border border-[#1DB954] active:opacity-70"
+      onPress={() => speakText(text, language).catch(reportSpeechFailure)}
       accessibilityRole="button"
-      accessibilityLabel={tile.text}
+      accessibilityLabel="Hear the sentence"
     >
-      <Text className="text-[18px] font-bold text-white">{tile.text}</Text>
+      <FontAwesome5 name="volume-up" size={14} color="#1DB954" />
     </Pressable>
   );
 }
 
-/** Sentences made from the saved words, each put back in order from its mixed-up pieces. */
+function SentenceCard({
+  text,
+  romanization,
+  translation,
+  language,
+  note,
+}: {
+  text: string;
+  romanization: string | null;
+  translation: string;
+  language: string | null;
+  note?: string;
+}) {
+  return (
+    <View className="mb-3 flex-row border border-[#333333] p-4">
+      <View className="flex-1 pr-3">
+        <Text className="text-[20px] font-bold leading-7 text-white">{text}</Text>
+        {romanization ? (
+          <Text className="mt-1 text-[14px] italic leading-5 text-[#aaaaaa]">{romanization}</Text>
+        ) : null}
+        <Text className="mt-1 text-[15px] leading-[22px] text-[#888888]">{translation}</Text>
+        {note ? <Text className="mt-2 text-[13px] leading-5 text-[#1DB954]">{note}</Text> : null}
+      </View>
+      <SayButton text={text} language={language} />
+    </View>
+  );
+}
+
+function SectionTitle({ children }: { children: string }) {
+  return (
+    <Text className="mb-3 mt-6 text-[11px] font-bold uppercase tracking-widest text-[#888888]">
+      {children}
+    </Text>
+  );
+}
+
+/**
+ * Type a word in English: a sentence that uses it in the study language, and the lines of
+ * the learner's songs that sing it. Below, sentences made from the words already saved.
+ */
 export default function SentenceBuilderScreen() {
   const insets = useSafeAreaInsets();
-  const [phase, setPhase] = useState<Phase>("loading");
-  const [emptyText, setEmptyText] = useState("");
-  const [language, setLanguage] = useState<string | null>(null);
-  const [sentences, setSentences] = useState<PracticeSentence[]>([]);
-  const [index, setIndex] = useState(0);
-  const [bank, setBank] = useState<Tile[]>([]);
-  const [chosen, setChosen] = useState<Tile[]>([]);
-  const [checked, setChecked] = useState<"right" | "wrong" | null>(null);
-  const [rightFirstTry, setRightFirstTry] = useState(0);
-  const [missedThis, setMissedThis] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [asked, setAsked] = useState("");
+  const [isMaking, setIsMaking] = useState(false);
+  const [made, setMade] = useState<WordSentence | null>(null);
+  const [makeError, setMakeError] = useState<string | null>(null);
+  const latest = useRef(0);
 
-  const start = useCallback((sentence: PracticeSentence) => {
-    setBank(shuffledTiles(sentence.pieces));
-    setChosen([]);
-    setChecked(null);
-    setMissedThis(false);
-  }, []);
+  const [suggested, setSuggested] = useState<PracticeSentence[] | null>(null);
+  const [suggestedLanguage, setSuggestedLanguage] = useState<string | null>(null);
+  const [suggestedNote, setSuggestedNote] = useState<string | null>(null);
 
-  const load = useCallback(() => {
-    setPhase("loading");
+  const signedOut = (error: unknown) => {
+    if (error instanceof ApiError && error.status === 401) {
+      router.replace("/login");
+      return true;
+    }
+    return false;
+  };
+
+  const loadSuggested = useCallback(() => {
+    setSuggested(null);
+    setSuggestedNote(null);
     fetchPracticeSentences()
       .then((data) => {
-        if (data.sentences.length === 0) {
-          setEmptyText(EMPTY_TEXT[data.reason ?? "unavailable"]);
-          setPhase("empty");
-          return;
-        }
-        setLanguage(data.language);
-        setSentences(data.sentences);
-        setIndex(0);
-        setRightFirstTry(0);
-        start(data.sentences[0]);
-        setPhase("playing");
+        setSuggestedLanguage(data.language);
+        setSuggested(data.sentences);
+        setSuggestedNote(data.sentences.length === 0 ? NO_SUGGESTIONS[data.reason ?? "unavailable"] : null);
       })
       .catch((error) => {
-        if (error instanceof ApiError && error.status === 401) {
-          router.replace("/login");
-          return;
+        if (!signedOut(error)) {
+          setSuggested([]);
+          setSuggestedNote("Could not load sentences. Check your connection.");
         }
-        setPhase("failed");
       });
-  }, [start]);
+  }, []);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    loadSuggested();
+  }, [loadSuggested]);
 
-  const sentence = sentences[index];
-
-  const choose = (tile: Tile) => {
-    setBank((current) => current.filter((item) => item.id !== tile.id));
-    setChosen((current) => [...current, tile]);
-    setChecked(null);
-  };
-
-  const putBack = (tile: Tile) => {
-    setChosen((current) => current.filter((item) => item.id !== tile.id));
-    setBank((current) => [...current, tile]);
-    setChecked(null);
-  };
-
-  const check = () => {
-    if (!sentence) {
+  const make = () => {
+    const english = typed.trim();
+    if (!english || isMaking) {
       return;
     }
-    if (isRightOrder(chosen, sentence.pieces)) {
-      setChecked("right");
-      if (!missedThis) {
-        setRightFirstTry((count) => count + 1);
-      }
-    } else {
-      setChecked("wrong");
-      setMissedThis(true);
-    }
-  };
-
-  const showAnswer = () => {
-    if (!sentence) {
-      return;
-    }
-    setChosen(sentence.pieces.map((text, id) => ({ id, text })));
-    setBank([]);
-    setChecked("right");
-  };
-
-  const next = () => {
-    if (index + 1 >= sentences.length) {
-      setPhase("done");
-      return;
-    }
-    setIndex(index + 1);
-    start(sentences[index + 1]);
-  };
-
-  const say = () => {
-    if (sentence) {
-      speakText(sentence.text, language).catch(reportSpeechFailure);
-    }
+    Keyboard.dismiss();
+    const mine = ++latest.current;
+    setAsked(english);
+    setIsMaking(true);
+    setMakeError(null);
+    setMade(null);
+    fetchWordSentence(english)
+      .then((data) => {
+        if (mine !== latest.current) {
+          return;
+        }
+        if (!data.word) {
+          setMakeError(`No sentence could be made for “${english}”. Try another word.`);
+        } else {
+          setMade(data);
+        }
+      })
+      .catch((error) => {
+        if (mine === latest.current && !signedOut(error)) {
+          setMakeError(
+            error instanceof ApiError && error.status === 400
+              ? "Pick a language to study first."
+              : "Could not make a sentence. Check your connection.",
+          );
+        }
+      })
+      .finally(() => {
+        if (mine === latest.current) {
+          setIsMaking(false);
+        }
+      });
   };
 
   return (
     <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
       <ScreenHeader title="Sentence builder" />
-      {phase === "loading" ? (
-        <View className="flex-1 items-center justify-center px-6">
-          <ActivityIndicator color="#ffffff" size="large" />
-          <Text className="mt-4 text-center text-[15px] text-[#888888]">
-            Making sentences from your words…
-          </Text>
-        </View>
-      ) : phase === "failed" || phase === "empty" ? (
-        <View className="flex-1 items-center justify-center px-6">
-          <Text className="text-center text-[16px] leading-6 text-[#888888]">
-            {phase === "failed" ? "Could not load sentences. Check your connection." : emptyText}
-          </Text>
-          <Pressable className="mt-5 border border-white px-6 py-3 active:opacity-80" onPress={load}>
-            <Text className="text-[16px] font-bold text-white">Try again</Text>
-          </Pressable>
-        </View>
-      ) : phase === "done" ? (
-        <View className="flex-1 items-center justify-center px-6">
-          <Text className="text-[44px] font-bold text-white">
-            {rightFirstTry}/{sentences.length}
-          </Text>
-          <Text className="mt-2 text-center text-[16px] text-[#888888]">right on the first try</Text>
-          <Pressable className="mt-8 w-full items-center bg-white py-4 active:opacity-80" onPress={load}>
-            <Text className="text-[17px] font-bold text-black">New sentences</Text>
-          </Pressable>
+      <ScrollView
+        className="flex-1 px-4"
+        contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <Text className="mt-2 text-[15px] leading-6 text-[#888888]">
+          Type a word in English. You get a sentence that uses it, and the places your songs sing it.
+        </Text>
+        <View className="mt-4 flex-row">
+          <View className="h-12 flex-1 flex-row items-center border border-[#333333] px-3">
+            <TextInput
+              className="flex-1 py-0 text-[16px] text-white"
+              placeholder="A word in English, like water"
+              placeholderTextColor="#666666"
+              value={typed}
+              onChangeText={setTyped}
+              onSubmitEditing={make}
+              autoCorrect={false}
+              autoCapitalize="none"
+              returnKeyType="go"
+              maxLength={60}
+            />
+          </View>
           <Pressable
-            className="mt-3 w-full items-center border border-white py-4 active:opacity-80"
-            onPress={() => router.back()}
+            className={`ml-2 h-12 items-center justify-center px-5 active:opacity-80 ${
+              typed.trim() ? "bg-white" : "bg-[#333333]"
+            }`}
+            onPress={make}
+            disabled={!typed.trim() || isMaking}
+            accessibilityRole="button"
+            accessibilityLabel="Make a sentence"
           >
-            <Text className="text-[17px] font-bold text-white">Done</Text>
+            {isMaking ? (
+              <ActivityIndicator color="#000000" size="small" />
+            ) : (
+              <Text className={`text-[15px] font-bold ${typed.trim() ? "text-black" : "text-[#888888]"}`}>
+                Make
+              </Text>
+            )}
           </Pressable>
         </View>
-      ) : sentence ? (
-        <>
-          <ScrollView
-            className="flex-1 px-4"
-            contentContainerStyle={{ paddingBottom: 24 }}
-            showsVerticalScrollIndicator={false}
-          >
-            <Text className="mt-2 text-[13px] text-[#888888]">
-              Sentence {index + 1} of {sentences.length}
-            </Text>
-            <Text className="mt-4 text-[11px] font-bold uppercase tracking-widest text-[#888888]">
-              Build this sentence
-            </Text>
-            <Text className="mt-2 text-[22px] font-bold leading-8 text-white">
-              {sentence.translation}
-            </Text>
-            {sentence.words.length > 0 ? (
-              <Text className="mt-3 text-[14px] leading-5 text-[#888888]">
-                {"From your words: "}
-                {sentence.words.map((saved) => `${saved.word} (${saved.meaning})`).join(", ")}
-              </Text>
-            ) : null}
 
-            <View
-              className={`mt-6 min-h-[120px] flex-row flex-wrap content-start border p-3 ${
-                checked === "right"
-                  ? "border-[#1DB954]"
-                  : checked === "wrong"
-                    ? "border-[#ff5a5a]"
-                    : "border-[#333333]"
-              }`}
-            >
-              {chosen.length === 0 ? (
-                <Text className="text-[15px] text-[#555555]">Tap the words below in order.</Text>
-              ) : (
-                chosen.map((tile) => (
-                  <TileButton
-                    key={tile.id}
-                    tile={tile}
-                    tone={checked ?? "plain"}
-                    onPress={checked === "right" ? undefined : () => putBack(tile)}
-                  />
-                ))
-              )}
+        {makeError ? (
+          <Text className="mt-4 text-[15px] leading-6 text-[#ff5a5a]">{makeError}</Text>
+        ) : null}
+
+        {made ? (
+          <View>
+            <SectionTitle>{`“${asked}”`}</SectionTitle>
+            <Text className="text-[30px] font-bold leading-10 text-white">{made.word}</Text>
+            {made.reading ? (
+              <Text className="mt-1 text-[16px] text-[#aaaaaa]">{made.reading}</Text>
+            ) : null}
+            <View className="mt-4">
+              <SentenceCard
+                text={made.sentence}
+                romanization={made.romanization}
+                translation={made.translation}
+                language={made.language}
+              />
             </View>
 
-            {checked === "right" ? (
-              <View className="mt-4">
-                <Text className="text-[15px] font-bold text-[#1DB954]">
-                  {missedThis ? "This is the sentence" : "Correct"}
-                </Text>
-                <Text className="mt-2 text-[20px] leading-7 text-white">{sentence.text}</Text>
-                {sentence.romanization ? (
-                  <Text className="mt-1 text-[14px] italic text-[#aaaaaa]">{sentence.romanization}</Text>
-                ) : null}
+            <SectionTitle>In your songs</SectionTitle>
+            {made.lyrics.length === 0 ? (
+              <Text className="text-[14px] leading-6 text-[#888888]">
+                None of your songs sings this word yet.
+              </Text>
+            ) : (
+              made.lyrics.map((place, index) => (
                 <Pressable
-                  className="mt-4 flex-row items-center self-start border border-[#1DB954] px-5 py-3 active:opacity-80"
-                  onPress={say}
+                  key={`${place.spotify_track_id}-${index}`}
+                  className="mb-2 flex-row items-center border border-[#333333] px-4 py-3 active:opacity-80"
+                  onPress={() =>
+                    router.push({
+                      pathname: "/track/[spotifyTrackId]",
+                      params: {
+                        spotifyTrackId: place.spotify_track_id,
+                        trackName: place.track_name,
+                        artistName: place.artist_name,
+                        focusLine: place.line,
+                        focusWord: place.found,
+                      },
+                    })
+                  }
                   accessibilityRole="button"
-                  accessibilityLabel="Hear the sentence"
+                  accessibilityLabel={`${place.line}. From ${place.track_name}. Open the song.`}
                 >
-                  <FontAwesome5 name="volume-up" size={14} color="#1DB954" />
-                  <Text className="ml-2 text-[15px] font-bold text-[#1DB954]">Say it</Text>
+                  <View className="flex-1 pr-3">
+                    <Text className="text-[17px] leading-6 text-white">{place.line}</Text>
+                    <Text className="mt-1 text-[13px] text-[#888888]" numberOfLines={1}>
+                      {place.track_name}
+                      {place.artist_name ? ` · ${place.artist_name}` : ""}
+                    </Text>
+                  </View>
+                  <FontAwesome5 name="chevron-right" size={12} color="#888888" />
                 </Pressable>
-              </View>
-            ) : (
-              <>
-                {checked === "wrong" ? (
-                  <Text className="mt-4 text-[15px] font-bold text-[#ff5a5a]">
-                    Not quite. Tap a word to take it back, then try again.
-                  </Text>
-                ) : null}
-                <View className="mt-6 flex-row flex-wrap">
-                  {bank.map((tile) => (
-                    <TileButton key={tile.id} tile={tile} onPress={() => choose(tile)} />
-                  ))}
-                </View>
-              </>
-            )}
-          </ScrollView>
-
-          <View className="border-t border-[#222222] px-4 pt-3" style={{ paddingBottom: insets.bottom + 12 }}>
-            {checked === "right" ? (
-              <Pressable className="items-center bg-white py-4 active:opacity-80" onPress={next}>
-                <Text className="text-[17px] font-bold text-black">
-                  {index + 1 >= sentences.length ? "Finish" : "Next sentence"}
-                </Text>
-              </Pressable>
-            ) : (
-              <View className="flex-row">
-                {missedThis ? (
-                  <Pressable
-                    className="mr-3 items-center border border-white px-5 py-4 active:opacity-80"
-                    onPress={showAnswer}
-                  >
-                    <Text className="text-[16px] font-bold text-white">Show answer</Text>
-                  </Pressable>
-                ) : null}
-                <Pressable
-                  className={`flex-1 items-center py-4 active:opacity-80 ${
-                    bank.length === 0 ? "bg-white" : "bg-[#333333]"
-                  }`}
-                  onPress={check}
-                  disabled={bank.length > 0}
-                >
-                  <Text
-                    className={`text-[17px] font-bold ${bank.length === 0 ? "text-black" : "text-[#888888]"}`}
-                  >
-                    Check
-                  </Text>
-                </Pressable>
-              </View>
+              ))
             )}
           </View>
-        </>
-      ) : null}
+        ) : null}
+
+        <View className="mt-2 flex-row items-end justify-between">
+          <SectionTitle>Sentences from your words</SectionTitle>
+          {suggested !== null ? (
+            <Pressable
+              className="mb-2 px-2 py-1 active:opacity-70"
+              onPress={loadSuggested}
+              accessibilityRole="button"
+              accessibilityLabel="New sentences"
+            >
+              <Text className="text-[13px] font-bold text-[#1DB954]">New ones</Text>
+            </Pressable>
+          ) : null}
+        </View>
+        {suggested === null ? (
+          <View className="items-center py-8">
+            <ActivityIndicator color="#ffffff" />
+          </View>
+        ) : suggestedNote ? (
+          <Text className="text-[14px] leading-6 text-[#888888]">{suggestedNote}</Text>
+        ) : (
+          suggested.map((sentence) => (
+            <SentenceCard
+              key={sentence.text}
+              text={sentence.text}
+              romanization={sentence.romanization}
+              translation={sentence.translation}
+              language={suggestedLanguage}
+              note={
+                sentence.words.length > 0
+                  ? `Uses ${sentence.words.map((saved) => `${saved.word} (${saved.meaning})`).join(", ")}`
+                  : undefined
+              }
+            />
+          ))
+        )}
+      </ScrollView>
       <StatusBar style="light" />
     </View>
   );
