@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import uuid
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -250,14 +251,20 @@ def _is_ready(card: Flashcard, now: datetime) -> bool:
 
 
 def _queue_order(now: datetime):
-    """Due learning cards, then reviews, then new cards, then learning cards shown early."""
+    """Due learning cards, then reviews, then new cards, then learning cards shown early.
+
+    Reviews and new cards come in a mixed order, not the order they were added in, so cards
+    made from one song line do not follow each other. The mix is the same all day: the next
+    cards do not change each time the queue is asked for.
+    """
+    day = now.date().isoformat()
 
     def key(card: Flashcard):
         if card.srs_state == "learning":
-            rank = 0 if card.due_at <= now else 4
-        else:
-            rank = {"review": 1, "mastered": 1, "new": 2}.get(card.srs_state, 3)
-        return (rank, card.due_at, card.created_at)
+            # Cards being learned keep their times: a card comes back when its step is over.
+            return (0 if card.due_at <= now else 4, card.due_at.isoformat(), "")
+        rank = {"review": 1, "mastered": 1, "new": 2}.get(card.srs_state, 3)
+        return (rank, hashlib.sha256(f"{day}:{card.id}".encode()).hexdigest(), "")
 
     return key
 
