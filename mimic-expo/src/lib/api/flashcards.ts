@@ -401,26 +401,34 @@ export type PracticeDays = {
   days: { date: string; cards: number }[];
 };
 
-export function fetchPracticeDays(language?: string): Promise<PracticeDays> {
-  const query = language ? `?language=${encodeURIComponent(language)}` : "";
-  return apiFetch<PracticeDays>(`/flashcards/practice/days${query}`);
+/** One deck to practise: a built-in deck by its kind of card, or one of the learner's own. */
+export type PracticeDeck = { selectionType?: FlashcardSelectionType; deckId?: string };
+
+function practiceQuery(deck: PracticeDeck, day?: string | null): string {
+  const params = new URLSearchParams();
+  if (day) {
+    params.set("day", day);
+  }
+  if (deck.deckId) {
+    params.set("deck_id", deck.deckId);
+  } else if (deck.selectionType) {
+    params.set("selection_type", deck.selectionType);
+  }
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
+export function fetchPracticeDays(deck: PracticeDeck = {}): Promise<PracticeDays> {
+  return apiFetch<PracticeDays>(`/flashcards/practice/days${practiceQuery(deck)}`);
 }
 
 /** The cards of one day ("2026-01-31"), or without a day every card studied so far. */
 export function fetchPracticeCards(
   day: string | null,
-  language?: string,
+  deck: PracticeDeck = {},
 ): Promise<{ cards: ReviewQueueCard[] }> {
-  const params = new URLSearchParams();
-  if (day) {
-    params.set("day", day);
-  }
-  if (language) {
-    params.set("language", language);
-  }
-  const query = params.toString();
   return apiFetch<{ cards: ReviewQueueCard[] }>(
-    `/flashcards/practice/cards${query ? `?${query}` : ""}`,
+    `/flashcards/practice/cards${practiceQuery(deck, day)}`,
   );
 }
 

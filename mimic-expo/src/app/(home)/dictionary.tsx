@@ -20,7 +20,6 @@ import {
   type DictionaryWord,
 } from "../../lib/api/dictionary";
 import { useStudyLanguage } from "../../lib/api/languagePreference";
-import { FirstTimeTutorial } from "../../components/tutorial/Tutorial";
 
 type Filter = "all" | "new" | "saved";
 
@@ -305,7 +304,6 @@ export default function DictionaryScreen() {
         )}
       </View>
 
-      <FirstTimeTutorial id="dictionary" />
       <StatusBar style="light" />
     </View>
   );

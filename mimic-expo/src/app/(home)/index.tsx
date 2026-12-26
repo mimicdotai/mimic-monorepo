@@ -67,7 +67,6 @@ import {
   languageCodeToLabel,
   setSelectedPlaylistId,
 } from "../../lib/onboarding/preferences";
-import { FirstTimeTutorial } from "../../components/tutorial/Tutorial";
 
 /**
  * How much of a song's vocabulary the learner already has cards for: a thin bar and
@@ -1005,7 +1004,6 @@ export default function HomeScreen() {
         onDelete={handleDeletePlaylist}
       />
 
-      <FirstTimeTutorial id="home" ready={!isLoading && !loadError} />
       <StatusBar style="light" />
     </View>
   );

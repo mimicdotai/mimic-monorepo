@@ -591,8 +591,18 @@ class PracticeCardsResponse(BaseModel):
     cards: list[FlashcardReviewResponse]
 
 
-PRACTICE_DAYS = 60
+PRACTICE_DAYS = 400
 PRACTICE_CARDS = 200
+
+
+def _practice_deck(selection_type: str | None, deck_id: uuid.UUID | None) -> list:
+    """One deck's cards: a deck of the learner's own, or the built-in deck of a kind of card.
+    Without either, every deck."""
+    if deck_id is not None:
+        return [Flashcard.deck_id == deck_id]
+    if selection_type is not None:
+        return [Flashcard.selection_type == selection_type, Flashcard.deck_id.is_(None)]
+    return []
 
 
 @router.get("/practice/days", response_model=PracticeDaysResponse)
@@ -600,6 +610,8 @@ async def practice_days(
     user: Annotated[User, Depends(get_current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
     language: Annotated[str | None, Query()] = None,
+    selection_type: Annotated[Literal["word", "verse"] | None, Query()] = None,
+    deck_id: Annotated[uuid.UUID | None, Query()] = None,
 ) -> PracticeDaysResponse:
     """What can be practised again: each day studied, newest first, and all studied cards."""
     try:
@@ -621,6 +633,9 @@ async def practice_days(
     if normalized_language is not None:
         stmt = stmt.where(Flashcard.language == normalized_language)
         studied = studied.where(Flashcard.language == normalized_language)
+    for part in _practice_deck(selection_type, deck_id):
+        stmt = stmt.where(part)
+        studied = studied.where(part)
     rows = (await session.execute(stmt)).all()
     return PracticeDaysResponse(
         language=normalized_language,
@@ -635,6 +650,8 @@ async def practice_cards(
     session: Annotated[AsyncSession, Depends(get_session)],
     day: Annotated[date | None, Query()] = None,
     language: Annotated[str | None, Query()] = None,
+    selection_type: Annotated[Literal["word", "verse"] | None, Query()] = None,
+    deck_id: Annotated[uuid.UUID | None, Query()] = None,
 ) -> PracticeCardsResponse:
     """The cards answered on one day, or without a day every card studied so far, mixed.
 
@@ -647,6 +664,8 @@ async def practice_cards(
     stmt = select(Flashcard).where(Flashcard.user_id == user.id, Flashcard.is_suspended.is_(False))
     if normalized_language is not None:
         stmt = stmt.where(Flashcard.language == normalized_language)
+    for part in _practice_deck(selection_type, deck_id):
+        stmt = stmt.where(part)
     if day is None:
         stmt = stmt.where(Flashcard.review_count > 0)
     else:

@@ -47,16 +47,21 @@ type ReviewRatingButtonsProps = {
    * server) the buttons show what the answers do to a brand-new card.
    */
   labels?: Partial<Record<ReviewRating, string>> | null;
+  /** Show only these answers. Without it, all four. */
+  only?: ReviewRating[];
 };
 
 export function ReviewRatingButtons({
   disabled = false,
   onRate,
   labels,
+  only,
 }: ReviewRatingButtonsProps) {
   return (
     <View className="flex-row gap-2 px-4">
-      {RATING_OPTIONS.map((option) => (
+      {RATING_OPTIONS.filter(
+        (option) => !only || only.includes(option.rating),
+      ).map((option) => (
         <Pressable
           key={option.rating}
           className="flex-1 items-center py-3 active:opacity-80 disabled:opacity-50"
