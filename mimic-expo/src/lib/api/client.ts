@@ -10,6 +10,25 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Where the phone is, sent with every request: the flash card day starts at the user's own
+ * midnight. The zone's name when the phone can tell it, and always the minutes ahead of UTC.
+ */
+function timeZoneHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {
+    "X-Timezone-Offset": String(-new Date().getTimezoneOffset()),
+  };
+  try {
+    const name = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (name && /^[A-Za-z0-9_+\-/]+$/.test(name)) {
+      headers["X-Timezone"] = name;
+    }
+  } catch {
+    // The offset alone is enough.
+  }
+  return headers;
+}
+
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const token = await getAccessToken();
 
@@ -22,6 +41,7 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
+      ...timeZoneHeaders(),
       ...init?.headers,
     },
   });

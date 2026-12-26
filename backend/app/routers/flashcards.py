@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -45,11 +45,23 @@ from app.services.flashcard_srs import (
     use_steps,
     get_review_queue,
     record_review,
+    learner_zone,
+    local_day,
+    start_of_day,
+    use_zone,
+    zone_from,
 )
+from zoneinfo import ZoneInfo
 
-async def _learner_steps(user: Annotated[User, Depends(get_current_user)]) -> None:
-    """Cards are scheduled with the steps this learner set."""
+async def _learner_steps(
+    user: Annotated[User, Depends(get_current_user)],
+    time_zone: Annotated[str | None, Header(alias="X-Timezone")] = None,
+    utc_offset: Annotated[str | None, Header(alias="X-Timezone-Offset")] = None,
+) -> None:
+    """Cards are scheduled with the steps this learner set, and their day starts at their
+    own midnight: the app says where they are with every request."""
     use_steps(steps_from(load_settings(user.flashcard_settings)))
+    use_zone(zone_from(time_zone, utc_offset))
 
 
 router = APIRouter(prefix="/flashcards", tags=["flashcards"], dependencies=[Depends(_learner_steps)])
@@ -365,7 +377,7 @@ async def get_streak(
     # The app asks for this whenever it is opened, which is what counts as a day in the app.
     await session.execute(
         pg_insert(UserActiveDay)
-        .values(user_id=user.id, day=datetime.now(UTC).date())
+        .values(user_id=user.id, day=local_day(datetime.now(UTC)))
         .on_conflict_do_nothing()
     )
     await session.commit()
@@ -595,6 +607,14 @@ PRACTICE_DAYS = 400
 PRACTICE_CARDS = 200
 
 
+def _local_day_sql(column):
+    """The learner's calendar day of a stored moment, worked out by the database."""
+    zone = learner_zone()
+    if isinstance(zone, ZoneInfo):
+        return func.date(func.timezone(zone.key, column))
+    return func.date(func.timezone("UTC", column) + (zone.utcoffset(None) or timedelta()))
+
+
 def _practice_deck(selection_type: str | None, deck_id: uuid.UUID | None) -> list:
     """One deck's cards: a deck of the learner's own, or the built-in deck of a kind of card.
     Without either, every deck."""
@@ -618,7 +638,7 @@ async def practice_days(
         normalized_language = _resolve_list_language(user, language)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    day = func.date(func.timezone("UTC", FlashcardReview.reviewed_at))
+    day = _local_day_sql(FlashcardReview.reviewed_at)
     stmt = (
         select(day, func.count(func.distinct(FlashcardReview.flashcard_id)))
         .join(Flashcard, Flashcard.id == FlashcardReview.flashcard_id)
@@ -669,13 +689,13 @@ async def practice_cards(
     if day is None:
         stmt = stmt.where(Flashcard.review_count > 0)
     else:
-        start = datetime(day.year, day.month, day.day, tzinfo=UTC)
+        start = start_of_day(day)
         stmt = stmt.where(
             Flashcard.id.in_(
                 select(FlashcardReview.flashcard_id).where(
                     FlashcardReview.user_id == user.id,
                     FlashcardReview.reviewed_at >= start,
-                    FlashcardReview.reviewed_at < start + timedelta(days=1),
+                    FlashcardReview.reviewed_at < start_of_day(day + timedelta(days=1)),
                 )
             )
         )
