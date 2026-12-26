@@ -186,7 +186,13 @@ export function deleteFlashcard(flashcardId: string): Promise<void> {
 }
 
 /** What a learner can say is wrong with a card. */
-export type CardProblem = "meaning" | "reading" | "translation" | "note" | "word" | "other";
+export type CardProblem =
+  | "meaning"
+  | "reading"
+  | "translation"
+  | "note"
+  | "word"
+  | "other";
 
 export type ReportCardRequest = {
   /** Left out for a card that is not saved yet. */
@@ -299,7 +305,10 @@ export function resetDeckProgress(request: {
   });
 }
 
-export function renameUserDeck(deckId: string, name: string): Promise<UserDeck> {
+export function renameUserDeck(
+  deckId: string,
+  name: string,
+): Promise<UserDeck> {
   return apiFetch<UserDeck>(`/flashcards/decks/${encodeURIComponent(deckId)}`, {
     method: "PUT",
     body: JSON.stringify({ name }),
@@ -381,6 +390,37 @@ export function fetchDailyFlashcards(
 
   return apiFetch<DailyFlashcardsResponse>(
     `/flashcards/daily${query ? `?${query}` : ""}`,
+  );
+}
+
+export type PracticeDays = {
+  language: string | null;
+  /** Every card studied at least once. */
+  all_cards: number;
+  /** The days studied on, newest first, with the cards answered that day. */
+  days: { date: string; cards: number }[];
+};
+
+export function fetchPracticeDays(language?: string): Promise<PracticeDays> {
+  const query = language ? `?language=${encodeURIComponent(language)}` : "";
+  return apiFetch<PracticeDays>(`/flashcards/practice/days${query}`);
+}
+
+/** The cards of one day ("2026-01-31"), or without a day every card studied so far. */
+export function fetchPracticeCards(
+  day: string | null,
+  language?: string,
+): Promise<{ cards: ReviewQueueCard[] }> {
+  const params = new URLSearchParams();
+  if (day) {
+    params.set("day", day);
+  }
+  if (language) {
+    params.set("language", language);
+  }
+  const query = params.toString();
+  return apiFetch<{ cards: ReviewQueueCard[] }>(
+    `/flashcards/practice/cards${query ? `?${query}` : ""}`,
   );
 }
 

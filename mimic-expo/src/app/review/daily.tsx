@@ -224,6 +224,23 @@ export default function DailyReviewScreen() {
             </View>
           ))}
 
+          <Pressable
+            className="mb-3 flex-row items-center border border-[#333333] px-4 py-3 active:opacity-80"
+            onPress={() => router.push("/review/practice")}
+            accessibilityRole="button"
+          >
+            <View className="mr-4 h-12 w-12 items-center justify-center border border-[#333333]">
+              <FontAwesome5 name="dumbbell" size={16} color="#1DB954" />
+            </View>
+            <View className="flex-1">
+              <Text className="text-[17px] font-bold text-white">Practice</Text>
+              <Text className="mt-0.5 text-[13px] text-[#888888]">
+                Go through a past day or all your cards, and get a grade.
+              </Text>
+            </View>
+            <FontAwesome5 name="chevron-right" size={12} color="#888888" />
+          </Pressable>
+
           {/* The mini games are switched off for now; their screens are still in the app. */}
           <Pressable
             className="mb-3 flex-row items-center border border-[#333333] px-4 py-3 active:opacity-80"
