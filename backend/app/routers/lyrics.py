@@ -21,7 +21,8 @@ from app.services.lyric_translation import (
 from app.services.dictionary import entry_for_kind, entry_for_line, lookup_word, written_dictionary_form
 from app.services.flashcard_generation import marked_words, meaning_beyond_spelling
 from app.services.translation import translate_text
-from app.services.lyric_tokens import japanese_word_kind, tokenize_lyrics
+from app.services.expressions import Expression, expression_around, line_expressions
+from app.services.lyric_tokens import SEGMENTED_LANGUAGES, japanese_word_kind, tokenize_lyrics
 from app.services.lyrics import sync_user_lyrics, sync_user_lyrics_task
 from app.services.openai_client import OpenAIError
 from app.services.readings import japanese_reading
@@ -52,6 +53,9 @@ logger = logging.getLogger(__name__)
 
 SYNC_REQUEST_BUDGET_SECONDS = 45.0
 MATCH_GLOSS_LIMIT = 10
+# The word panel waits for this, so it is kept short; the line is remembered once answered.
+EXPRESSION_TIMEOUT_SECONDS = 4.0
+_expression_tasks: set[asyncio.Future] = set()
 
 
 class LyricsResponse(BaseModel):
@@ -142,9 +146,43 @@ class WordMatchResponse(BaseModel):
     reading: str | None = None
     meaning: str | None = None
     highlights: list[TextRange]
+    # The fixed expression the word is part of in this line ("de vez en cuando"), when its
+    # meaning and highlights are the expression's.
+    expression: str | None = None
     # The line in Latin letters as the app shows it, and where the selection sits in it.
     romanization_line: str | None = None
     romanization_highlights: list[TextRange] = []
+
+
+async def _expression_of(
+    line: str, word: str, prefix: str | None, translation: str, language: str
+) -> tuple[Expression, list[dict]] | None:
+    """The fixed expression the selected word belongs to, and where the translation says it."""
+    if language in SEGMENTED_LANGUAGES or len(line.split()) < 3:
+        return None
+    span = locate_span(line, word, prefix)
+    if span is None:
+        return None
+    # A slow answer is not thrown away: it finishes behind the scenes and is remembered, so
+    # the next tap in this line has it at once.
+    asking = asyncio.ensure_future(line_expressions(line, translation, language))
+    _expression_tasks.add(asking)
+    asking.add_done_callback(_expression_tasks.discard)
+    try:
+        expressions = await asyncio.wait_for(asyncio.shield(asking), EXPRESSION_TIMEOUT_SECONDS)
+    except TimeoutError:
+        return None
+    except Exception:  # noqa: BLE001 - an extra; the word's own answer stands without it
+        logger.warning("Line expressions failed", exc_info=True)
+        return None
+    found = expression_around(expressions, span[0], span[1])
+    if found is None:
+        return None
+    try:
+        marked = await align_selection(line, found.start, found.end, language)
+    except Exception:  # noqa: BLE001
+        marked = None
+    return found, (project_spans(marked, translation) if marked else [])
 
 
 @router.post("/word-match", response_model=WordMatchResponse)
@@ -214,11 +252,23 @@ async def match_word_in_translation(
                 highlights = find_translation_matches(translation, [in_context])
             meaning = meaning or in_context
 
+    expression = None
+    if not is_phrase and line and translation.strip() and not find_translation_matches(translation, glosses):
+        # The word's own meanings are nowhere in the translation: it may be one word of a
+        # fixed expression, which is then what the line says.
+        expression = await _expression_of(line, word, body.prefix, translation, language)
+    if expression is not None:
+        found, where = expression
+        meaning = f"{found.meaning} ({found.text})"
+        highlights = where or find_translation_matches(translation, [found.meaning]) or find_literal_match(
+            translation, [found.meaning]
+        )
+
     if not highlights and translation and meaning:
         # A meaning made only of small words ("do it") is invisible to the matchers above.
         highlights = find_literal_match(translation, [meaning])
 
-    if meaning and not is_phrase:
+    if meaning and not is_phrase and expression is None:
         # A translator that does not know the word spells it out ("Dogani"), which is no meaning.
         meaning = await meaning_beyond_spelling(meaning, word, line, language)
 
@@ -238,6 +288,7 @@ async def match_word_in_translation(
         reading=reading,
         meaning=meaning,
         highlights=[TextRange(**item) for item in highlights],
+        expression=expression[0].text if expression else None,
         romanization_line=romanized[0] if romanized else None,
         romanization_highlights=[TextRange(start=start, end=end) for start, end in romanized[1]] if romanized else [],
     )
