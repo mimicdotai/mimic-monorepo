@@ -1,7 +1,7 @@
 import { FontAwesome5 } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useState, useMemo } from "react";
+import { useCallback, useEffect, useState, useMemo, useRef } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ReviewCardContent } from "../../components/review/ReviewCardContent";
 import { ReviewRatingButtons } from "../../components/review/ReviewRatingButtons";
+import { ReviewSessionHeader } from "../../components/review/ReviewSessionHeader";
 import { ScreenHeader } from "../../components/settings/ScreenHeader";
 import { fetchFlashcardSettings } from "../../lib/api/account";
 import { ApiError } from "../../lib/api/client";
@@ -77,7 +78,13 @@ const GRADES: {
     note: "Worth going through once more.",
   },
 ];
-const NO_LABELS = { again: "", hard: "", good: "", easy: "" };
+/** What each answer does in practice, where a lesson shows when the card is due. */
+const PRACTICE_LABELS = {
+  again: "Soon",
+  hard: "At the end",
+  good: "Done",
+  easy: "Done",
+};
 
 function dayName(date: string): string {
   const day = new Date(`${date}T12:00:00Z`);
@@ -287,6 +294,10 @@ export default function PracticeScreen() {
   const [index, setIndex] = useState(0);
   const [side, setSide] = useState<"front" | "back">("front");
   const [answers, setAnswers] = useState<ReviewRating[]>([]);
+  // The cards of the lesson, each counted once however often it comes back.
+  const [total, setTotal] = useState(0);
+  const [finished, setFinished] = useState(0);
+  const firstAnswered = useRef(new Set<string>());
   const [showReading, setShowReading] = useState(true);
 
   const signedOut = (error: unknown) => {
@@ -327,6 +338,9 @@ export default function PracticeScreen() {
         .then((data) => {
           setTitle(name);
           setCards(data.cards);
+          setTotal(data.cards.length);
+          setFinished(0);
+          firstAnswered.current = new Set();
           setIndex(0);
           setSide("front");
           setAnswers([]);
@@ -344,9 +358,26 @@ export default function PracticeScreen() {
   const card = cards?.[index] ?? null;
   const isDone = cards !== null && index >= cards.length;
 
+  // As in a lesson: "Again" brings the card back a few cards on, "Hard" once more at the end,
+  // "Good" and "Easy" finish it. The grade counts each card's first answer only.
   const rate = (rating: ReviewRating) => {
+    if (!card || !cards) {
+      return;
+    }
     void stopActiveAudio();
-    setAnswers((current) => [...current, rating]);
+    if (!firstAnswered.current.has(card.id)) {
+      firstAnswered.current.add(card.id);
+      setAnswers((current) => [...current, rating]);
+    }
+    if (rating === "again" || rating === "hard") {
+      const next = [...cards];
+      const at =
+        rating === "again" ? Math.min(index + 4, next.length) : next.length;
+      next.splice(at, 0, card);
+      setCards(next);
+    } else {
+      setFinished((current) => current + 1);
+    }
     setSide("front");
     setIndex((current) => current + 1);
   };
@@ -370,7 +401,7 @@ export default function PracticeScreen() {
 
   return (
     <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
-      <ScreenHeader title={cards ? title : "Practice"} />
+      <ScreenHeader title="Practice" />
       {cards === null ? (
         <ScrollView
           className="flex-1 px-4"
@@ -534,14 +565,23 @@ export default function PracticeScreen() {
         </ScrollView>
       ) : card ? (
         <>
-          <Text className="px-4 text-[13px] text-[#888888]">
-            Card {index + 1} of {cards.length} · practice
-          </Text>
+          <ReviewSessionHeader
+            label={title}
+            reviewedToday={finished}
+            remainingToday={total - finished}
+            cardsInSession={cards.length - index}
+            newCount={0}
+            learningCount={
+              cards.length - index - (total - firstAnswered.current.size)
+            }
+            reviewCount={total - firstAnswered.current.size}
+          />
           <ScrollView
             className="flex-1"
             contentContainerStyle={{
               flexGrow: 1,
               justifyContent: "center",
+              paddingHorizontal: 16,
               paddingVertical: 16,
             }}
             showsVerticalScrollIndicator={false}
@@ -556,21 +596,21 @@ export default function PracticeScreen() {
             />
           </ScrollView>
           <View
-            className="border-t border-[#222222] px-4 pt-4"
-            style={{ paddingBottom: insets.bottom + 12 }}
+            className="border-t border-[#222222] pt-4"
+            style={{ paddingBottom: Math.max(insets.bottom, 16) }}
           >
             {side === "front" ? (
               <Pressable
-                className="items-center bg-white py-4 active:opacity-80"
+                className="mx-4 items-center bg-white py-4 active:opacity-90"
                 onPress={() => setSide("back")}
                 accessibilityRole="button"
               >
-                <Text className="text-[17px] font-bold text-black">
+                <Text className="text-[16px] font-bold text-black">
                   Show answer
                 </Text>
               </Pressable>
             ) : (
-              <ReviewRatingButtons onRate={rate} labels={NO_LABELS} />
+              <ReviewRatingButtons onRate={rate} labels={PRACTICE_LABELS} />
             )}
           </View>
         </>
