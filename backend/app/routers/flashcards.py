@@ -591,7 +591,7 @@ class PracticeCardsResponse(BaseModel):
     cards: list[FlashcardReviewResponse]
 
 
-PRACTICE_DAYS = 60
+PRACTICE_DAYS = 400
 PRACTICE_CARDS = 200
 
 
