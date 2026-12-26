@@ -37,6 +37,7 @@ export default function Layout() {
         <Stack.Screen name="track/lyrics/[spotifyTrackId]" />
         <Stack.Screen name="track/card/edit" />
         <Stack.Screen name="review/daily" />
+        <Stack.Screen name="review/practice" />
         <Stack.Screen name="review/session" />
       </Stack>
       {/* Above every screen, so a line keeps playing while moving around the app. */}

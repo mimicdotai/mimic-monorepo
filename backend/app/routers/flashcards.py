@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.deps import get_current_user
 from app.services.flashcard_settings import load_settings
 from app.data.supported_languages import validate_language_code
-from app.db.models import Flashcard, FlashcardDeck, TrackLyrics, User, UserActiveDay
+from app.db.models import Flashcard, FlashcardDeck, FlashcardReview, TrackLyrics, User, UserActiveDay
 from app.db.session import get_session
 from app.services.dictionary_forms import BASE_FORM_LANGUAGES, base_forms
 from app.services.romanization import romanize_card
@@ -572,6 +572,96 @@ async def delete_deck(
     )
     await session.delete(deck)
     await session.commit()
+
+
+class PracticeDay(BaseModel):
+    # A day the learner studied on (UTC), and how many different cards they answered that day.
+    date: date
+    cards: int
+
+
+class PracticeDaysResponse(BaseModel):
+    language: str | None = None
+    # Every card studied at least once, whenever that was.
+    all_cards: int = 0
+    days: list[PracticeDay] = []
+
+
+class PracticeCardsResponse(BaseModel):
+    cards: list[FlashcardReviewResponse]
+
+
+PRACTICE_DAYS = 60
+PRACTICE_CARDS = 200
+
+
+@router.get("/practice/days", response_model=PracticeDaysResponse)
+async def practice_days(
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    language: Annotated[str | None, Query()] = None,
+) -> PracticeDaysResponse:
+    """What can be practised again: each day studied, newest first, and all studied cards."""
+    try:
+        normalized_language = _resolve_list_language(user, language)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    day = func.date(func.timezone("UTC", FlashcardReview.reviewed_at))
+    stmt = (
+        select(day, func.count(func.distinct(FlashcardReview.flashcard_id)))
+        .join(Flashcard, Flashcard.id == FlashcardReview.flashcard_id)
+        .where(FlashcardReview.user_id == user.id, Flashcard.is_suspended.is_(False))
+        .group_by(day)
+        .order_by(day.desc())
+        .limit(PRACTICE_DAYS)
+    )
+    studied = select(func.count()).select_from(Flashcard).where(
+        Flashcard.user_id == user.id, Flashcard.is_suspended.is_(False), Flashcard.review_count > 0
+    )
+    if normalized_language is not None:
+        stmt = stmt.where(Flashcard.language == normalized_language)
+        studied = studied.where(Flashcard.language == normalized_language)
+    rows = (await session.execute(stmt)).all()
+    return PracticeDaysResponse(
+        language=normalized_language,
+        all_cards=int(await session.scalar(studied) or 0),
+        days=[PracticeDay(date=when, cards=int(count)) for when, count in rows],
+    )
+
+
+@router.get("/practice/cards", response_model=PracticeCardsResponse)
+async def practice_cards(
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    day: Annotated[date | None, Query()] = None,
+    language: Annotated[str | None, Query()] = None,
+) -> PracticeCardsResponse:
+    """The cards answered on one day, or without a day every card studied so far, mixed.
+
+    Practice changes nothing: no card's schedule, no daily limit, no streak.
+    """
+    try:
+        normalized_language = _resolve_list_language(user, language)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    stmt = select(Flashcard).where(Flashcard.user_id == user.id, Flashcard.is_suspended.is_(False))
+    if normalized_language is not None:
+        stmt = stmt.where(Flashcard.language == normalized_language)
+    if day is None:
+        stmt = stmt.where(Flashcard.review_count > 0)
+    else:
+        start = datetime(day.year, day.month, day.day, tzinfo=UTC)
+        stmt = stmt.where(
+            Flashcard.id.in_(
+                select(FlashcardReview.flashcard_id).where(
+                    FlashcardReview.user_id == user.id,
+                    FlashcardReview.reviewed_at >= start,
+                    FlashcardReview.reviewed_at < start + timedelta(days=1),
+                )
+            )
+        )
+    cards = list((await session.execute(stmt.order_by(func.random()).limit(PRACTICE_CARDS))).scalars().all())
+    return PracticeCardsResponse(cards=[_flashcard_to_review_response(card) for card in cards])
 
 
 @router.get("/review/session", response_model=ReviewSessionResponse)
