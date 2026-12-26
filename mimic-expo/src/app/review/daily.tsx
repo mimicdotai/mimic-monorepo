@@ -88,6 +88,17 @@ export default function DailyReviewScreen() {
     });
   }, []);
 
+  const handlePractice = useCallback((deck: DailyDeck) => {
+    router.push({
+      pathname: "/review/practice",
+      params: {
+        selectionType: deck.selection_type,
+        label: deck.deck_id ? deck.label : deck.selection_type === "word" ? "Vocabulary" : "Phrases",
+        ...(deck.deck_id ? { deckId: deck.deck_id } : {}),
+      },
+    });
+  }, []);
+
   const handleSaveDeck = useCallback(async () => {
     const name = deckForm?.name.trim();
     if (!deckForm || !name || isSavingDeck) {
@@ -209,7 +220,11 @@ export default function DailyReviewScreen() {
           {/* Each built-in deck, with the user's own decks of the same kind right under it. */}
           {decks.map((deck) => (
             <View key={deck.deck_type}>
-              <DailyDeckCard deck={deck} onPress={() => handleOpenDeck(deck)} />
+              <DailyDeckCard
+                deck={deck}
+                onPress={() => handleOpenDeck(deck)}
+                onPractice={() => handlePractice(deck)}
+              />
               {(ownDecks ?? [])
                 .filter((own) => own.selection_type === deck.selection_type)
                 .map((own) => (
@@ -217,29 +232,13 @@ export default function DailyReviewScreen() {
                     <DailyDeckCard
                       deck={own}
                       onPress={() => handleOpenDeck(own)}
+                      onPractice={() => handlePractice(own)}
                       onManage={() => handleManageDeck(own)}
                     />
                   </View>
                 ))}
             </View>
           ))}
-
-          <Pressable
-            className="mb-3 flex-row items-center border border-[#333333] px-4 py-3 active:opacity-80"
-            onPress={() => router.push("/review/practice")}
-            accessibilityRole="button"
-          >
-            <View className="mr-4 h-12 w-12 items-center justify-center border border-[#333333]">
-              <FontAwesome5 name="dumbbell" size={16} color="#1DB954" />
-            </View>
-            <View className="flex-1">
-              <Text className="text-[17px] font-bold text-white">Practice</Text>
-              <Text className="mt-0.5 text-[13px] text-[#888888]">
-                Go through a past day or all your cards, and get a grade.
-              </Text>
-            </View>
-            <FontAwesome5 name="chevron-right" size={12} color="#888888" />
-          </Pressable>
 
           {/* The mini games are switched off for now; their screens are still in the app. */}
           <Pressable

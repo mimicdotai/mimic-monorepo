@@ -11,9 +11,11 @@ type DailyDeckCardProps = {
   onPress: () => void;
   /** For a deck the user made: opens rename and delete. */
   onManage?: () => void;
+  /** Offered once the deck is done for today: go through its studied cards again. */
+  onPractice?: () => void;
 };
 
-export function DailyDeckCard({ deck, onPress, onManage }: DailyDeckCardProps) {
+export function DailyDeckCard({ deck, onPress, onManage, onPractice }: DailyDeckCardProps) {
   // Share of today's work done: reviews finished against those still waiting.
   const todayTotal = deck.reviewed_today + deck.remaining_today;
   const progress = todayTotal > 0 ? deck.reviewed_today / todayTotal : 0;
@@ -87,6 +89,17 @@ export function DailyDeckCard({ deck, onPress, onManage }: DailyDeckCardProps) {
           <Text className="text-[15px] font-bold text-black">
             Start review · {deck.remaining_today} left
           </Text>
+        </Pressable>
+      ) : onPractice && deck.total - deck.new > 0 ? (
+        // Done for today, with cards studied before: practising them is what is left to do.
+        <Pressable
+          className="mt-3 flex-row items-center justify-center border border-[#1DB954] py-3 active:opacity-80"
+          onPress={onPractice}
+          accessibilityRole="button"
+          accessibilityLabel="Practice this deck"
+        >
+          <FontAwesome5 name="dumbbell" size={13} color="#1DB954" />
+          <Text className="ml-2 text-[15px] font-bold text-[#1DB954]">Practice</Text>
         </Pressable>
       ) : (
         <View className="mt-3 items-center border border-[#333333] py-3">

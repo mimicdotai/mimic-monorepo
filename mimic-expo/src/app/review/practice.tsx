@@ -1,7 +1,7 @@
 import { FontAwesome5 } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useMemo } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -20,6 +20,7 @@ import {
   fetchPracticeCards,
   fetchPracticeDays,
   type PracticeDays,
+  type PracticeDeck,
   type FlashcardSelectionType,
   type ReviewQueueCard as QueueCard,
   type ReviewRating,
@@ -104,6 +105,24 @@ function dayName(date: string): string {
  */
 export default function PracticeScreen() {
   const insets = useSafeAreaInsets();
+  // The deck practised, when opened from one; without it, every deck.
+  const params = useLocalSearchParams<{
+    selectionType?: string;
+    deckId?: string;
+    label?: string;
+  }>();
+  const deck = useMemo<PracticeDeck>(
+    () => ({
+      selectionType:
+        params.selectionType === "verse"
+          ? "verse"
+          : params.selectionType === "word"
+            ? "word"
+            : undefined,
+      deckId: params.deckId || undefined,
+    }),
+    [params.selectionType, params.deckId],
+  );
   const [choices, setChoices] = useState<PracticeDays | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [title, setTitle] = useState("");
@@ -123,7 +142,7 @@ export default function PracticeScreen() {
   };
 
   useEffect(() => {
-    fetchPracticeDays()
+    fetchPracticeDays(deck)
       .then(setChoices)
       .catch((error) => {
         if (!signedOut(error)) {
@@ -136,25 +155,28 @@ export default function PracticeScreen() {
     return () => {
       void stopActiveAudio();
     };
-  }, []);
+  }, [deck]);
 
-  const start = useCallback((day: string | null, name: string) => {
-    setIsStarting(day ?? "all");
-    fetchPracticeCards(day)
-      .then((data) => {
-        setTitle(name);
-        setCards(data.cards);
-        setIndex(0);
-        setSide("front");
-        setAnswers([]);
-      })
-      .catch((error) => {
-        if (!signedOut(error)) {
-          setLoadError(true);
-        }
-      })
-      .finally(() => setIsStarting(null));
-  }, []);
+  const start = useCallback(
+    (day: string | null, name: string) => {
+      setIsStarting(day ?? "all");
+      fetchPracticeCards(day, deck)
+        .then((data) => {
+          setTitle(name);
+          setCards(data.cards);
+          setIndex(0);
+          setSide("front");
+          setAnswers([]);
+        })
+        .catch((error) => {
+          if (!signedOut(error)) {
+            setLoadError(true);
+          }
+        })
+        .finally(() => setIsStarting(null));
+    },
+    [deck],
+  );
 
   const card = cards?.[index] ?? null;
   const isDone = cards !== null && index >= cards.length;
@@ -185,7 +207,15 @@ export default function PracticeScreen() {
 
   return (
     <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
-      <ScreenHeader title={cards ? title : "Practice"} />
+      <ScreenHeader
+        title={
+          cards
+            ? title
+            : params.label
+              ? `Practice · ${params.label}`
+              : "Practice"
+        }
+      />
       {cards === null ? (
         <ScrollView
           className="flex-1 px-4"
@@ -214,13 +244,18 @@ export default function PracticeScreen() {
             <>
               <Pressable
                 className="mb-6 flex-row items-center bg-white px-4 py-4 active:opacity-80"
-                onPress={() => start(null, "All my cards")}
+                onPress={() =>
+                  start(
+                    null,
+                    params.label ? `All of ${params.label}` : "All my cards",
+                  )
+                }
                 disabled={isStarting !== null}
                 accessibilityRole="button"
               >
                 <View className="flex-1 pr-3">
                   <Text className="text-[17px] font-bold text-black">
-                    All my cards
+                    {params.label ? "All cards in this deck" : "All my cards"}
                   </Text>
                   <Text className="mt-1 text-[13px] text-[#444444]">
                     {choices.all_cards}{" "}
