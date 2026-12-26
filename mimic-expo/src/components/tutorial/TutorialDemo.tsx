@@ -836,8 +836,8 @@ function Scene({ kind, p }: { kind: DemoKind; p: P }) {
             p={p}
             path={[
               { at: 0.1, x: 230, y: 145 },
-              { at: 0.3, x: 6 + 2 * 62 + 28, y: 116 },
-              { at: 0.4, x: 6 + 2 * 62 + 28, y: 116, press: true },
+              { at: 0.3, x: 6 + 3 * 62 + 28, y: 116 },
+              { at: 0.4, x: 6 + 3 * 62 + 28, y: 116, press: true },
               { at: 0.5, x: 230, y: 145 },
             ]}
           />

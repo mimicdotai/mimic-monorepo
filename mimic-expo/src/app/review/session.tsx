@@ -58,6 +58,8 @@ function normalizeSelectionType(
 /** How long the "Scheduled" note stays up before the next card appears. */
 const NEXT_CARD_DELAY_MS = 500;
 
+const FIRST_ANSWERS: ReviewRating[] = ["again", "easy"];
+
 export default function ReviewSessionScreen() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{
@@ -509,6 +511,15 @@ export default function ReviewSessionScreen() {
               <ReviewRatingButtons
                 disabled={isSubmitting}
                 onRate={handleRate}
+                // The first time a card comes up there are two answers: did not know it, or
+                // knew it. "Hard" and "Good" join once it has come back.
+                only={
+                  currentCard &&
+                  currentCard.srs.srs_state !== "learning" &&
+                  !ratedLabelsRef.current.has(currentCard.id)
+                    ? FIRST_ANSWERS
+                    : undefined
+                }
                 labels={
                   currentCard
                     ? (ratedLabelsRef.current.get(currentCard.id) ?? currentCard.srs.next_labels)

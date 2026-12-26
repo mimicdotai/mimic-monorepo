@@ -334,6 +334,8 @@ export default function PracticeScreen() {
   const firstAnswered = useRef(new Set<string>());
   // The cards answered "Again" the first time: listed with the grade, to practise once more.
   const [missed, setMissed] = useState<ReviewQueueCard[]>([]);
+  // Every answer given, repeats included: the counts shown beside the bar and the grade.
+  const [tally, setTally] = useState({ again: 0, hard: 0, good: 0, easy: 0 });
   const [showReading, setShowReading] = useState(true);
 
   const signedOut = (error: unknown) => {
@@ -376,6 +378,7 @@ export default function PracticeScreen() {
     setIndex(0);
     setSide("front");
     setAnswers([]);
+    setTally({ again: 0, hard: 0, good: 0, easy: 0 });
   };
 
   const start = useCallback(
@@ -406,6 +409,7 @@ export default function PracticeScreen() {
       return;
     }
     void stopActiveAudio();
+    setTally((current) => ({ ...current, [rating]: current[rating] + 1 }));
     if (!firstAnswered.current.has(card.id)) {
       firstAnswered.current.add(card.id);
       setAnswers((current) => [...current, rating]);
@@ -440,8 +444,7 @@ export default function PracticeScreen() {
     answers.length > 0 ? Math.round((points / (answers.length * 3)) * 100) : 0;
   const grade =
     GRADES.find((item) => percent >= item.from) ?? GRADES[GRADES.length - 1];
-  const count = (rating: ReviewRating) =>
-    answers.filter((item) => item === rating).length;
+  const count = (rating: ReviewRating) => tally[rating];
 
   return (
     <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
@@ -759,23 +762,32 @@ export default function PracticeScreen() {
               </Pressable>
             ) : (
               <View className="flex-row gap-2 px-4">
-                {[...GRADES].reverse().map((item) => (
-                  <Pressable
-                    key={item.rating}
-                    className="flex-1 items-center py-3.5 active:opacity-80"
-                    style={{ backgroundColor: item.color }}
-                    onPress={() => rate(item.rating)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${item.label}: ${PRACTICE_LABELS[item.rating]}`}
-                  >
-                    <Text className="text-[11px] font-bold text-black">
-                      {PRACTICE_LABELS[item.rating]}
-                    </Text>
-                    <Text className="mt-1 text-[16px] font-black text-black">
-                      {item.label}
-                    </Text>
-                  </Pressable>
-                ))}
+                {[...GRADES]
+                  .reverse()
+                  // Two answers the first time a card comes up; all four once it is back.
+                  .filter(
+                    (item) =>
+                      firstAnswered.current.has(card.id) ||
+                      item.rating === "again" ||
+                      item.rating === "easy",
+                  )
+                  .map((item) => (
+                    <Pressable
+                      key={item.rating}
+                      className="flex-1 items-center py-3.5 active:opacity-80"
+                      style={{ backgroundColor: item.color }}
+                      onPress={() => rate(item.rating)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${item.label}: ${PRACTICE_LABELS[item.rating]}`}
+                    >
+                      <Text className="text-[11px] font-bold text-black">
+                        {PRACTICE_LABELS[item.rating]}
+                      </Text>
+                      <Text className="mt-1 text-[16px] font-black text-black">
+                        {item.label}
+                      </Text>
+                    </Pressable>
+                  ))}
               </View>
             )}
           </View>

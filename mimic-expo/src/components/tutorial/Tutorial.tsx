@@ -100,7 +100,7 @@ export const TUTORIALS: Record<TutorialId, { name: string; steps: Step[] }> = {
         icon: "check",
         demo: "rate",
         title: "Say how it went",
-        text: "Again: you did not know it. Hard: you barely knew it. Good: you knew it. Easy: you knew it at once. Each button shows when the card will come back.",
+        text: "The first time a card comes up, pick Again if you did not know it or Easy if you did. When a card comes back you also get Hard and Good. Each button shows when the card returns.",
       },
       {
         icon: "redo",
