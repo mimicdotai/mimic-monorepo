@@ -684,9 +684,10 @@ def apply_review(card: Flashcard, *, rating: ReviewRating, now: datetime | None 
         else:
             srs_state, due_at, interval_seconds, interval_days = _schedule_learning(rating=rating, now=now)
     elif card.srs_state == "learning":
-        # Learning steps are 1 min -> 10 min. "Good" on the last step, or "Easy" at any
-        # point, graduates the card to day-based spaced reviews.
-        if rating == "easy" or (rating == "good" and _on_last_learning_step(card)):
+        # A card that has come back: "Good" means understood, show it tomorrow, and "Easy"
+        # sends it further. Both graduate it to day-based reviews. "Again" and "Hard" keep
+        # it in the session.
+        if rating in ("easy", "good"):
             srs_state, due_at, interval_seconds, interval_days, ease_factor = _graduate_to_review(
                 rating=rating,
                 ease_factor=ease_factor,

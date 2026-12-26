@@ -35,8 +35,7 @@ def test_again_sends_a_learning_card_back_to_the_first_step() -> None:
     card = _card()
     apply_review(card, rating="good", now=NOW)
     apply_review(card, rating="again", now=NOW)
-    apply_review(card, rating="good", now=NOW)
-    assert card.srs_state == "learning"
+    assert (card.srs_state, card.interval_seconds) == ("learning", 60)
 
 
 def test_intervals_grow_until_the_card_is_completed() -> None:
@@ -175,3 +174,21 @@ def test_the_rating_buttons_show_what_each_answer_would_do_to_this_card() -> Non
     card.srs_state, card.interval_days = "review", 8.0
     assert preview_labels(card, now=NOW) == {"again": "<1min", "hard": "10d", "good": "20d", "easy": "26d"}
     assert (card.srs_state, card.interval_days) == ("review", 8.0)  # only a preview
+
+
+def test_good_on_a_card_that_came_back_sends_it_to_tomorrow() -> None:
+    from app.services.flashcard_srs import preview_labels
+
+    card = _card()
+    apply_review(card, rating="again", now=NOW)
+    assert card.srs_state == "learning"
+    assert preview_labels(card, now=NOW)["good"] == "1d"
+    apply_review(card, rating="good", now=NOW)
+    assert (card.srs_state, card.interval_days) == ("review", 1.0)
+
+
+def test_hard_on_a_card_that_came_back_keeps_it_in_the_session() -> None:
+    card = _card()
+    apply_review(card, rating="again", now=NOW)
+    apply_review(card, rating="hard", now=NOW)
+    assert card.srs_state == "learning"

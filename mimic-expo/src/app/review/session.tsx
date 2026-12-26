@@ -59,6 +59,27 @@ function normalizeSelectionType(
 const NEXT_CARD_DELAY_MS = 500;
 
 const FIRST_ANSWERS: ReviewRating[] = ["again", "easy"];
+/** Further off than any learning step, so a card answered "Hard" is shown last. */
+const END_OF_SESSION_MS = 7 * 24 * 3600 * 1000;
+
+/**
+ * What the answer buttons say for this card. A card that has come back says what "Hard" and
+ * "Good" do in words: once more at the end of the session, and tomorrow.
+ */
+function buttonLabels(
+  card: ReviewQueueCard,
+  rated: Map<string, Partial<Record<ReviewRating, string>>>,
+): Partial<Record<ReviewRating, string>> | null {
+  const labels = rated.get(card.id) ?? card.srs.next_labels ?? null;
+  if (!labels || (card.srs.srs_state !== "learning" && !rated.has(card.id))) {
+    return labels;
+  }
+  return {
+    ...labels,
+    hard: "At the end",
+    good: labels.good === "1d" ? "Tomorrow" : labels.good,
+  };
+}
 
 export default function ReviewSessionScreen() {
   const insets = useSafeAreaInsets();
@@ -246,10 +267,15 @@ export default function ReviewSessionScreen() {
     // A card still being learned comes back in this session once its short wait is over.
     if (lastReview?.srs_state === "learning") {
       const dueAt = Date.parse(lastReview.due_at);
-      nextQueue = [
-        ...nextQueue,
-        { ...reviewedCard, availableAt: Number.isFinite(dueAt) ? dueAt : Date.now() + 60_000 },
-      ];
+      // "Hard" waits for the end of the session: it is held until nothing else is ready,
+      // and several of them keep the order they were answered in.
+      const availableAt =
+        lastReview.rating === "hard"
+          ? Date.now() + END_OF_SESSION_MS
+          : Number.isFinite(dueAt)
+            ? dueAt
+            : Date.now() + 60_000;
+      nextQueue = [...nextQueue, { ...reviewedCard, availableAt }];
     }
 
     let available = readyCards(nextQueue);
@@ -369,7 +395,11 @@ export default function ReviewSessionScreen() {
   }, []);
 
   const pendingAgainCount = localQueue.filter(
-    (card) => card.availableAt && card.availableAt > Date.now(),
+    // Not the cards answered "Hard": those wait for the end, not for a minute.
+    (card) =>
+      card.availableAt &&
+      card.availableAt > Date.now() &&
+      card.availableAt < Date.now() + 3600 * 1000,
   ).length;
 
   return (
@@ -520,11 +550,7 @@ export default function ReviewSessionScreen() {
                     ? FIRST_ANSWERS
                     : undefined
                 }
-                labels={
-                  currentCard
-                    ? (ratedLabelsRef.current.get(currentCard.id) ?? currentCard.srs.next_labels)
-                    : null
-                }
+                labels={currentCard ? buttonLabels(currentCard, ratedLabelsRef.current) : null}
               />
             ) : (
               <Pressable
