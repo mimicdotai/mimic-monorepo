@@ -8,6 +8,7 @@ import { StatusBadge } from "../flashcards/FlashcardBrowseRow";
 import { updateFlashcardSettings, useFlashcardSettings } from "../../lib/api/account";
 import type { Flashcard } from "../../lib/api/flashcards";
 import type { FollowAlong } from "../../lib/lyrics/useFollowAlong";
+import { songParts } from "../../lib/lyrics/songParts";
 import type { LyricWordToken, TextRange } from "../../lib/api/lyrics";
 import type {
   SelectedWordInfo,
@@ -399,6 +400,8 @@ export function TappableLyrics({
     // Once per opened line.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusLineId, focus?.word]);
+  // Which block is the chorus and which are verses, worked out from what repeats.
+  const parts = useMemo(() => songParts(stanzas), [stanzas]);
   // Word classes are only known where the server split the line into words (Japanese).
   const tokenizedWithTypes = useMemo(() => {
     for (const tokens of lineTokens?.values() ?? []) {
@@ -527,6 +530,15 @@ export function TappableLyrics({
             stanzaY.current.set(stanzaIndex, event.nativeEvent.layout.y);
           }}
         >
+          {parts?.[stanzaIndex] ? (
+            <Text
+              className={`mb-2 text-[11px] font-bold uppercase tracking-widest ${
+                parts[stanzaIndex]?.kind === "chorus" ? "text-[#1DB954]" : "text-[#666666]"
+              }`}
+            >
+              {parts[stanzaIndex]?.label}
+            </Text>
+          ) : null}
           {stanza.split("\n").map((line, lineIndex) => {
             const verseId = verseSelectionId(stanzaIndex, lineIndex);
             const isVerseSelected = selectedId === verseId;
