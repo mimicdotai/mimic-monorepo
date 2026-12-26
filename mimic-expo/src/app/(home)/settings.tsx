@@ -193,6 +193,7 @@ export default function SettingsScreen() {
           onPress={() => router.push({ pathname: "/starter-playlist", params: { manual: "1" } })}
         />
         <MenuRow icon="sync-alt" label="Sync library" onPress={handleSync} busy={isSyncing} showChevron={false} />
+        <MenuRow icon="question-circle" label="Tutorial" onPress={() => router.push("/tutorial")} />
         <MenuRow
           icon="paper-plane"
           label="Share feedback"

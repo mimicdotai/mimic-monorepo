@@ -29,6 +29,7 @@ export default function Layout() {
         <Stack.Screen name="settings/languages" />
         <Stack.Screen name="settings/flashcards" />
         <Stack.Screen name="settings/feedback" />
+        <Stack.Screen name="tutorial" />
         <Stack.Screen name="settings/delete-account" />
         <Stack.Screen name="(home)" />
         <Stack.Screen name="dictionary/word" />
