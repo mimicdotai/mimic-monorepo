@@ -25,7 +25,6 @@ import {
   type DailyDeck,
 } from "../../lib/api/flashcards";
 import { fetchLanguagePreference } from "../../lib/api/languagePreference";
-import { FirstTimeTutorial } from "../../components/tutorial/Tutorial";
 
 export default function DailyReviewScreen() {
   const insets = useSafeAreaInsets();
@@ -281,7 +280,6 @@ export default function DailyReviewScreen() {
         isSaving={isSavingDeck}
       />
 
-      <FirstTimeTutorial id="flashcards" />
       <StatusBar style="light" />
     </View>
   );

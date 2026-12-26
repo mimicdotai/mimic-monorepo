@@ -39,7 +39,6 @@ import {
   formatRatingLabel,
   type LocalReviewCard,
 } from "../../lib/flashcards/reviewQueue";
-import { FirstTimeTutorial } from "../../components/tutorial/Tutorial";
 
 type ReviewPhase = "front" | "back" | "feedback" | "complete";
 
@@ -590,7 +589,6 @@ export default function ReviewSessionScreen() {
         </View>
       )}
 
-      <FirstTimeTutorial id="flashcards" />
       <StatusBar style="light" />
     </View>
   );
