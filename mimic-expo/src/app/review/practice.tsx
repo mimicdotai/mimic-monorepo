@@ -12,8 +12,6 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ReviewCardContent } from "../../components/review/ReviewCardContent";
-import { ReviewRatingButtons } from "../../components/review/ReviewRatingButtons";
-import { ReviewSessionHeader } from "../../components/review/ReviewSessionHeader";
 import { ScreenHeader } from "../../components/settings/ScreenHeader";
 import { fetchFlashcardSettings } from "../../lib/api/account";
 import { ApiError } from "../../lib/api/client";
@@ -108,6 +106,42 @@ function dayName(date: string): string {
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
 const iso = (year: number, month: number, day: number) =>
   `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+
+/** The lesson as a row of blocks, one a card, coloured by its first answer. */
+function AnswerStrip({
+  answers,
+  total,
+  current,
+  height,
+}: {
+  answers: ReviewRating[];
+  total: number;
+  current: boolean;
+  height: number;
+}) {
+  const colors = Object.fromEntries(
+    GRADES.map((item) => [item.rating, item.color]),
+  );
+  return (
+    <View className="flex-row" style={{ gap: total > 60 ? 1 : 2 }}>
+      {Array.from({ length: total }, (_, at) => (
+        <View
+          key={at}
+          style={{
+            flex: 1,
+            height,
+            backgroundColor:
+              at < answers.length
+                ? colors[answers[at]]
+                : at === answers.length && current
+                  ? "#ffffff"
+                  : "#262626",
+          }}
+        />
+      ))}
+    </View>
+  );
+}
 
 /** A month at a time; the days studied are lit and can be tapped. */
 function PracticeCalendar({
@@ -298,6 +332,8 @@ export default function PracticeScreen() {
   const [total, setTotal] = useState(0);
   const [finished, setFinished] = useState(0);
   const firstAnswered = useRef(new Set<string>());
+  // The cards answered "Again" the first time: listed with the grade, to practise once more.
+  const [missed, setMissed] = useState<ReviewQueueCard[]>([]);
   const [showReading, setShowReading] = useState(true);
 
   const signedOut = (error: unknown) => {
@@ -331,19 +367,24 @@ export default function PracticeScreen() {
     };
   }, [deck]);
 
+  const begin = (lesson: ReviewQueueCard[]) => {
+    setCards(lesson);
+    setTotal(lesson.length);
+    setFinished(0);
+    firstAnswered.current = new Set();
+    setMissed([]);
+    setIndex(0);
+    setSide("front");
+    setAnswers([]);
+  };
+
   const start = useCallback(
     (day: string | null, name: string) => {
       setIsStarting(day ?? "all");
       fetchPracticeCards(day, deck)
         .then((data) => {
           setTitle(name);
-          setCards(data.cards);
-          setTotal(data.cards.length);
-          setFinished(0);
-          firstAnswered.current = new Set();
-          setIndex(0);
-          setSide("front");
-          setAnswers([]);
+          begin(data.cards);
         })
         .catch((error) => {
           if (!signedOut(error)) {
@@ -368,6 +409,9 @@ export default function PracticeScreen() {
     if (!firstAnswered.current.has(card.id)) {
       firstAnswered.current.add(card.id);
       setAnswers((current) => [...current, rating]);
+      if (rating === "again") {
+        setMissed((current) => [...current, card]);
+      }
     }
     if (rating === "again" || rating === "hard") {
       const next = [...cards];
@@ -402,6 +446,16 @@ export default function PracticeScreen() {
   return (
     <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
       <ScreenHeader title="Practice" />
+      {cards !== null ? (
+        <View className="mb-2 items-center">
+          <Text
+            className="bg-[#1DB954] px-2 py-1 text-[11px] font-black text-black"
+            style={{ letterSpacing: 2 }}
+          >
+            {isDone ? "YOUR GRADE" : "NOTHING IS SAVED"}
+          </Text>
+        </View>
+      ) : null}
       {cards === null ? (
         <ScrollView
           className="flex-1 px-4"
@@ -508,42 +562,109 @@ export default function PracticeScreen() {
             </Text>
           ) : (
             <>
-              <Text className="text-center text-[11px] font-bold uppercase tracking-widest text-[#888888]">
-                Your grade for this lesson
+              <Text
+                className="text-[11px] font-bold uppercase text-[#9a9a9a]"
+                style={{ letterSpacing: 2 }}
+                numberOfLines={1}
+              >
+                {title} · {answers.length}{" "}
+                {answers.length === 1 ? "card" : "cards"}
               </Text>
               <View
-                className="mt-4 items-center py-6"
+                className="mt-3 flex-row items-end justify-between px-4 pb-4 pt-4"
                 style={{ backgroundColor: grade.color }}
               >
-                <Text className="text-[40px] font-bold text-white">
-                  {grade.label}
-                </Text>
-                <Text className="mt-1 text-[18px] font-bold text-white">
+                <View>
+                  <Text
+                    className="text-[12px] font-black text-black"
+                    style={{ letterSpacing: 2 }}
+                  >
+                    THIS LESSON WAS
+                  </Text>
+                  <Text className="text-[56px] font-black leading-[60px] text-black">
+                    {grade.label}
+                  </Text>
+                </View>
+                <Text className="text-[32px] font-black text-black">
                   {percent}%
                 </Text>
               </View>
-              <Text className="mt-4 text-center text-[15px] leading-6 text-[#cccccc]">
-                {grade.note}
-              </Text>
-              <View className="mt-6 flex-row">
+              <View className="mt-4">
+                <AnswerStrip
+                  answers={answers}
+                  total={answers.length}
+                  current={false}
+                  height={14}
+                />
+              </View>
+              <View className="mt-4 flex-row gap-2">
                 {[...GRADES].reverse().map((item) => (
-                  <View key={item.rating} className="flex-1 items-center">
-                    <Text
-                      className="text-[22px] font-bold"
-                      style={{ color: item.color }}
-                    >
+                  <View
+                    key={item.rating}
+                    className="flex-1 items-center border border-[#2c2c2c] py-2.5"
+                    style={{ borderTopWidth: 3, borderTopColor: item.color }}
+                  >
+                    <Text className="text-[24px] font-black text-white">
                       {count(item.rating)}
                     </Text>
-                    <Text className="mt-1 text-[12px] text-[#888888]">
+                    <Text className="text-[12px] text-[#9a9a9a]">
                       {item.label}
                     </Text>
                   </View>
                 ))}
               </View>
-              <Text className="mt-6 text-center text-[13px] leading-5 text-[#666666]">
-                {answers.length} {answers.length === 1 ? "card" : "cards"}. This
-                was practice: nothing about your cards has changed.
+              <Text className="mt-4 text-[15px] leading-6 text-[#cccccc]">
+                {grade.note}
               </Text>
+              {missed.length > 0 ? (
+                <View className="mt-5">
+                  <Text
+                    className="mb-1 text-[11px] font-bold text-[#ff6b6b]"
+                    style={{ letterSpacing: 2 }}
+                  >
+                    WORTH ANOTHER LOOK
+                  </Text>
+                  {missed.slice(0, 8).map((item) => (
+                    <View
+                      key={item.id}
+                      className="flex-row items-center justify-between border-b border-[#1f1f1f] py-2.5"
+                    >
+                      <Text
+                        className="mr-3 text-[17px] font-bold text-white"
+                        numberOfLines={1}
+                      >
+                        {item.front_word}
+                      </Text>
+                      <Text
+                        className="flex-1 text-right text-[14px] text-[#d0d0d0]"
+                        numberOfLines={1}
+                      >
+                        {item.meaning}
+                      </Text>
+                    </View>
+                  ))}
+                  {missed.length > 8 ? (
+                    <Text className="mt-2 text-[12px] text-[#9a9a9a]">
+                      and {missed.length - 8} more
+                    </Text>
+                  ) : null}
+                </View>
+              ) : null}
+              <Text className="mt-5 text-[12px] leading-5 text-[#9a9a9a]">
+                Practice only. Your cards, daily limits and streak are
+                unchanged.
+              </Text>
+              {missed.length > 0 ? (
+                <Pressable
+                  className="mt-6 items-center border border-white py-4 active:opacity-80"
+                  onPress={() => begin(missed)}
+                  accessibilityRole="button"
+                >
+                  <Text className="text-[16px] font-bold text-white">
+                    Practise the {missed.length} again
+                  </Text>
+                </Pressable>
+              ) : null}
             </>
           )}
           <Pressable
@@ -565,17 +686,44 @@ export default function PracticeScreen() {
         </ScrollView>
       ) : card ? (
         <>
-          <ReviewSessionHeader
-            label={title}
-            reviewedToday={finished}
-            remainingToday={total - finished}
-            cardsInSession={cards.length - index}
-            newCount={0}
-            learningCount={
-              cards.length - index - (total - firstAnswered.current.size)
-            }
-            reviewCount={total - firstAnswered.current.size}
-          />
+          <View className="px-4 pb-3">
+            <View className="mb-3 flex-row items-end justify-between">
+              <Text
+                className="flex-1 pr-3 text-[18px] font-bold text-white"
+                numberOfLines={1}
+              >
+                {title}
+              </Text>
+              <Text className="text-[14px] text-[#9a9a9a]">
+                <Text className="text-[18px] font-bold text-white">
+                  {Math.min(finished + 1, total)}
+                </Text>{" "}
+                / {total}
+              </Text>
+            </View>
+            <AnswerStrip
+              answers={answers}
+              total={total}
+              current={!firstAnswered.current.has(card.id)}
+              height={10}
+            />
+            <View className="mt-3 flex-row">
+              {[...GRADES].reverse().map((item) => (
+                <View key={item.rating} className="mr-4 flex-row items-center">
+                  <View
+                    className="mr-1.5 h-2 w-2"
+                    style={{ backgroundColor: item.color }}
+                  />
+                  <Text className="text-[12px] text-[#9a9a9a]">
+                    {item.label}{" "}
+                    <Text className="font-bold text-white">
+                      {count(item.rating)}
+                    </Text>
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
           <ScrollView
             className="flex-1"
             contentContainerStyle={{
@@ -610,7 +758,25 @@ export default function PracticeScreen() {
                 </Text>
               </Pressable>
             ) : (
-              <ReviewRatingButtons onRate={rate} labels={PRACTICE_LABELS} />
+              <View className="flex-row gap-2 px-4">
+                {[...GRADES].reverse().map((item) => (
+                  <Pressable
+                    key={item.rating}
+                    className="flex-1 items-center py-3.5 active:opacity-80"
+                    style={{ backgroundColor: item.color }}
+                    onPress={() => rate(item.rating)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${item.label}: ${PRACTICE_LABELS[item.rating]}`}
+                  >
+                    <Text className="text-[11px] font-bold text-black">
+                      {PRACTICE_LABELS[item.rating]}
+                    </Text>
+                    <Text className="mt-1 text-[16px] font-black text-black">
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
             )}
           </View>
         </>
