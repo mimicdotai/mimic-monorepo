@@ -59,6 +59,7 @@ import { useLyricWordInfo } from "../../lib/lyrics/wordTypes";
 import { LyricsCredit } from "../../components/track/LyricsCredit";
 import { openInStreaming, streamingServiceOf } from "../../lib/music/openInService";
 import { musicServiceBadge, useMusicService } from "../../lib/music/service";
+import { FirstTimeTutorial } from "../../components/tutorial/Tutorial";
 
 const NO_CARDS: Flashcard[] = [];
 
@@ -560,6 +561,7 @@ export default function TrackDetailScreen() {
         }}
       />
 
+      <FirstTimeTutorial id="song" ready={!isLoading && !loadError} />
       <StatusBar style="light" />
     </View>
   );

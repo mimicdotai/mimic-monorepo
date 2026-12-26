@@ -1,5 +1,6 @@
 import logging
 import uuid
+from datetime import datetime
 from typing import Annotated
 
 import httpx
@@ -58,6 +59,8 @@ class UserResponse(BaseModel):
     country: str | None = None
     product: str | None = None
     preferred_language: str | None = None
+    # When the account was made: the app shows its tutorials to new accounts only.
+    created_at: datetime | None = None
 
 
 class LanguagePreferenceResponse(BaseModel):
@@ -208,6 +211,7 @@ def _language_name(code: str | None) -> str | None:
 @router.get("/me", response_model=UserResponse)
 async def read_current_user(current_user: Annotated[User, Depends(get_current_user)]):
     return UserResponse(
+        created_at=current_user.created_at,
         id=current_user.id,
         spotify_id=current_user.spotify_id,
         music_service=current_user.music_service,
