@@ -71,11 +71,16 @@ function buttonLabels(
   rated: Map<string, Partial<Record<ReviewRating, string>>>,
 ): Partial<Record<ReviewRating, string>> | null {
   const labels = rated.get(card.id) ?? card.srs.next_labels ?? null;
-  if (!labels || (card.srs.srs_state !== "learning" && !rated.has(card.id))) {
+  if (!labels) {
     return labels;
+  }
+  // "Again" always brings the card back within the session.
+  if (card.srs.srs_state !== "learning" && !rated.has(card.id)) {
+    return { ...labels, again: "Soon" };
   }
   return {
     ...labels,
+    again: "Soon",
     hard: "At the end",
     good: labels.good === "1d" ? "Tomorrow" : labels.good,
   };
