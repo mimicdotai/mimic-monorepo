@@ -4,7 +4,8 @@ import hashlib
 import uuid
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta, timezone, tzinfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Literal
 
 from sqlalchemy import and_, func, or_, select, update
@@ -100,11 +101,48 @@ class ReviewResult:
     due_today: int
 
 
+# Where the learner whose request is being answered is: their day starts at their own
+# midnight. UTC outside a request, and for an app that does not say.
+_current_zone: ContextVar[tzinfo] = ContextVar("flashcard_zone", default=UTC)
+
+
+def zone_from(name: str | None, offset_minutes: str | None) -> tzinfo:
+    """The learner's time zone from what the app sent: a zone name ("Europe/Oslo"), which
+    knows about summer time, or else minutes ahead of UTC. UTC when neither is usable."""
+    if name:
+        try:
+            return ZoneInfo(name.strip())
+        except (ValueError, OSError, ZoneInfoNotFoundError):
+            pass
+    try:
+        minutes = int((offset_minutes or "").strip())
+    except ValueError:
+        return UTC
+    return timezone(timedelta(minutes=minutes)) if -14 * 60 <= minutes <= 14 * 60 else UTC
+
+
+def use_zone(zone: tzinfo) -> None:
+    _current_zone.set(zone)
+
+
+def learner_zone() -> tzinfo:
+    return _current_zone.get()
+
+
+def local_day(moment: datetime) -> date:
+    """The learner's calendar day at this moment."""
+    return moment.astimezone(learner_zone()).date()
+
+
+def start_of_day(day: date) -> datetime:
+    """Midnight at the start of a learner's day, as a moment in UTC."""
+    return datetime.combine(day, time.min, tzinfo=learner_zone()).astimezone(UTC)
+
+
 def utc_day_bounds(now: datetime | None = None) -> tuple[datetime, datetime]:
-    now = now or datetime.now(UTC)
-    start = datetime(now.year, now.month, now.day, tzinfo=UTC)
-    end = start + timedelta(days=1)
-    return start, end
+    """The learner's today, from their midnight to their next midnight, as moments in UTC."""
+    today = local_day(now or datetime.now(UTC))
+    return start_of_day(today), start_of_day(today + timedelta(days=1))
 
 
 def format_scheduled_label(*, due_at: datetime, interval_seconds: int | None, interval_days: float) -> str:
@@ -125,8 +163,7 @@ def format_scheduled_label(*, due_at: datetime, interval_seconds: int | None, in
 def _due_in_days(now: datetime, days: float) -> datetime:
     """When a card with this interval comes back: at the start of that day, not the same
     hour. A card reviewed late one evening is ready the next morning, as in Anki."""
-    day_start, _ = utc_day_bounds(now)
-    return day_start + timedelta(days=max(1, int(round(days))))
+    return start_of_day(local_day(now) + timedelta(days=max(1, int(round(days)))))
 
 
 def _in_deck(deck_id: uuid.UUID | None):
@@ -276,7 +313,7 @@ def _queue_order(now: datetime):
     made from one song line do not follow each other. The mix is the same all day: the next
     cards do not change each time the queue is asked for.
     """
-    day = now.date().isoformat()
+    day = local_day(now).isoformat()
 
     def key(card: Flashcard):
         if card.srs_state == "learning":
@@ -448,16 +485,16 @@ async def get_review_streak(
     *,
     now: datetime | None = None,
 ) -> tuple[StreakSummary, int]:
-    """(streak summary, reviews done today), by UTC day like the rest of the schedule."""
+    """(streak summary, reviews done today), by the learner's day like the rest of the schedule."""
     now = now or datetime.now(UTC)
-    today = now.astimezone(UTC).date()
+    today = local_day(now)
     result = await session.execute(
         select(FlashcardReview.reviewed_at).where(
             FlashcardReview.user_id == user_id,
             FlashcardReview.reviewed_at >= now - timedelta(days=400),
         )
     )
-    review_days = [reviewed_at.astimezone(UTC).date() for reviewed_at in result.scalars().all()]
+    review_days = [local_day(reviewed_at) for reviewed_at in result.scalars().all()]
     return summarize_streak(set(review_days), today), sum(1 for day in review_days if day == today)
 
 

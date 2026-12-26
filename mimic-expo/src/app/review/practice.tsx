@@ -84,12 +84,15 @@ const PRACTICE_LABELS = {
   easy: "Done",
 };
 
+/** The phone's own calendar day, as the server counts days for this user. */
+function localDate(moment: Date): string {
+  return `${moment.getFullYear()}-${String(moment.getMonth() + 1).padStart(2, "0")}-${String(moment.getDate()).padStart(2, "0")}`;
+}
+
 function dayName(date: string): string {
   const day = new Date(`${date}T12:00:00Z`);
-  const today = new Date().toISOString().slice(0, 10);
-  const yesterday = new Date(Date.now() - 24 * 3600 * 1000)
-    .toISOString()
-    .slice(0, 10);
+  const today = localDate(new Date());
+  const yesterday = localDate(new Date(Date.now() - 24 * 3600 * 1000));
   if (date === today) {
     return "Today";
   }
@@ -157,7 +160,7 @@ function PracticeCalendar({
     () => new Map(days.map((day) => [day.date, day.cards])),
     [days],
   );
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDate(new Date());
   // Opens on the month last studied in.
   const latest = days[0]?.date ?? today;
   const [month, setMonth] = useState({
