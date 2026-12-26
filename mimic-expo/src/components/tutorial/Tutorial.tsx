@@ -1,13 +1,13 @@
-import { FontAwesome5 } from "@expo/vector-icons";
 import * as SecureStore from "expo-secure-store";
 import { useEffect, useState } from "react";
 import { Modal, Pressable, Text, View } from "react-native";
 
 import { isNewAccount } from "../../lib/api/user";
+import { TutorialDemo, type DemoKind } from "./TutorialDemo";
 
 export type TutorialId = "home" | "song" | "flashcards" | "dictionary";
 
-type Step = { icon: string; title: string; text: string };
+type Step = { icon: string; demo: DemoKind; title: string; text: string };
 
 /** The app explained a screen at a time. Each is shown once, the first time its screen opens. */
 export const TUTORIALS: Record<TutorialId, { name: string; steps: Step[] }> = {
@@ -16,26 +16,31 @@ export const TUTORIALS: Record<TutorialId, { name: string; steps: Step[] }> = {
     steps: [
       {
         icon: "music",
+        demo: "songs",
         title: "Learn a language from your songs",
         text: "Mimic turns the songs you listen to into lessons. Pick a song, read its lyrics, and save the words you want to learn.",
       },
       {
         icon: "list",
+        demo: "songs",
         title: "Your songs",
         text: "The list shows the songs of one playlist. Tap the playlist name to change playlist, and the flag to change the language you are learning. Pull the list down to refresh it.",
       },
       {
         icon: "search",
+        demo: "search",
         title: "Find more songs",
         text: 'Search your songs or their lyrics at the top. "Find more songs" under the list adds popular songs in your language.',
       },
       {
         icon: "layer-group",
+        demo: "bar",
         title: "Daily Flashcards",
         text: "The words you save become flash cards. The bar at the bottom shows how many of today's cards you have done. Tap it to study.",
       },
       {
         icon: "book-open",
+        demo: "tabs",
         title: "The tabs",
         text: "Vocabulary holds the cards you saved. Dictionary shows the words sung most in your songs and builds sentences from them. Settings has your decks, limits and reminders.",
       },
@@ -46,26 +51,31 @@ export const TUTORIALS: Record<TutorialId, { name: string; steps: Step[] }> = {
     steps: [
       {
         icon: "hand-pointer",
+        demo: "tap",
         title: "Tap a word",
         text: "Tap any word in the lyrics to see what it means. The translation under the line shows where that word went.",
       },
       {
         icon: "arrows-alt-h",
+        demo: "drag",
         title: "Several words, or the whole line",
         text: "Press and hold, then drag, to select several words. Hold without moving to select the whole line.",
       },
       {
         icon: "play",
+        demo: "play",
         title: "Hear it",
         text: '"Play line" plays that line from the song. "Say it" reads it aloud slowly. "Follow" plays the song and lights up each line as it is sung.',
       },
       {
         icon: "plus",
+        demo: "save",
         title: "Save it as a card",
         text: '"Create flash card" saves the word with its meaning and the line it came from. You can change anything on the card before saving.',
       },
       {
         icon: "palette",
+        demo: "colours",
         title: "Colours and labels",
         text: 'Words are coloured by their type, such as noun or verb. Green words are ones you already have a card for. "Chorus" and "Verse" mark the parts of the song.',
       },
@@ -76,26 +86,31 @@ export const TUTORIALS: Record<TutorialId, { name: string; steps: Step[] }> = {
     steps: [
       {
         icon: "layer-group",
+        demo: "decks",
         title: "Your decks",
         text: "Words go to Vocabulary and whole lines to Phrases. You can also make decks of your own. Each deck shows how many cards are new, being learned, and up for review.",
       },
       {
         icon: "question",
+        demo: "flip",
         title: "Question, then answer",
         text: 'A card shows the word and the lyric it came from. Try to recall the meaning, then tap "Show answer".',
       },
       {
         icon: "check",
+        demo: "rate",
         title: "Say how it went",
         text: "Again: you did not know it. Hard: you barely knew it. Good: you knew it. Easy: you knew it at once. Each button shows when the card will come back.",
       },
       {
         icon: "redo",
+        demo: "return",
         title: "Cards come back",
         text: "A card you miss returns in a minute. A card you know returns after days, then weeks. That spacing is what makes words stick.",
       },
       {
         icon: "calendar-day",
+        demo: "days",
         title: "A little every day",
         text: "You get a few new cards a day plus the ones due for review. Change the numbers, the learning steps and the daily reminder under Settings, Flash cards.",
       },
@@ -106,21 +121,25 @@ export const TUTORIALS: Record<TutorialId, { name: string; steps: Step[] }> = {
     steps: [
       {
         icon: "book-open",
+        demo: "dictionary",
         title: "The words in your songs",
         text: "The dictionary lists the words sung most across your songs. Learn the top ones first: you will hear them the most.",
       },
       {
         icon: "search",
+        demo: "lookup",
         title: "Look a word up",
         text: "Search by word or by meaning. Tap a word for its meanings, the songs that sing it, and a button to make a card.",
       },
       {
         icon: "pen",
+        demo: "sentence",
         title: "Sentence builder",
         text: 'Switch to "Sentence builder" at the top. Type a word or a sentence in English and get it in the language you are learning, word by word.',
       },
       {
         icon: "link",
+        demo: "link",
         title: "From sentence to song",
         text: "Green words in a sentence are sung in your songs: tap one to jump to the line. Any word can be saved as a card. Pick the kind of sentences you want, from everyday talk to the airport.",
       },
@@ -172,8 +191,9 @@ export function TutorialModal({
               <Text className="text-[14px] font-bold text-[#888888]">Skip</Text>
             </Pressable>
           </View>
-          <View className="mt-6 h-14 w-14 items-center justify-center border border-[#1DB954]">
-            <FontAwesome5 name={step.icon} size={22} color="#1DB954" />
+          {/* The step being done, on a loop. Keyed so each step starts its own from the top. */}
+          <View className="mt-5">
+            <TutorialDemo key={`${id}-${index}`} kind={step.demo} />
           </View>
           <Text className="mt-5 text-[22px] font-bold leading-7 text-white">
             {step.title}
