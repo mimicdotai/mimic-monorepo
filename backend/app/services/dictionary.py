@@ -228,7 +228,8 @@ def distinct_senses(meanings: list[str]) -> str:
         for sense in meaning.split("; "):
             fresh = []
             for piece in _pieces(without_usage_remarks(sense)):
-                key = _IN_BRACKETS.sub("", piece).strip().lower()
+                # "to go, walk" has said "to walk, go".
+                key = _IN_BRACKETS.sub("", piece).strip().lower().removeprefix("to ")
                 if key and key not in said:
                     said.add(key)
                     fresh.append(piece)

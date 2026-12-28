@@ -334,5 +334,6 @@ def test_a_words_page_says_each_thing_once():
         dictionary.distinct_senses(["only, just", "bare, naked", "only, merely, just; but; if; as long as"])
         == "only, just; bare, naked; merely; but; if; as long as"
     )
+    assert dictionary.distinct_senses(["to go, walk", "to walk, go; to work"]) == "to go, walk; to work"
     # A comma inside brackets does not divide a sense.
     assert dictionary._pieces("bare, naked (of a person, a tree)") == ["bare", "naked (of a person, a tree)"]
