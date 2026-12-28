@@ -323,3 +323,68 @@ def test_a_contraction_has_the_meaning_written_after_its_two_words():
         ).dictionary_form
         is None
     )
+
+
+def test_a_words_page_says_each_thing_once():
+    said = dictionary.distinct_senses(
+        [
+            "when",
+            "when (at what time); when, whenever, every time (of regular occurrences); when",
+            "to reach",
+        ]
+    )
+    assert said == "when; whenever, every time (of regular occurrences); to reach"
+    assert (
+        dictionary.distinct_senses(
+            ["only, just", "bare, naked", "only, merely, just; but; if; as long as"]
+        )
+        == "only, just; bare, naked; merely; but; if; as long as"
+    )
+    assert (
+        dictionary.distinct_senses(["to go, walk", "to walk, go; to work"])
+        == "to go, walk; to work"
+    )
+    # A comma inside brackets does not divide a sense.
+    assert dictionary._pieces("bare, naked (of a person, a tree)") == [
+        "bare",
+        "naked (of a person, a tree)",
+    ]
+
+
+def test_a_words_page_leaves_out_other_words_written_the_same():
+    def entry(meaning, form=None, others=()):
+        return dictionary.WordEntry(
+            meaning=meaning,
+            dictionary_form=form,
+            source="x",
+            alternatives=tuple(others),
+        )
+
+    # "når": checked by hand, then the dictionary's own entry, then the verb it is also a form of.
+    nar = entry(
+        "when",
+        others=[entry("when (at what time); whenever"), entry("to reach", form="nå")],
+    )
+    assert dictionary.same_word_meanings(nar, "når", "no") == [
+        "when",
+        "when (at what time); whenever",
+    ]
+    # A form keeps what is said of its own word: "vendo" as a form of "ver", not of "vender".
+    vendo = entry(
+        "to see",
+        form="ver",
+        others=[entry("to sell", form="vender"), entry("to look", form="ver")],
+    )
+    assert dictionary.same_word_meanings(vendo, "vendo", "es") == ["to see", "to look"]
+    kami = entry("paper", others=[entry("god"), entry("hair")])
+    assert dictionary.same_word_meanings(kami, "かみ", "ja") == ["paper"]
+    # "bare" checked by hand names itself as its dictionary form; the entry beside it does not.
+    bare = entry(
+        "only, just",
+        form="bare",
+        others=[entry("bare, naked", form="bar"), entry("merely; but")],
+    )
+    assert dictionary.same_word_meanings(bare, "bare", "no") == [
+        "only, just",
+        "merely; but",
+    ]

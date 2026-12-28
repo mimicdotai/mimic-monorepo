@@ -196,6 +196,65 @@ def all_senses(meaning: str) -> str:
     return "; ".join(without_usage_remarks(sense) for sense in meaning.split("; ") if sense.strip())
 
 
+_IN_BRACKETS = re.compile(r"\s*\([^()]*\)")
+MAX_PAGE_SENSES = 8
+
+
+def _pieces(sense: str) -> list[str]:
+    """A sense at its commas, leaving those inside brackets: "bare, naked (of a person, a
+    tree)" is "bare" and "naked (of a person, a tree)"."""
+    pieces, depth, start = [], 0, 0
+    for index, char in enumerate(sense):
+        if char in "([":
+            depth += 1
+        elif char in ")]":
+            depth = max(0, depth - 1)
+        elif char == "," and depth == 0 and sense[index + 1 : index + 2] == " ":
+            pieces.append(sense[start:index])
+            start = index + 2
+    pieces.append(sense[start:])
+    return [piece.strip() for piece in pieces if piece.strip()]
+
+
+def distinct_senses(meanings: list[str]) -> str:
+    """Every sense of a word and of the words written the same, each thing said once.
+
+    The meaning shown first is often said again by the dictionary's own entry: "when" and
+    then "when (at what time)", "only, just" and then "only, merely, just". What was said
+    is left out of what follows ("merely"), and a sense with nothing new is dropped."""
+    said: set[str] = set()
+    kept: list[str] = []
+    for meaning in meanings:
+        for sense in meaning.split("; "):
+            fresh = []
+            for piece in _pieces(without_usage_remarks(sense)):
+                # "to go, walk" has said "to walk, go".
+                key = _IN_BRACKETS.sub("", piece).strip().lower().removeprefix("to ")
+                if key and key not in said:
+                    said.add(key)
+                    fresh.append(piece)
+            if fresh:
+                kept.append(", ".join(fresh))
+    return "; ".join(kept[:MAX_PAGE_SENSES])
+
+
+def same_word_meanings(entry: WordEntry, word: str, language: str) -> list[str]:
+    """The meanings of the entry's own word, without those of other words written the same.
+
+    "når" is "when", and also a form of "nå" (to reach), which is another word and left
+    out. The dictionary's own entry for the word, kept beside a meaning checked by hand,
+    is the same word and stays. A Japanese or Chinese dictionary lists each word written
+    this way as an entry of its own, so only the first is the word."""
+    if language in ("ja", "zh"):
+        return [entry.meaning]
+
+    def base(each: WordEntry) -> str:
+        # A word that is its own dictionary form may say so or leave it unsaid.
+        return (each.dictionary_form or word).lower()
+
+    return [each.meaning for each in (entry, *entry.alternatives) if each is entry or base(each) == base(entry)]
+
+
 def first_sense(meaning: str) -> str:
     """Senses are joined with "; " - keep the first ("to go, to move; to proceed" -> "to go, to move")."""
     first = meaning.split("; ", 1)[0].strip() or meaning.strip()
