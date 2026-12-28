@@ -17,7 +17,7 @@ import httpx
 from starlette.concurrency import run_in_threadpool
 
 from app.config import get_settings
-from app.services import japanese_dictionary
+from app.services import japanese_dictionary, wiktionary_store
 from app.services.korean import (
     KOREAN_PARTICLES,
     NounReading,
@@ -1065,11 +1065,15 @@ async def _page_entry_as(
     client: httpx.AsyncClient, title: str, language: str, part: str | None
 ) -> tuple[WordEntry | None, bool]:
     """What one page says of a word in this language, as a part of speech where it can."""
-    payload = await _wiktionary_page(client, title)
+    # From the server's own copy of Wiktionary where the language is loaded, where a word
+    # stands under its own spelling however long its page grew.
+    kept, payload = await wiktionary_store.page(title, language)
+    if not kept:
+        payload = await _wiktionary_page(client, title)
     if payload is None:
         return None, False
     entry, of_part = _read_page(payload, language, part)
-    if entry is None and (elsewhere := _split_page_title(title, language)):
+    if entry is None and not kept and (elsewhere := _split_page_title(title, language)):
         rest = await _wiktionary_page(client, elsewhere)
         entry, of_part = _read_page(rest, language, part) if rest is not None else (None, False)
     return entry, of_part

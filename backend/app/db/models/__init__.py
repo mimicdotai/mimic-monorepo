@@ -2,6 +2,7 @@ from app.db.models.apple_music_credential import AppleMusicCredential
 from app.db.models.card_repair import CardRepair
 from app.db.models.card_report import CardReport
 from app.db.models.feedback import Feedback
+from app.db.models.wiktionary import WiktionaryImport, WiktionaryWord
 from app.db.models.flashcard import Flashcard
 from app.db.models.flashcard_deck import FlashcardDeck
 from app.db.models.flashcard_review import FlashcardReview
@@ -45,4 +46,6 @@ __all__ = [
     "UserActiveDay",
     "WordMeaning",
     "WordType",
+    "WiktionaryImport",
+    "WiktionaryWord",
 ]
