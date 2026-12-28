@@ -285,3 +285,15 @@ def test_a_description_before_the_meaning_is_not_the_meaning():
         _read(_entry("pronombre", "noun", {"glosses": ["pronoun"]})).meaning
         == "pronoun"
     )
+
+
+def test_a_form_that_gives_the_other_words_meaning_has_that_meaning():
+    entry = _read(
+        _entry(
+            "er",
+            "verb",
+            {"glosses": ["present of være (“to be”)"], "form_of": [{"word": "være"}]},
+        )
+    )
+    assert entry.meaning == "to be"
+    assert entry.dictionary_form == "være"

@@ -106,6 +106,11 @@ _DESCRIBED = re.compile(
 )
 
 
+# After the word a form is a form of: its meaning in quotes, with how it is read before it
+# in some languages: " (“to be”)", " (dom, “house”)".
+_QUOTED_MEANING = re.compile(r"^\s*\((?P<reading>[^()“”]*,\s*)?“(?P<meaning>[^“”]+)”\)")
+
+
 def _mention(word: str, code: str) -> str:
     shown = html.escape(word)
     page = quote(_STRESS.sub("", word).replace(" ", "_"), safe="")
@@ -124,9 +129,18 @@ def _definition(sense: dict, text: str, code: str) -> str:
         found = re.search(rf"\bof {re.escape(word)}(?=$|[\s:;,.(])", text)
         if found:
             before, after = text[: found.start()], text[found.end() :]
+            # "present of være (“to be”)": the other word's meaning, marked as the page marks it.
+            quoted = _QUOTED_MEANING.match(after)
+            meaning = ""
+            if quoted:
+                meaning = (
+                    f" ({html.escape(quoted.group('reading') or '')}"
+                    f'<span class="mention-gloss">{html.escape(quoted.group("meaning"))}</span>)'
+                )
+                after = after[quoted.end() :]
             return (
                 '<span class="form-of-definition use-with-mention">'
-                f"{html.escape(before)} of {_mention(word, code)}</span>{html.escape(after)}"
+                f"{html.escape(before)} of {_mention(word, code)}{meaning}</span>{html.escape(after)}"
             )
     described = _DESCRIBED.match(text)
     if described and 2 <= len(described.group("what").split()) <= 12:
