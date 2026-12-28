@@ -323,3 +323,16 @@ def test_a_contraction_has_the_meaning_written_after_its_two_words():
         ).dictionary_form
         is None
     )
+
+
+def test_a_words_page_says_each_thing_once():
+    said = dictionary.distinct_senses(
+        ["when", "when (at what time); when, whenever, every time (of regular occurrences); when", "to reach"]
+    )
+    assert said == "when; whenever, every time (of regular occurrences); to reach"
+    assert (
+        dictionary.distinct_senses(["only, just", "bare, naked", "only, merely, just; but; if; as long as"])
+        == "only, just; bare, naked; merely; but; if; as long as"
+    )
+    # A comma inside brackets does not divide a sense.
+    assert dictionary._pieces("bare, naked (of a person, a tree)") == ["bare", "naked (of a person, a tree)"]

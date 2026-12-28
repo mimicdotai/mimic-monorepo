@@ -16,7 +16,7 @@ from app.db.models import User, WordType
 from app.db.models.flashcard import Flashcard
 from app.db.session import async_session_factory, get_session
 from app.services.dictionary import _cache as _meaning_cache
-from app.services.dictionary import all_senses, entry_for_kind, lookup_word
+from app.services.dictionary import distinct_senses, entry_for_kind, lookup_word
 from app.services import japanese_dictionary
 from app.services.flashcard_generation import is_transliteration
 from app.services.romanization import romanize_card
@@ -303,7 +303,7 @@ async def get_dictionary_word(
         usable = looked_up is not None and not is_form_pointer(looked_up.meaning)
         if usable:
             # Words written the same are different words: each one's senses are listed.
-            meaning = "; ".join(all_senses(each.meaning) for each in (looked_up, *looked_up.alternatives))
+            meaning = distinct_senses([each.meaning for each in (looked_up, *looked_up.alternatives)])
         else:
             meaning = _known_meaning(entry, chosen, cards)
     found_in = [
