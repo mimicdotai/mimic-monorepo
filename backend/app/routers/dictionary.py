@@ -17,6 +17,7 @@ from app.db.models.flashcard import Flashcard
 from app.db.session import async_session_factory, get_session
 from app.services.dictionary import _cache as _meaning_cache
 from app.services.dictionary import all_senses, entry_for_kind, lookup_word
+from app.services import japanese_dictionary
 from app.services.flashcard_generation import is_transliteration
 from app.services.romanization import romanize_card
 from app.services.song_dictionary import (
@@ -40,6 +41,21 @@ WARM_SPACING_SECONDS = 0.6
 # (user, language) -> (built at, signature of the songs, words, songs by id)
 _built: dict[tuple[uuid.UUID, str], tuple[float, tuple, list[DictionaryWord], dict[str, SongLyrics]]] = {}
 _warming: set[str] = set()
+
+
+class KanjiResponse(BaseModel):
+    kanji: str
+    meanings: list[str]
+    # Readings borrowed from Chinese, and native ones (the part after the dot is written in kana).
+    on: list[str]
+    kun: list[str]
+    # School year it is taught in Japan (1-6), 8 for the rest of the everyday kanji; None beyond.
+    grade: int | None = None
+    strokes: int | None = None
+
+
+class KanjiListResponse(BaseModel):
+    kanji: list[KanjiResponse]
 
 
 class DictionaryWordResponse(BaseModel):
@@ -203,6 +219,16 @@ async def _warm_meanings(words: list[str], language: str) -> None:
         logger.warning("Warming dictionary meanings failed (%s)", language, exc_info=True)
     finally:
         _warming.discard(language)
+
+
+@router.get("/kanji", response_model=KanjiListResponse)
+async def kanji_of_a_word(
+    user: Annotated[User, Depends(get_current_user)],
+    text: Annotated[str, Query(min_length=1, max_length=64)],
+) -> KanjiListResponse:
+    """What each kanji in a Japanese word means and how it is read (from KANJIDIC)."""
+    found = await run_in_threadpool(japanese_dictionary.kanji_in, text)
+    return KanjiListResponse(kanji=[KanjiResponse(**item) for item in found])
 
 
 @router.get("", response_model=DictionaryResponse)

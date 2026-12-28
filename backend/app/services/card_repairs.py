@@ -293,10 +293,12 @@ def decide(card: SavedCard, then: set[str], now: tuple[str, str | None] | None, 
     return Outcome(card, meaning, form, keep_form)
 
 
-async def _todays_entry(pages: _Pages, forms: list[str], language: str) -> tuple[WordEntry | None, str | None]:
+async def _todays_entry(
+    pages: _Pages, forms: list[str], language: str, *, jisho_only: bool = False
+) -> tuple[WordEntry | None, str | None]:
     """The entry a card for this word is made from today, and the form it was found under."""
     for form in forms:
-        entry = await lookup_entry(pages, form, language)
+        entry = await lookup_entry(pages, form, language, jisho_only=jisho_only)
         if entry is not None:
             return entry, form
     return None, None
@@ -322,9 +324,10 @@ async def examine(pages: _Pages, card: SavedCard) -> Outcome:
 
         then = first_answers(next(iter(senses_then(word)), None))
     elif language == "ja":
-        # Jisho is read as it was: what it puts first today is what it put first then.
-        todays = await _todays_entry(pages, forms, language)
-        first = own_first(todays[0])
+        # The cards being repaired were made from Jisho, which is read as it was: what it
+        # puts first today is what it put first then. The card as made today comes from the
+        # server's own dictionary, further down.
+        first = own_first((await _todays_entry(pages, forms, language, jisho_only=True))[0])
         then = first_answers(first.meaning if first else None)
     else:
         for form in (word, *sung_forms(card, word)):

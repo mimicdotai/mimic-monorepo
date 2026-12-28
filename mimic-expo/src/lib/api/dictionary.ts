@@ -1,5 +1,39 @@
 import { apiFetch } from "./client";
 
+/** One kanji of a Japanese word, as KANJIDIC describes it. */
+export type KanjiInfo = {
+  kanji: string;
+  meanings: string[];
+  /** Readings borrowed from Chinese (katakana) and native ones (hiragana). */
+  on: string[];
+  kun: string[];
+  /** School year it is taught in (1-6); 8 for the other everyday kanji. */
+  grade: number | null;
+  strokes: number | null;
+};
+
+const kanjiCache = new Map<string, KanjiInfo[]>();
+const HAS_KANJI = /[\u3400-\u9fff\uf900-\ufaff]/;
+
+/** The kanji of a word, explained. Nothing is asked for a word without kanji, or on an older server. */
+export async function fetchKanji(text: string): Promise<KanjiInfo[]> {
+  if (!HAS_KANJI.test(text)) {
+    return [];
+  }
+  const known = kanjiCache.get(text);
+  if (known) {
+    return known;
+  }
+  const answer = await apiFetch<{ kanji: KanjiInfo[] }>(
+    `/dictionary/kanji?text=${encodeURIComponent(text)}`,
+  );
+  if (kanjiCache.size > 500) {
+    kanjiCache.clear();
+  }
+  kanjiCache.set(text, answer.kanji);
+  return answer.kanji;
+}
+
 export type DictionaryWord = {
   word: string;
   key: string;

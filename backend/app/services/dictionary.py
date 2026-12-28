@@ -14,8 +14,10 @@ from typing import NamedTuple
 from urllib.parse import quote, unquote
 
 import httpx
+from starlette.concurrency import run_in_threadpool
 
 from app.config import get_settings
+from app.services import japanese_dictionary
 from app.services.korean import (
     KOREAN_PARTICLES,
     NounReading,
@@ -870,7 +872,26 @@ def parse_wiktionary(payload: object, language: str, part: str | None = None) ->
     return None
 
 
-async def _lookup_japanese(client: httpx.AsyncClient, word: str) -> WordEntry | None:
+def _own_japanese(word: str) -> WordEntry | None:
+    """The word from the server's own copy of JMdict, the dictionary Jisho is built on."""
+    try:
+        found = japanese_dictionary.search(word)
+    except Exception:  # noqa: BLE001 - a broken data file must not take word look-ups down
+        logger.warning("The Japanese dictionary could not be read", exc_info=True)
+        return None
+    entry = parse_jisho(found, word) if found else None
+    if entry is None:
+        return None
+    named = tuple(replace(other, source="JMdict") for other in entry.alternatives)
+    return replace(entry, source="JMdict", alternatives=named)
+
+
+async def _lookup_japanese(client: httpx.AsyncClient, word: str, *, jisho_only: bool = False) -> WordEntry | None:
+    # Answered here when the word is in the dictionary as written. Jisho is still asked for
+    # the rest: it reads conjugated forms and slang.
+    own = None if jisho_only else await run_in_threadpool(_own_japanese, word)
+    if own is not None:
+        return own
     response = await client.get(JISHO_SEARCH_URL, params={"keyword": word}, headers=_headers())
     if response.status_code >= 500 or response.status_code == 429:
         response.raise_for_status()  # no answer, which is not "no such word": not remembered
@@ -1265,15 +1286,19 @@ def with_fixed_meaning(entry: WordEntry | None, word: str, language: str) -> Wor
     )
 
 
-async def lookup_entry(client: httpx.AsyncClient, word: str, language: str) -> WordEntry | None:
+async def lookup_entry(
+    client: httpx.AsyncClient, word: str, language: str, *, jisho_only: bool = False
+) -> WordEntry | None:
     """The entry for a word, asked of its dictionary now: nothing is remembered, and a failed
-    request is raised. ``lookup_word`` is this with a memory and without the errors."""
+    request is raised. ``lookup_word`` is this with a memory and without the errors.
+    ``jisho_only`` asks Jisho even for a Japanese word the server's own dictionary has: what
+    cards were made from before that dictionary was added."""
     if language == "zh":
         from app.services.chinese import lookup_chinese  # a local dictionary, no request made
 
         entry = lookup_chinese(word)
     elif language == "ja":
-        entry = await _lookup_japanese(client, word)
+        entry = await _lookup_japanese(client, word, jisho_only=jisho_only)
     else:
         entry = await _lookup_wiktionary(client, word, language)
     return with_fixed_meaning(entry, word, language)
