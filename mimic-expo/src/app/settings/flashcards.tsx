@@ -305,6 +305,12 @@ export default function FlashcardSettingsScreen() {
           onChange={(next) => change({ show_card_romanization: next })}
         />
         <ToggleRow
+          title="Lyric line on the question"
+          hint="The line the word came from, shown before you answer. The answer side always shows it."
+          value={settings.show_card_lyric !== false}
+          onChange={(next) => change({ show_card_lyric: next })}
+        />
+        <ToggleRow
           title="Romanisation in lyrics"
           hint="Latin letters under each lyric line, also for Chinese"
           value={settings.show_lyric_romanization === true}
