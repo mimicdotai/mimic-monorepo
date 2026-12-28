@@ -12,6 +12,7 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Flashcard, FlashcardDeck, FlashcardReview, User
+from app.services import fsrs
 from app.services.flashcard_settings import limit_queue, load_settings
 
 SRSState = Literal["new", "learning", "review", "mastered"]
@@ -39,6 +40,8 @@ class Steps:
     hard_seconds: int = LEARNING_HARD_SECONDS
     good_seconds: int = LEARNING_GOOD_SECONDS
     easy_days: float = EASY_INTERVAL_DAYS
+    # The chance of recalling a card that its next review is timed for.
+    retention: float = fsrs.DEFAULT_RETENTION
 
 
 def steps_from(settings) -> Steps:
@@ -50,6 +53,7 @@ def steps_from(settings) -> Steps:
         hard_seconds=max(again, min(good, round(good * 0.6))),
         good_seconds=good,
         easy_days=float(settings.easy_interval_days),
+        retention=settings.desired_retention / 100,
     )
 
 
@@ -557,6 +561,7 @@ async def reset_deck(
         card.interval_seconds = None
         card.interval_days = 0.0
         card.ease_factor = 2.5
+        card.stability = card.difficulty = None
         card.review_count = 0
         card.lapse_count = 0
         card.last_reviewed_at = None
@@ -639,44 +644,42 @@ def _graduate_to_review(*, rating: ReviewRating, ease_factor: float, now: dateti
     return srs_state, _due_in_days(now, interval_days), None, interval_days, ease_factor
 
 
-def _schedule_review(
-    *,
-    rating: ReviewRating,
-    ease_factor: float,
-    interval_days: float,
-    now: datetime,
-) -> tuple[SRSState, datetime, int | None, float, float]:
-    """The next interval of a card in day-based review, the way Anki's SM-2 schedule works.
-
-    Hard grows the interval by 1.2 and lowers the ease; Good multiplies it by the ease; Easy
-    multiplies it by the ease and a 1.3 bonus and raises the ease. Intervals are whole days,
-    each answer gives at least a day more than the one below it, and there is no upper limit:
-    1 day, 3 days, 8 days, 20 days, 50 days, and so on for a card always rated Good.
-    """
-    if rating == "again":
-        return (
-            "learning",
-            now + timedelta(seconds=_steps().again_seconds),
-            _steps().again_seconds,
-            0.0,
-            max(MINIMUM_EASE, ease_factor - 0.2),
-        )
-
-    current = max(1, int(round(interval_days)))
-    hard = max(current + 1, round(current * 1.2))
-    good = max(hard + 1, round(current * ease_factor))
-    easy = max(good + 1, round(current * ease_factor * 1.3))
-    if rating == "hard":
-        next_interval = float(hard)
-        ease_factor = max(MINIMUM_EASE, ease_factor - 0.15)
-    elif rating == "good":
-        next_interval = float(good)
+def _memory_after(card: Flashcard, rating: ReviewRating, now: datetime) -> tuple[float, float]:
+    """The card's (stability, difficulty) once this answer is counted."""
+    if card.stability is None or card.difficulty is None:
+        if card.srs_state not in {"review", "mastered"}:
+            # A card's first showing offers only "Again" and "Easy", so Easy there means
+            # "I knew it", not "trivially easy": it starts as a card that was known, not as
+            # one that will hardly ever need reviewing.
+            return fsrs.initial("good" if rating == "easy" and card.srs_state == "new" else rating)
+        # Scheduled before the memory model: start from what the old schedule knew.
+        stability, difficulty = fsrs.from_old_schedule(max(card.interval_days, 1.0), card.ease_factor)
     else:
-        next_interval = float(easy)
-        ease_factor = ease_factor + 0.15
+        stability, difficulty = card.stability, card.difficulty
+    # Counted in the learner's calendar days, as the schedule is: a card answered late one
+    # evening and again the next morning was seen a day apart.
+    if card.last_reviewed_at:
+        elapsed = (local_day(now) - local_day(card.last_reviewed_at)).days
+    else:
+        elapsed = round(card.interval_days)
+    return fsrs.after_answer(stability, difficulty, max(0, elapsed), rating)
 
+
+def _schedule_review(card: Flashcard, *, rating: ReviewRating, now: datetime) -> tuple[SRSState, datetime, int | None, float]:
+    """The next interval of a card in day-based review: the days until the chance of
+    recalling it falls to the learner's target, given how well it is remembered after this
+    answer. A card recalled late, when it was nearly forgotten, earns a longer wait than one
+    recalled early; a hard card earns less than an easy one. Each answer gives at least a
+    day more than the one below it."""
+    days = {
+        answer: fsrs.interval_days(_memory_after(card, answer, now)[0], _steps().retention)
+        for answer in ("hard", "good", "easy")
+    }
+    days["good"] = max(days["good"], days["hard"] + 1)
+    days["easy"] = max(days["easy"], days["good"] + 1)
+    next_interval = float(days[rating])
     srs_state: SRSState = "mastered" if next_interval >= MASTERED_INTERVAL_DAYS else "review"
-    return srs_state, _due_in_days(now, next_interval), None, next_interval, ease_factor
+    return srs_state, _due_in_days(now, next_interval), None, next_interval
 
 
 RATINGS: tuple[ReviewRating, ...] = ("again", "hard", "good", "easy")
@@ -693,6 +696,9 @@ def preview_labels(card: Flashcard, *, now: datetime | None = None) -> dict[str,
             interval_seconds=card.interval_seconds,
             interval_days=card.interval_days,
             ease_factor=card.ease_factor,
+            stability=card.stability,
+            difficulty=card.difficulty,
+            last_reviewed_at=card.last_reviewed_at,
             review_count=card.review_count,
             lapse_count=card.lapse_count,
             reps_completed=card.reps_completed,
@@ -710,6 +716,7 @@ def apply_review(card: Flashcard, *, rating: ReviewRating, now: datetime | None 
     due_at: datetime
     interval_seconds: int | None
     interval_days: float
+    stability, difficulty = _memory_after(card, rating, now)
 
     if card.srs_state == "new":
         if rating == "easy":
@@ -741,12 +748,7 @@ def apply_review(card: Flashcard, *, rating: ReviewRating, now: datetime | None 
             interval_days = 0.0
             ease_factor = max(MINIMUM_EASE, ease_factor - 0.2)
         else:
-            srs_state, due_at, interval_seconds, interval_days, ease_factor = _schedule_review(
-                rating=rating,
-                ease_factor=ease_factor,
-                interval_days=max(card.interval_days, 1.0),
-                now=now,
-            )
+            srs_state, due_at, interval_seconds, interval_days = _schedule_review(card, rating=rating, now=now)
     else:
         srs_state, due_at, interval_seconds, interval_days = _schedule_learning(rating=rating, now=now)
 
@@ -755,6 +757,7 @@ def apply_review(card: Flashcard, *, rating: ReviewRating, now: datetime | None 
     card.interval_seconds = interval_seconds
     card.interval_days = interval_days
     card.ease_factor = ease_factor
+    card.stability, card.difficulty = stability, difficulty
     card.review_count += 1
     card.last_reviewed_at = now
     card.last_rating = rating

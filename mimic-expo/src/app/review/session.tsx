@@ -133,6 +133,8 @@ export default function ReviewSessionScreen() {
   useEffect(() => {
     if (
       !studySettings.autoplay_pronunciation ||
+      // Reversed, hearing the word is the answer.
+      studySettings.reverse_cards === true ||
       !currentCard ||
       phase !== "front" ||
       spokenCardRef.current === currentCard.id
@@ -142,7 +144,7 @@ export default function ReviewSessionScreen() {
     spokenCardRef.current = currentCard.id;
     speakText(currentCard.front_word, currentCard.language).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentCardId, phase, studySettings.autoplay_pronunciation]);
+  }, [currentCardId, phase, studySettings.autoplay_pronunciation, studySettings.reverse_cards]);
 
   const ratedLabelsRef = useRef(new Map<string, Partial<Record<ReviewRating, string>>>());
 
@@ -523,7 +525,7 @@ export default function ReviewSessionScreen() {
                     className="mx-4 mb-3 border border-white px-4 py-3 text-[17px] text-white"
                     value={typedAnswer}
                     onChangeText={setTypedAnswer}
-                    placeholder="Type the meaning"
+                    placeholder={studySettings.reverse_cards ? "Type the word" : "Type the meaning"}
                     placeholderTextColor="#666666"
                     autoCapitalize="none"
                     autoCorrect={false}

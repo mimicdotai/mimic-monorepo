@@ -62,6 +62,8 @@ export function ReviewCardContent({
   const settings = useFlashcardSettings();
   const romanization = settings.show_card_romanization !== false ? (card.romanization ?? null) : null;
   const isWord = selectionType === "word";
+  // Reversed: the question is the meaning and the learner recalls the word.
+  const reversed = settings.reverse_cards === true;
   const showLyric = settings.show_card_lyric === true;
   // Saved with the other card settings, so it holds for every card until it is switched back.
   const setShowLyric = (next: boolean) => {
@@ -84,6 +86,44 @@ export function ReviewCardContent({
     ) : null;
 
   const lyricLabel = card.source?.spotify_track_id === "mimic.sentence" ? "Example" : "From lyrics";
+
+  if (side === "front" && reversed) {
+    // Nothing here may give the word away: no reading, no lyric line, no audio.
+    return (
+      <View className="items-center px-2">
+        <View className="mb-8 h-16 w-16 items-center justify-center rounded-full border border-[#222222] opacity-40">
+          <FontAwesome5 name="volume-mute" size={20} color="#888888" />
+        </View>
+
+        <Text className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[#888888]">
+          {isWord ? "What is the word for" : "How do you say"}
+        </Text>
+
+        <Text
+          className={`text-center font-bold text-white ${
+            card.meaning.length > 70
+              ? "text-[20px] leading-7"
+              : card.meaning.length > 30
+                ? "text-[26px] leading-9"
+                : "text-[36px]"
+          }`}
+        >
+          {card.meaning}
+        </Text>
+
+        {isWord && card.example_translation ? (
+          <View className="mt-10 w-full border-t border-[#333333] pt-8">
+            <Text className="mb-2 text-center text-[11px] font-bold uppercase tracking-wide text-[#888888]">
+              As in
+            </Text>
+            <Text className="text-center text-[16px] leading-7 text-[#cccccc]">
+              {card.example_translation}
+            </Text>
+          </View>
+        ) : null}
+      </View>
+    );
+  }
 
   if (side === "front") {
     return (
@@ -171,35 +211,67 @@ export function ReviewCardContent({
       </Pressable>
 
       {typedAnswer !== undefined ? (
-        <TypedAnswerResult typed={typedAnswer} meaning={card.meaning} />
+        <TypedAnswerResult
+          typed={typedAnswer}
+          // Reversed, the word is the answer; it may be typed in its own script, as its
+          // reading or in Latin letters.
+          meaning={
+            reversed
+              ? [card.front_word, card.reading, card.romanization].filter(Boolean).join(", ")
+              : card.meaning
+          }
+        />
       ) : null}
 
       <Text className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[#888888]">
         Answer
       </Text>
 
-      {/* Long dictionary meanings get smaller type so the card stays readable. */}
-      <Text
-        className={`text-center font-bold text-white ${
-          card.meaning.length > 70
-            ? "text-[20px] leading-7"
-            : card.meaning.length > 30
-              ? "text-[26px] leading-9"
-              : "text-[36px]"
-        }`}
-      >
-        {card.meaning}
-      </Text>
+      {reversed ? (
+        <>
+          <Text
+            className={`text-center font-bold text-white ${
+              isWord ? "text-[40px]" : "text-[24px] leading-9"
+            }`}
+          >
+            {card.front_word}
+          </Text>
+          {isWord && readingLabel ? (
+            <Text className="mt-3 text-center text-[18px] text-[#888888]">{readingLabel}</Text>
+          ) : null}
+          {romanization ? (
+            <Text className="mt-1 text-center text-[14px] italic text-[#aaaaaa]">{romanization}</Text>
+          ) : null}
+          <Text className="mt-4 text-center text-[20px] font-bold leading-7 text-white">
+            {card.meaning}
+          </Text>
+        </>
+      ) : (
+        <>
+          {/* Long dictionary meanings get smaller type so the card stays readable. */}
+          <Text
+            className={`text-center font-bold text-white ${
+              card.meaning.length > 70
+                ? "text-[20px] leading-7"
+                : card.meaning.length > 30
+                  ? "text-[26px] leading-9"
+                  : "text-[36px]"
+            }`}
+          >
+            {card.meaning}
+          </Text>
 
-      <Text className="mt-4 text-center text-[22px] font-bold text-white">
-        {card.front_word}
-      </Text>
-      {isWord && readingLabel ? (
-        <Text className="mt-2 text-center text-[16px] text-[#888888]">{readingLabel}</Text>
-      ) : null}
-      {romanization ? (
-        <Text className="mt-1 text-center text-[14px] italic text-[#aaaaaa]">{romanization}</Text>
-      ) : null}
+          <Text className="mt-4 text-center text-[22px] font-bold text-white">
+            {card.front_word}
+          </Text>
+          {isWord && readingLabel ? (
+            <Text className="mt-2 text-center text-[16px] text-[#888888]">{readingLabel}</Text>
+          ) : null}
+          {romanization ? (
+            <Text className="mt-1 text-center text-[14px] italic text-[#aaaaaa]">{romanization}</Text>
+          ) : null}
+        </>
+      )}
 
       <View className="mt-10 w-full border-t border-[#333333] pt-8">
         <CardLyricLine

@@ -45,7 +45,7 @@ def test_intervals_grow_until_the_card_is_completed() -> None:
 
     intervals = []
     while card.srs_state != "mastered":
-        apply_review(card, rating="good", now=NOW)
+        apply_review(card, rating="good", now=card.due_at)
         intervals.append(card.interval_days)
         assert len(intervals) < 10
     assert intervals == sorted(intervals)
@@ -139,13 +139,67 @@ def test_cards_rated_again_stay_in_todays_queue() -> None:
 
 def test_a_card_always_rated_good_comes_back_further_and_further_apart() -> None:
     card = _card()
-    apply_review(card, rating="good", now=NOW)
+    apply_review(card, rating="again", now=NOW)
     apply_review(card, rating="good", now=NOW)
     intervals = [card.interval_days]
     for _ in range(5):
-        apply_review(card, rating="good", now=NOW)
+        apply_review(card, rating="good", now=card.due_at)  # answered on the day it is due
         intervals.append(card.interval_days)
-    assert intervals == [1.0, 3.0, 8.0, 20.0, 50.0, 125.0]  # the ease of 2.5 each time
+    assert intervals[0] == 1.0  # "Tomorrow"
+    assert all(later > earlier for earlier, later in zip(intervals, intervals[1:]))
+    assert intervals[-1] > 30
+
+
+def test_a_card_recalled_late_earns_a_longer_wait_than_one_recalled_on_time() -> None:
+    def wait_after(days_late: int) -> float:
+        card = _card()
+        apply_review(card, rating="easy", now=NOW)
+        apply_review(card, rating="good", now=card.due_at + timedelta(days=days_late))
+        return card.interval_days
+
+    assert wait_after(10) > wait_after(0)
+
+
+def test_a_card_that_was_forgotten_comes_back_sooner_afterwards() -> None:
+    def third_wait(forgot: bool) -> float:
+        card = _card()
+        apply_review(card, rating="easy", now=NOW)
+        apply_review(card, rating="good", now=card.due_at)
+        when = card.due_at
+        if forgot:
+            apply_review(card, rating="again", now=when)
+            apply_review(card, rating="good", now=when)
+            when = card.due_at
+        apply_review(card, rating="good", now=when)
+        return card.interval_days
+
+    assert third_wait(forgot=True) < third_wait(forgot=False)
+
+
+def test_a_higher_target_brings_cards_back_sooner() -> None:
+    from app.services.flashcard_settings import FlashcardSettings
+    from app.services.flashcard_srs import Steps, steps_from, use_steps
+
+    def wait(target: int) -> float:
+        use_steps(steps_from(FlashcardSettings(desired_retention=target)))
+        card = _card()
+        apply_review(card, rating="easy", now=NOW)
+        apply_review(card, rating="good", now=card.due_at)
+        return card.interval_days
+
+    try:
+        assert wait(95) < wait(90) < wait(80)
+    finally:
+        use_steps(Steps())
+
+
+def test_a_card_from_the_old_schedule_carries_on_from_its_interval() -> None:
+    card = _card()
+    card.srs_state, card.interval_days, card.review_count = "review", 20.0, 6
+    card.last_reviewed_at = NOW - timedelta(days=20)
+    apply_review(card, rating="good", now=NOW)
+    assert card.stability is not None and card.difficulty is not None
+    assert 30 <= card.interval_days <= 120  # the old rule gave 50
 
 
 def test_each_answer_gives_a_longer_wait_than_the_one_below_it() -> None:
@@ -153,9 +207,10 @@ def test_each_answer_gives_a_longer_wait_than_the_one_below_it() -> None:
     for rating in ("hard", "good", "easy"):
         card = _card()
         card.srs_state, card.interval_days = "review", 1.0
+        card.last_reviewed_at = NOW - timedelta(days=1)
         apply_review(card, rating=rating, now=NOW)
         waits.append(card.interval_days)
-    assert waits == [2.0, 3.0, 4.0]
+    assert waits[0] < waits[1] < waits[2]
 
 
 def test_a_card_comes_back_at_the_start_of_its_day_not_at_the_same_hour() -> None:
@@ -172,8 +227,19 @@ def test_the_rating_buttons_show_what_each_answer_would_do_to_this_card() -> Non
     card = _card()
     assert preview_labels(card, now=NOW) == {"again": "<1min", "hard": "<6min", "good": "<10min", "easy": "4d"}
     card.srs_state, card.interval_days = "review", 8.0
-    assert preview_labels(card, now=NOW) == {"again": "<1min", "hard": "10d", "good": "20d", "easy": "26d"}
-    assert (card.srs_state, card.interval_days) == ("review", 8.0)  # only a preview
+    card.last_reviewed_at = NOW - timedelta(days=8)
+    labels = preview_labels(card, now=NOW)
+    assert labels["again"] == "<1min"
+    card.srs_state = "review"
+    waits = []
+    for answer in ("hard", "good", "easy"):
+        copy = _card()
+        copy.srs_state, copy.interval_days, copy.last_reviewed_at = "review", 8.0, card.last_reviewed_at
+        apply_review(copy, rating=answer, now=NOW)
+        waits.append(copy.interval_days)
+    assert 8 < waits[0] < waits[1] < waits[2]
+    assert labels["hard"] == f"{int(waits[0])}d"
+    assert (card.srs_state, card.interval_days, card.stability) == ("review", 8.0, None)  # only a preview
 
 
 def test_good_on_a_card_that_came_back_sends_it_to_tomorrow() -> None:
