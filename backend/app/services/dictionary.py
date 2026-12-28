@@ -238,6 +238,23 @@ def distinct_senses(meanings: list[str]) -> str:
     return "; ".join(kept[:MAX_PAGE_SENSES])
 
 
+def same_word_meanings(entry: WordEntry, word: str, language: str) -> list[str]:
+    """The meanings of the entry's own word, without those of other words written the same.
+
+    "når" is "when", and also a form of "nå" (to reach), which is another word and left
+    out. The dictionary's own entry for the word, kept beside a meaning checked by hand,
+    is the same word and stays. A Japanese or Chinese dictionary lists each word written
+    this way as an entry of its own, so only the first is the word."""
+    if language in ("ja", "zh"):
+        return [entry.meaning]
+
+    def base(each: WordEntry) -> str:
+        # A word that is its own dictionary form may say so or leave it unsaid.
+        return (each.dictionary_form or word).lower()
+
+    return [each.meaning for each in (entry, *entry.alternatives) if each is entry or base(each) == base(entry)]
+
+
 def first_sense(meaning: str) -> str:
     """Senses are joined with "; " - keep the first ("to go, to move; to proceed" -> "to go, to move")."""
     first = meaning.split("; ", 1)[0].strip() or meaning.strip()

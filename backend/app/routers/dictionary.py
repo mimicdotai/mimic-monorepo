@@ -15,9 +15,14 @@ from app.data.supported_languages import validate_language_code
 from app.db.models import User, WordType
 from app.db.models.flashcard import Flashcard
 from app.db.session import async_session_factory, get_session
-from app.services.dictionary import _cache as _meaning_cache
-from app.services.dictionary import distinct_senses, entry_for_kind, lookup_word
 from app.services import japanese_dictionary
+from app.services.dictionary import _cache as _meaning_cache
+from app.services.dictionary import (
+    distinct_senses,
+    entry_for_kind,
+    lookup_word,
+    same_word_meanings,
+)
 from app.services.flashcard_generation import is_transliteration
 from app.services.romanization import romanize_card
 from app.services.song_dictionary import (
@@ -28,7 +33,12 @@ from app.services.song_dictionary import (
 )
 from app.services.tracks import list_user_tracks_with_lyrics
 from app.services.translation import translate_texts
-from app.services.word_meanings import ai_meanings_enabled, fill_meanings, is_form_pointer, stored_meanings
+from app.services.word_meanings import (
+    ai_meanings_enabled,
+    fill_meanings,
+    is_form_pointer,
+    stored_meanings,
+)
 
 router = APIRouter(prefix="/dictionary", tags=["dictionary"])
 logger = logging.getLogger(__name__)
@@ -170,7 +180,7 @@ async def _fill_from_model(words: list[str], language: str) -> None:
     try:
         async with async_session_factory() as session:
             await fill_meanings(session, language, words)
-    except Exception:  # noqa: BLE001 - the list works with translated meanings meanwhile
+    except Exception:
         logger.warning("Filling word meanings failed (%s)", language, exc_info=True)
     finally:
         _filling.discard(language)
@@ -215,7 +225,7 @@ async def _warm_meanings(words: list[str], language: str) -> None:
         for word in words:
             await lookup_word(word, language)
             await asyncio.sleep(WARM_SPACING_SECONDS)
-    except Exception:  # noqa: BLE001 - the list works without meanings
+    except Exception:
         logger.warning("Warming dictionary meanings failed (%s)", language, exc_info=True)
     finally:
         _warming.discard(language)
@@ -302,8 +312,8 @@ async def get_dictionary_word(
             looked_up = entry_for_kind(looked_up, entry.kind)
         usable = looked_up is not None and not is_form_pointer(looked_up.meaning)
         if usable:
-            # Words written the same are different words: each one's senses are listed.
-            meaning = distinct_senses([each.meaning for each in (looked_up, *looked_up.alternatives)])
+            # Every sense of this word, and none of another word written the same.
+            meaning = distinct_senses(same_word_meanings(looked_up, entry.word, chosen))
         else:
             meaning = _known_meaning(entry, chosen, cards)
     found_in = [
