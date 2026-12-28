@@ -29,7 +29,7 @@ export type FlashcardSettings = {
   show_line_buttons?: boolean;
   /** The word in Latin letters on cards. Missing on older servers (shown). */
   show_card_romanization?: boolean;
-  /** The lyric line on a card's question side. Missing on older servers (shown). */
+  /** The lyric line on a card's question side. Hidden unless turned on. */
   show_card_lyric?: boolean;
   /** The line in Latin letters under each lyric line. Missing on older servers (hidden). */
   show_lyric_romanization?: boolean;
@@ -52,7 +52,7 @@ export const DEFAULT_FLASHCARD_SETTINGS: FlashcardSettings = {
   highlight_known_words: false,
   show_line_buttons: true,
   show_card_romanization: true,
-  show_card_lyric: true,
+  show_card_lyric: false,
   show_lyric_romanization: false,
 };
 
