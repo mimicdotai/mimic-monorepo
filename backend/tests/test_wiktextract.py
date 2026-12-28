@@ -297,3 +297,29 @@ def test_a_form_that_gives_the_other_words_meaning_has_that_meaning():
     )
     assert entry.meaning == "to be"
     assert entry.dictionary_form == "være"
+
+
+def test_a_contraction_has_the_meaning_written_after_its_two_words():
+    def contraction(word, gloss, base):
+        return _read(
+            _entry(
+                word, "contraction", {"glosses": [gloss], "alt_of": [{"word": base}]}
+            )
+        )
+
+    assert (
+        contraction(
+            "vom", "contraction of von + dem, literally “from the, of the”", "von"
+        ).meaning
+        == "from the, of the"
+    )
+    assert (
+        contraction("im", "contraction of in + dem; in the", "in").meaning == "in the"
+    )
+    # A word of its own, not a form of the first of the two to learn in its place.
+    assert (
+        contraction(
+            "al", "contraction of a + el, literally “at the, to the”", "a"
+        ).dictionary_form
+        is None
+    )

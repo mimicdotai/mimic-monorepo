@@ -111,6 +111,12 @@ _DESCRIBED = re.compile(
 _QUOTED_MEANING = re.compile(r"^\s*\((?P<reading>[^()“”]*,\s*)?“(?P<meaning>[^“”]+)”\)")
 
 
+_CONTRACTION = re.compile(
+    r"^(?P<what>contraction of [^,;:]+?)(?:(?:,\s*literally|[;:])\s*(?P<meaning>.+))?$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
 def _mention(word: str, code: str) -> str:
     shown = html.escape(word)
     page = quote(_STRESS.sub("", word).replace(" ", "_"), safe="")
@@ -129,6 +135,17 @@ def _definition(sense: dict, text: str, code: str) -> str:
         found = re.search(rf"\bof {re.escape(word)}(?=$|[\s:;,.(])", text)
         if found:
             before, after = text[: found.start()], text[found.end() :]
+            joined = _CONTRACTION.match(text)
+            if joined and joined.end("what") >= found.end():
+                # "contraction of von + dem, literally “from the, of the”": both words are
+                # the description, and what follows them is the meaning.
+                rest = html.escape(text[found.end() : joined.end("what")])
+                meaning = (joined.group("meaning") or "").strip(' “”"')
+                return (
+                    '<span class="form-of-definition use-with-mention">'
+                    f"{html.escape(before)} of {_mention(word, code)}{rest}</span>"
+                    + (f": {html.escape(meaning)}" if meaning else "")
+                )
             # "present of være (“to be”)": the other word's meaning, marked as the page marks it.
             quoted = _QUOTED_MEANING.match(after)
             meaning = ""
