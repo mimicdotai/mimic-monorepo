@@ -62,7 +62,7 @@ export function ReviewCardContent({
   const settings = useFlashcardSettings();
   const romanization = settings.show_card_romanization !== false ? (card.romanization ?? null) : null;
   const isWord = selectionType === "word";
-  const showLyric = settings.show_card_lyric !== false;
+  const showLyric = settings.show_card_lyric === true;
   // Saved with the other card settings, so it holds for every card until it is switched back.
   const setShowLyric = (next: boolean) => {
     updateFlashcardSettings({ ...settings, show_card_lyric: next }).catch(() => {});

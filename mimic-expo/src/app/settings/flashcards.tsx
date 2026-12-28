@@ -307,7 +307,7 @@ export default function FlashcardSettingsScreen() {
         <ToggleRow
           title="Lyric line on the question"
           hint="The line the word came from, shown before you answer. The answer side always shows it."
-          value={settings.show_card_lyric !== false}
+          value={settings.show_card_lyric === true}
           onChange={(next) => change({ show_card_lyric: next })}
         />
         <ToggleRow

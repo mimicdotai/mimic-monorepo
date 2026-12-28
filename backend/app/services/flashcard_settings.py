@@ -42,9 +42,9 @@ class FlashcardSettings(BaseModel):
     # On cards, the word in Latin letters (romaji, ...) under its reading, for languages
     # written in another script.
     show_card_romanization: bool = True
-    # On the question side of a card, the lyric line the word came from. A learner who finds
-    # it gives the answer away hides it; the answer side always shows it.
-    show_card_lyric: bool = True
+    # On the question side of a card, the lyric line the word came from. It can give the
+    # answer away, so it is off unless the learner turns it on; the answer side always shows it.
+    show_card_lyric: bool = False
     # The same under each line of a song's lyrics. Off unless the learner turns it on.
     show_lyric_romanization: bool = False
 
