@@ -5,6 +5,7 @@ import { Pressable, Text, View } from "react-native";
 import { gradeTypedAnswer } from "../../lib/flashcards/checkAnswer";
 import { useCardMoment, useLineEnd } from "../../lib/lyrics/useLyricTimings";
 import { CardLineNote, CardLyricLine } from "../flashcards/CardLyricLine";
+import { KanjiBreakdown } from "../flashcards/KanjiBreakdown";
 import { LineClipControls } from "../track/LineClipControls";
 import type { FlashcardSelectionType, ReviewQueueCard } from "../../lib/api/flashcards";
 
@@ -286,6 +287,7 @@ export function ReviewCardContent({
         <CardLineNote notes={card.notes} />
         {playInSong}
       </View>
+      {isWord ? <KanjiBreakdown word={card.front_word} language={card.language} /> : null}
     </View>
   );
 }

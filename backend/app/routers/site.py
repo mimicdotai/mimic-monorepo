@@ -428,10 +428,17 @@ belong to their writers and publishers. Mimic does not claim any rights in them.
 database.</li>
 <li><strong>Translations</strong>: made by machine, with DeepL or MyMemory. They are a study
 aid and may be wrong.</li>
-<li><strong>Word meanings and word types</strong>: <a href="https://jisho.org">Jisho</a>
-for Japanese, <a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict">CC-CEDICT</a>
+<li><strong>Word meanings and word types</strong>:
+<a href="https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project">JMdict</a>,
+<a href="https://www.edrdg.org/wiki/index.php/KANJIDIC_Project">KANJIDIC</a> and
+<a href="https://jisho.org">Jisho</a> for Japanese,
+<a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict">CC-CEDICT</a>
 for Chinese, and <a href="https://en.wiktionary.org">Wiktionary</a> for other languages.
-Wiktionary and CC-CEDICT text is used under the
+JMdict and KANJIDIC are the property of the
+<a href="https://www.edrdg.org/">Electronic Dictionary Research and Development Group</a>
+and are used in conformance with the Group's
+<a href="https://www.edrdg.org/edrdg/licence.html">licence</a>. They, Wiktionary and
+CC-CEDICT text are used under the
 <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a> licence.</li>
 <li><strong>Music</strong>: played by YouTube, Apple Music or Spotify with your own account.
 Mimic stores no music.</li>

@@ -12,6 +12,8 @@ RUN uv sync --frozen --no-dev --no-install-project
 
 COPY . .
 RUN uv sync --frozen --no-dev
+# Unpack the Japanese dictionary now, so the first word looked up does not wait for it.
+RUN .venv/bin/python -m app.services.japanese_dictionary
 
 
 FROM python:3.12-slim-bookworm AS runtime

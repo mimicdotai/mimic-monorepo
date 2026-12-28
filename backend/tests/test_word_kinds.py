@@ -332,4 +332,5 @@ def test_a_dictionary_that_does_not_answer_is_not_taken_for_no_such_word() -> No
             return httpx.Response(502, request=httpx.Request("GET", url))
 
     with pytest.raises(httpx.HTTPStatusError):
-        asyncio.run(dictionary.lookup_entry(Down(), "猫", "ja"))
+        # A form the server's own dictionary does not list, so Jisho is asked.
+        asyncio.run(dictionary.lookup_entry(Down(), "食べました", "ja"))
