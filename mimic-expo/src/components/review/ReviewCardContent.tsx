@@ -1,4 +1,4 @@
-import { useFlashcardSettings } from "../../lib/api/account";
+import { updateFlashcardSettings, useFlashcardSettings } from "../../lib/api/account";
 import { FontAwesome5 } from "@expo/vector-icons";
 import { Pressable, Text, View } from "react-native";
 
@@ -62,6 +62,11 @@ export function ReviewCardContent({
   const settings = useFlashcardSettings();
   const romanization = settings.show_card_romanization !== false ? (card.romanization ?? null) : null;
   const isWord = selectionType === "word";
+  const showLyric = settings.show_card_lyric !== false;
+  // Saved with the other card settings, so it holds for every card until it is switched back.
+  const setShowLyric = (next: boolean) => {
+    updateFlashcardSettings({ ...settings, show_card_lyric: next }).catch(() => {});
+  };
   const startMs = useCardMoment({
     spotifyTrackId: card.source?.spotify_track_id,
     exampleLyric: card.example_lyric,
@@ -77,6 +82,8 @@ export function ReviewCardContent({
         spoken={{ text: card.example_lyric, language: card.language }}
       />
     ) : null;
+
+  const lyricLabel = card.source?.spotify_track_id === "mimic.sentence" ? "Example" : "From lyrics";
 
   if (side === "front") {
     return (
@@ -109,15 +116,44 @@ export function ReviewCardContent({
         ) : null}
 
         <View className="mt-10 w-full border-t border-[#333333] pt-8">
-          <Text className="mb-2 text-center text-[11px] font-bold uppercase tracking-wide text-[#888888]">
-            {card.source?.spotify_track_id === "mimic.sentence" ? "Example" : "From lyrics"}
-          </Text>
-          <CardLyricLine
-            className="text-center text-[18px] leading-8 text-white"
-            lyric={card.example_lyric}
-            frontWord={card.front_word}
-            language={card.language}
-          />
+          {showLyric ? (
+            <>
+              <View className="mb-2 flex-row items-center justify-center">
+                <Text className="text-[11px] font-bold uppercase tracking-wide text-[#888888]">
+                  {lyricLabel}
+                </Text>
+                <Pressable
+                  accessibilityLabel="Hide the lyric line on questions"
+                  className="ml-3 flex-row items-center border border-[#333333] px-2 py-1 active:opacity-70"
+                  hitSlop={10}
+                  onPress={() => setShowLyric(false)}
+                >
+                  <FontAwesome5 name="eye-slash" size={10} color="#888888" />
+                  <Text className="ml-1.5 text-[11px] font-bold uppercase tracking-wide text-[#888888]">
+                    Remove
+                  </Text>
+                </Pressable>
+              </View>
+              <CardLyricLine
+                className="text-center text-[18px] leading-8 text-white"
+                lyric={card.example_lyric}
+                frontWord={card.front_word}
+                language={card.language}
+              />
+            </>
+          ) : (
+            <Pressable
+              accessibilityLabel="Show the lyric line on questions"
+              className="flex-row items-center justify-center self-center border border-[#333333] px-3 py-2 active:opacity-70"
+              hitSlop={8}
+              onPress={() => setShowLyric(true)}
+            >
+              <FontAwesome5 name="eye" size={11} color="#888888" />
+              <Text className="ml-2 text-[11px] font-bold uppercase tracking-wide text-[#888888]">
+                {lyricLabel === "Example" ? "Show example" : "Show lyric line"}
+              </Text>
+            </Pressable>
+          )}
           {playInSong}
         </View>
       </View>
