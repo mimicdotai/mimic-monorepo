@@ -52,6 +52,10 @@ class Flashcard(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     interval_seconds: Mapped[int | None] = mapped_column(Integer)
     interval_days: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     ease_factor: Mapped[float] = mapped_column(Float, default=2.5, nullable=False)
+    # How well the card is remembered (see services/fsrs.py). Empty until its first answer
+    # under that model.
+    stability: Mapped[float | None] = mapped_column(Float)
+    difficulty: Mapped[float | None] = mapped_column(Float)
     review_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     lapse_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     last_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

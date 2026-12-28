@@ -305,6 +305,12 @@ export default function FlashcardSettingsScreen() {
           onChange={(next) => change({ show_card_romanization: next })}
         />
         <ToggleRow
+          title="Reverse cards"
+          hint="The question shows the meaning and you recall the word. Harder, and better for speaking."
+          value={settings.reverse_cards === true}
+          onChange={(next) => change({ reverse_cards: next })}
+        />
+        <ToggleRow
           title="Lyric line on the question"
           hint="The line the word came from, shown before you answer. The answer side always shows it."
           value={settings.show_card_lyric === true}
@@ -391,6 +397,15 @@ export default function FlashcardSettingsScreen() {
           min={settings.learning_again_minutes ?? 1}
           max={120}
           onChange={(next) => change({ learning_good_minutes: next })}
+        />
+        <StepperRow
+          title="Target recall"
+          hint="Reviews are timed so you still know about this many cards in 100 when they come back. Higher means more reviews."
+          value={settings.desired_retention ?? 90}
+          step={1}
+          min={75}
+          max={97}
+          onChange={(next) => change({ desired_retention: next })}
         />
         <StepperRow
           title="Easy interval"

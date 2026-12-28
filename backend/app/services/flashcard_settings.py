@@ -16,6 +16,9 @@ class FlashcardSettings(BaseModel):
     learning_again_minutes: int = Field(default=1, ge=1, le=60)
     learning_good_minutes: int = Field(default=10, ge=1, le=1440)
     easy_interval_days: int = Field(default=4, ge=1, le=30)
+    # The chance, in percent, of recalling a card that its next review is timed for. Higher
+    # means shorter waits and more reviews.
+    desired_retention: int = Field(default=90, ge=75, le=97)
 
     @field_validator("deck_new_per_day")
     @classmethod
@@ -45,6 +48,8 @@ class FlashcardSettings(BaseModel):
     # On the question side of a card, the lyric line the word came from. It can give the
     # answer away, so it is off unless the learner turns it on; the answer side always shows it.
     show_card_lyric: bool = False
+    # Ask for the word from its meaning: the question shows the meaning, the answer the word.
+    reverse_cards: bool = False
     # The same under each line of a song's lyrics. Off unless the learner turns it on.
     show_lyric_romanization: bool = False
 
