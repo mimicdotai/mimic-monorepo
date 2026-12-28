@@ -433,7 +433,9 @@ aid and may be wrong.</li>
 <a href="https://www.edrdg.org/wiki/index.php/KANJIDIC_Project">KANJIDIC</a> and
 <a href="https://jisho.org">Jisho</a> for Japanese,
 <a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict">CC-CEDICT</a>
-for Chinese, and <a href="https://en.wiktionary.org">Wiktionary</a> for other languages.
+for Chinese, and <a href="https://en.wiktionary.org">Wiktionary</a> for other languages,
+partly from the machine-readable edition made by
+<a href="https://kaikki.org">Wiktextract</a> (Tatu Ylonen).
 JMdict and KANJIDIC are the property of the
 <a href="https://www.edrdg.org/">Electronic Dictionary Research and Development Group</a>
 and are used in conformance with the Group's

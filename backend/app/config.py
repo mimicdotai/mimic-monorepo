@@ -95,6 +95,10 @@ class Settings(BaseSettings):
     openai_tts_model: str = "tts-1"
     openai_tts_voice: str = "nova"
     openai_request_timeout_seconds: int = 60
+    # Answer words from the server's own copy of Wiktionary, loading a language's file into
+    # the database the first time a word of that language is looked up. Off: Wiktionary is
+    # asked for every word, as before.
+    local_wiktionary: bool = True
     # Which features use the AI model when a key is set: "all", or a comma-separated list of
     # "meaning", "cards" and "translation". The rest use dictionaries and machine translation.
     ai_features: str = "all"
