@@ -52,11 +52,11 @@ export function KanjiBreakdown({ word, language }: { word: string; language: str
         const grade = gradeLabel(item.grade);
         return (
           <View key={item.kanji} className="mb-3 flex-row items-center border border-[#333333] px-3 py-3">
-            <Text className="w-14 text-center text-[34px] text-white">{item.kanji}</Text>
+            <Text selectable className="w-14 text-center text-[34px] text-white">{item.kanji}</Text>
             <View className="ml-3 flex-1">
               <Text className="text-[15px] font-bold text-white">{item.meanings.join(", ")}</Text>
               {readings ? (
-                <Text className="mt-1 text-[13px] text-[#aaaaaa]">{readings}</Text>
+                <Text selectable className="mt-1 text-[13px] text-[#aaaaaa]">{readings}</Text>
               ) : null}
               {grade || item.strokes ? (
                 <Text className="mt-1 text-[11px] uppercase tracking-wide text-[#666666]">
