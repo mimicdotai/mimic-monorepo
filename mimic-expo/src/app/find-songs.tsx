@@ -19,6 +19,7 @@ import { isLyricsOnly, useMusicService } from "../lib/music/service";
 import { ApiError } from "../lib/api/client";
 import { setSelectedPlaylistId } from "../lib/onboarding/preferences";
 import {
+  fetchArtistSongs,
   fetchPopularSongs,
   prepareSong,
   removeSavedSong,
@@ -50,12 +51,15 @@ function SongRow({
   isOpening,
   isSaved,
   onOpen,
+  onOpenArtist,
   onToggleSaved,
 }: {
   song: FoundSong;
   isOpening: boolean;
   isSaved: boolean;
   onOpen: () => void;
+  /** Opens the artist's songs; left out where the list already is that artist's. */
+  onOpenArtist?: (artist: string) => void;
   onToggleSaved: () => void;
 }) {
   // In one of the person's own playlists: shown as kept, but it is not Mimic's to remove.
@@ -79,9 +83,24 @@ function SongRow({
           <Text className="text-[16px] font-bold text-white" numberOfLines={1}>
             {song.name}
           </Text>
-          <Text className="mt-0.5 text-[14px] text-[#888888]" numberOfLines={1}>
-            {song.artists.join(", ")}
-          </Text>
+          {onOpenArtist && song.artists.length > 0 ? (
+            <Pressable
+              className="mt-0.5 flex-row items-center self-start active:opacity-60"
+              hitSlop={6}
+              onPress={() => onOpenArtist(song.artists[0])}
+              accessibilityRole="button"
+              accessibilityLabel={`Songs by ${song.artists[0]}`}
+            >
+              <Text className="shrink text-[14px] text-[#888888]" numberOfLines={1}>
+                {song.artists.join(", ")}
+              </Text>
+              <FontAwesome5 name="chevron-right" size={9} color="#666666" style={{ marginLeft: 6 }} />
+            </Pressable>
+          ) : (
+            <Text className="mt-0.5 text-[14px] text-[#888888]" numberOfLines={1}>
+              {song.artists.join(", ")}
+            </Text>
+          )}
           {isLyricsOnly(musicService, song.spotify_track_id, song.has_timings) ? (
             <LyricsOnlyLabel />
           ) : null}
@@ -114,7 +133,10 @@ function SongRow({
 /** Find a song to study without having it in a playlist: search, or pick a popular one. */
 export default function FindSongsScreen() {
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ q?: string }>();
+  const params = useLocalSearchParams<{ q?: string; artist?: string }>();
+  // With an artist, the screen lists that artist's songs and nothing else.
+  const artist = (params.artist ?? "").trim();
+  const [artistSongs, setArtistSongs] = useState<FoundSong[] | null>(null);
   const [query, setQuery] = useState(params.q ?? "");
   const [popular, setPopular] = useState<FoundSong[] | null>(null);
   // The songs kept from earlier searches, listed above the popular ones.
@@ -160,11 +182,29 @@ export default function FindSongsScreen() {
       });
   }, [kind]);
 
-  useEffect(() => {
-    loadPopular();
-  }, [loadPopular]);
+  const loadArtist = useCallback(() => {
+    setFailed(false);
+    setArtistSongs(null);
+    fetchArtistSongs(artist)
+      .then((data) => setArtistSongs(data.songs))
+      .catch(() => {
+        setArtistSongs([]);
+        setFailed(true);
+      });
+  }, [artist]);
 
-  const trimmed = query.trim();
+  useEffect(() => {
+    if (artist) {
+      loadArtist();
+    } else {
+      loadPopular();
+    }
+  }, [artist, loadArtist, loadPopular]);
+
+  const openArtist = (name: string) =>
+    router.push({ pathname: "/find-songs", params: { artist: name } });
+
+  const trimmed = artist ? "" : query.trim();
 
   useEffect(() => {
     if (!trimmed) {
@@ -263,11 +303,15 @@ export default function FindSongsScreen() {
     }
   };
 
-  const shown = (trimmed ? results : popular)?.filter(
+  const shown = (artist ? artistSongs : trimmed ? results : popular)?.filter(
     (song) => !droppedIds.has(song.spotify_track_id),
   );
-  const isLoading = trimmed ? isSearching && results === null : popular === null;
-  const keptShown = kept.filter((song) => !droppedIds.has(song.spotify_track_id));
+  const isLoading = artist
+    ? artistSongs === null
+    : trimmed
+      ? isSearching && results === null
+      : popular === null;
+  const keptShown = (artist ? [] : kept).filter((song) => !droppedIds.has(song.spotify_track_id));
 
   return (
     <View className="flex-1 bg-black" style={{ paddingTop: insets.top }}>
@@ -280,8 +324,18 @@ export default function FindSongsScreen() {
           <FontAwesome5 name="chevron-left" size={13} color="#cccccc" />
           <Text className="ml-2 text-[15px] font-bold text-[#cccccc]">Back</Text>
         </Pressable>
-        <Text className="mt-3 text-[28px] font-bold leading-9 text-white">Find a song</Text>
-        <View className="mt-4 h-11 flex-row items-center border border-[#333333] px-3">
+        <Text className="mt-3 text-[28px] font-bold leading-9 text-white" numberOfLines={2}>
+          {artist || "Find a song"}
+        </Text>
+        {artist ? (
+          <Text className="mt-1 text-[14px] text-[#888888]">
+            Songs with lyrics in the language you are learning
+          </Text>
+        ) : null}
+        <View
+          className="mt-4 h-11 flex-row items-center border border-[#333333] px-3"
+          style={artist ? { display: "none" } : undefined}
+        >
           <FontAwesome5 name="search" size={14} color="#666666" />
           <TextInput
             className="ml-2 flex-1 py-0 text-[16px] text-white"
@@ -324,15 +378,16 @@ export default function FindSongsScreen() {
                 isOpening={openingId === song.spotify_track_id}
                 isSaved={isSaved(song)}
                 onOpen={() => open(song)}
+                onOpenArtist={openArtist}
                 onToggleSaved={() => toggleSaved(song)}
               />
             ))}
           </View>
         ) : null}
-        {!trimmed ? (
+        {!trimmed && !artist ? (
           <Text className="mb-4 text-[17px] font-bold text-white">Popular songs to start with</Text>
         ) : null}
-        {!trimmed && kinds.length > 0 ? (
+        {!trimmed && !artist && kinds.length > 0 ? (
           <ScrollView
             horizontal
             className="mb-5"
@@ -375,6 +430,7 @@ export default function FindSongsScreen() {
               isOpening={openingId === song.spotify_track_id}
               isSaved={isSaved(song)}
               onOpen={() => open(song)}
+              onOpenArtist={artist ? undefined : openArtist}
               onToggleSaved={() => toggleSaved(song)}
             />
           ))
@@ -383,7 +439,9 @@ export default function FindSongsScreen() {
             <Text className="text-center text-[16px] leading-6 text-[#888888]">
               {failed
                 ? "Could not load songs. Check your connection."
-                : trimmed
+                : artist
+                  ? `Mimic has no songs by ${artist} with lyrics in the language you are learning.`
+                  : trimmed
                   ? `No songs found for “${trimmed}” with lyrics in the language you are learning.`
                   : kind
                     ? `Mimic has no ${kind} songs in this language yet. Pick another kind, or search for a song you know.`
@@ -392,7 +450,7 @@ export default function FindSongsScreen() {
             {failed && !trimmed ? (
               <Pressable
                 className="mt-4 border border-white px-6 py-3 active:opacity-80"
-                onPress={loadPopular}
+                onPress={artist ? loadArtist : loadPopular}
               >
                 <Text className="text-[16px] font-bold text-white">Retry</Text>
               </Pressable>

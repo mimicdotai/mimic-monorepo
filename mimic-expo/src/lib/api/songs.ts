@@ -39,6 +39,11 @@ export function searchSongs(query: string): Promise<FoundSongs> {
 }
 
 /** Popular songs with lyrics in the study language, new ones first; of one kind of music if given. */
+/** An artist's songs with lyrics in the language being learned. */
+export function fetchArtistSongs(artist: string): Promise<FoundSongs> {
+  return apiFetch<FoundSongs>(`/songs/artist?name=${encodeURIComponent(artist)}`);
+}
+
 export function fetchPopularSongs(kind?: string | null): Promise<FoundSongs> {
   return apiFetch<FoundSongs>(
     kind ? `/songs/popular?kind=${encodeURIComponent(kind)}` : "/songs/popular",

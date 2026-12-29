@@ -298,10 +298,63 @@ async def popular(
 ) -> list[FoundSong]:
     """Songs to start from: the ones most learners have, then what the charts brought. Never
     a song the learner already has in a playlist. With a kind of music, only songs of that kind."""
-    found = await _popular(session, user, language, max(limit, KIND_LOOKS_AT) if kind else limit)
+    found = await _popular(session, user, language, max(limit * SPREAD_LOOKS_AT, KIND_LOOKS_AT if kind else 0))
     if kind:
         found = await _of_kind(session, found, language, kind)
-    return found[:limit]
+    return spread_artists(found, limit)
+
+
+# A list of popular songs holds this many by one artist, while there are others to show.
+ARTIST_SHARE = 2
+SPREAD_LOOKS_AT = 5
+
+
+def _artist_key(song: FoundSong) -> str:
+    return (song.artists[0] if song.artists else "").casefold().strip()
+
+
+def spread_artists(songs: list[FoundSong], limit: int, share: int = ARTIST_SHARE) -> list[FoundSong]:
+    """The first songs of the list with no artist taking it over: two each, in the order they
+    came, and more of an artist only where the list would otherwise fall short."""
+    chosen: list[FoundSong] = []
+    waiting = list(songs)
+    while waiting and len(chosen) < limit:
+        taken: dict[str, int] = {}
+        passed: list[FoundSong] = []
+        for song in waiting:
+            artist = _artist_key(song)
+            if len(chosen) < limit and taken.get(artist, 0) < share:
+                taken[artist] = taken.get(artist, 0) + 1
+                chosen.append(song)
+            else:
+                passed.append(song)
+        waiting = passed
+    return chosen
+
+
+ARTIST_SONGS = 100
+
+
+async def by_artist(session: AsyncSession, user: User, language: str, artist: str) -> list[FoundSong]:
+    """An artist's songs: the ones with lyrics in the language that Mimic knows, then what the
+    learner's music service finds under the name. By title."""
+    wanted = artist.casefold().strip()
+
+    def theirs(song: FoundSong) -> bool:
+        return any(name.casefold().strip() == wanted for name in song.artists)
+
+    found = [song for song in await search_collection(session, user, language, artist, ARTIST_SONGS) if theirs(song)]
+    if user.music_service in ("spotify", "apple_music"):
+        own = await _own(session, user)
+        seen = {_song_key(song.name, song.artists) for song in found}
+        for song in await search_service(session, user, language, artist):
+            key = _song_key(song.name, song.artists)
+            if key in seen or not theirs(song):
+                continue
+            seen.add(key)
+            own.mark(song)
+            found.append(song)
+    return sorted(found, key=lambda song: song.name.casefold())
 
 
 async def label_ahead(user_id, language: str) -> None:
