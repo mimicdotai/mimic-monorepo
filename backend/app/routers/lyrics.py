@@ -25,7 +25,7 @@ from app.services.expressions import Expression, expression_around, line_express
 from app.services.lyric_tokens import SEGMENTED_LANGUAGES, japanese_word_kind, tokenize_lyrics
 from app.services.lyrics import sync_user_lyrics, sync_user_lyrics_task
 from app.services.openai_client import OpenAIError
-from app.services.readings import japanese_reading
+from app.services.readings import japanese_reading, reading_for_card
 from app.services.romanization import romanize_lyrics, romanized_selection
 from app.services.translation import translate_word
 from app.services.word_alignment import (
@@ -277,7 +277,10 @@ async def match_word_in_translation(
         from app.services.chinese import chinese_reading
 
         reading = chinese_reading(word)
-    if reading is None and language == "ja":
+    if language == "ja" and not is_phrase:
+        # The reading of the word as it is sung, not of its dictionary form: 忘れて is わすれて.
+        reading = reading_for_card(word, reading, language) or japanese_reading(word)
+    elif reading is None and language == "ja":
         reading = japanese_reading(lookup_form)
 
     romanized = await run_in_threadpool(romanized_selection, line, word, body.prefix, language) if line else None

@@ -11,7 +11,7 @@ from starlette.responses import Response
 from app.config import get_settings
 from app.db.session import async_session_factory
 from app.logging_config import setup_logging
-from app.services.card_repairs import repair_dictionary_answers
+from app.services.card_repairs import repair_dictionary_answers, repair_card_readings
 from app.services.card_titles import (
     repair_homograph_meanings,
     repair_mismarked_meanings,
@@ -66,6 +66,7 @@ async def _retitle_old_cards() -> None:
             await repair_spelled_out_meanings(session)
             await repair_mismarked_meanings(session)
             await repair_homograph_meanings(session)
+            await repair_card_readings(session)
     except Exception:  # noqa: BLE001 - the cards simply keep their titles
         logger.exception("Retitling older cards failed")
 

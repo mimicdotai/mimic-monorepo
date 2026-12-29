@@ -20,7 +20,7 @@ from app.services.openai_client import (
     generate_word_entry,
     generate_word_meaning,
 )
-from app.services.readings import japanese_reading
+from app.services.readings import japanese_reading, reading_for_card
 from app.services.translation import translate_text, translate_word
 from app.services.word_alignment import align_selection, locate_span
 from app.services.word_match import find_translation_matches, has_content_word
@@ -284,7 +284,8 @@ async def _dictionary_flashcard_content(
             notes = f"Dictionary form: {written_dictionary_form(base_entry) or base}"
         elif entry is not None:
             meaning = sense(entry)
-            reading = entry.reading or reading
+            # The entry may be the dictionary form's (忘れる for 忘れて): its reading is not the card's.
+            reading = reading_for_card(selected_text, entry.reading, language) or reading
             form = written_dictionary_form(entry)
             if form and form != selected_text:
                 notes = f"Dictionary form: {form}"

@@ -16,6 +16,7 @@ from app.data.supported_languages import validate_language_code
 from app.db.models import Flashcard, FlashcardDeck, FlashcardReview, TrackLyrics, User, UserActiveDay
 from app.db.session import get_session
 from app.services.dictionary_forms import BASE_FORM_LANGUAGES, base_forms
+from app.services.readings import reading_for_card
 from app.services.romanization import romanize_card
 from app.services.flashcard_generation import (
     FlashcardConfigError,
@@ -248,6 +249,12 @@ def _resolve_language(user: User, language: str | None) -> str:
             detail="language is required when no preferred_language is set on the user profile",
         )
     return validate_language_code(user.preferred_language)
+
+
+def _card_reading(front_word: str, reading: str | None, selection_type: str, language: str | None) -> str | None:
+    """The reading saved with a card: for a Japanese word, that of the word on the card."""
+    given = reading.strip() if reading and reading.strip() else None
+    return reading_for_card(front_word.strip(), given, language) if selection_type == "word" else given
 
 
 def _draft_to_response(draft: FlashcardDraft, language: str | None = None) -> FlashcardDraftResponse:
@@ -902,7 +909,7 @@ async def save_flashcard(
         spotify_track_id=body.spotify_track_id.strip(),
         selection_type=body.selection_type,
         front_word=body.front_word.strip(),
-        reading=body.reading.strip() if body.reading else None,
+        reading=_card_reading(body.front_word, body.reading, body.selection_type, language),
         meaning=body.meaning.strip(),
         example_lyric=body.example_lyric.strip(),
         example_translation=body.example_translation.strip(),
@@ -1098,7 +1105,7 @@ async def update_flashcard(
         card.deck_id = None  # a word turned into a phrase cannot stay in a deck of words
     card.selection_type = body.selection_type
     card.front_word = body.front_word.strip()
-    card.reading = body.reading.strip() if body.reading and body.reading.strip() else None
+    card.reading = _card_reading(body.front_word, body.reading, body.selection_type, card.language)
     card.meaning = body.meaning.strip()
     card.example_lyric = body.example_lyric.strip()
     card.example_translation = body.example_translation.strip()
