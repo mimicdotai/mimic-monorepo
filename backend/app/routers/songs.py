@@ -109,6 +109,24 @@ async def popular_songs(
     return response
 
 
+@router.get("/artist", response_model=SongsResponse)
+async def artist_songs(
+    background_tasks: BackgroundTasks,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    name: Annotated[str, Query(min_length=1, max_length=200)],
+):
+    """An artist's songs in the study language."""
+    language = _study_language(current_user)
+    songs = await song_search.mark_timed(
+        session, await song_search.by_artist(session, current_user, language, " ".join(name.split()))
+    )
+    unchecked = [song.spotify_track_id for song in songs if not song.has_lyrics]
+    if unchecked:
+        background_tasks.add_task(song_search.look_up_ahead, language, unchecked)
+    return _response(language, songs)
+
+
 @router.post("/{spotify_track_id}/prepare", response_model=PrepareResponse)
 async def prepare_song(
     spotify_track_id: str,
