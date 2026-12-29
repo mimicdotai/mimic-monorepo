@@ -527,3 +527,27 @@ def repaired_as_text(repaired: list[RepairedMeaning]) -> str:
         cards = f"{item.cards} card{'' if item.cards == 1 else 's'}"
         lines.append(f'[{item.language}] {item.word}: "{item.old_meaning}" -> "{item.new_meaning}" ({cards})')
     return "\n".join(lines)
+
+
+async def repair_card_readings(session: AsyncSession) -> int:
+    """Japanese word cards whose reading is the dictionary form's get the reading of the word
+    on the card: 忘れて read わすれて, where わすれる was saved. Returns how many were changed."""
+    from app.services.readings import reading_fits, reading_for_card
+
+    cards = await session.scalars(
+        select(Flashcard).where(
+            Flashcard.language == "ja", Flashcard.selection_type == "word", Flashcard.reading.is_not(None)
+        )
+    )
+    changed = 0
+    for card in cards:
+        if reading_fits(card.front_word, card.reading):
+            continue
+        right = reading_for_card(card.front_word, card.reading, "ja")
+        if right and right != card.reading:
+            card.reading = right
+            changed += 1
+    if changed:
+        await session.commit()
+        logger.info("Readings: %d Japanese cards now read as the word on the card", changed)
+    return changed
