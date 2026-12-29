@@ -13,10 +13,11 @@ type CardLyricLineProps = {
 export function CardLyricLine({ lyric, frontWord, language, className }: CardLyricLineProps) {
   const sung = findSungWord(lyric, frontWord, language);
   if (!sung) {
-    return <Text className={className}>{lyric}</Text>;
+    return <Text selectable className={className}>{lyric}</Text>;
   }
   return (
     <Text
+      selectable
       className={className}
       accessibilityLabel={lyric}
     >

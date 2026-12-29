@@ -142,6 +142,7 @@ export function ReviewCardContent({
         </Text>
 
         <Text
+          selectable
           className={`text-center font-bold text-white ${
             isWord ? "text-[40px]" : "text-[24px] leading-9"
           }`}
@@ -153,7 +154,7 @@ export function ReviewCardContent({
           <Text className="mt-3 text-[18px] text-[#888888]">{readingLabel}</Text>
         ) : null}
         {romanization && showReadingOnQuestion ? (
-          <Text className="mt-1 text-center text-[14px] italic text-[#aaaaaa]">{romanization}</Text>
+          <Text selectable className="mt-1 text-center text-[14px] italic text-[#aaaaaa]">{romanization}</Text>
         ) : null}
 
         <View className="mt-10 w-full border-t border-[#333333] pt-8">
@@ -231,6 +232,7 @@ export function ReviewCardContent({
       {reversed ? (
         <>
           <Text
+            selectable
             className={`text-center font-bold text-white ${
               isWord ? "text-[40px]" : "text-[24px] leading-9"
             }`}
@@ -238,10 +240,10 @@ export function ReviewCardContent({
             {card.front_word}
           </Text>
           {isWord && readingLabel ? (
-            <Text className="mt-3 text-center text-[18px] text-[#888888]">{readingLabel}</Text>
+            <Text selectable className="mt-3 text-center text-[18px] text-[#888888]">{readingLabel}</Text>
           ) : null}
           {romanization ? (
-            <Text className="mt-1 text-center text-[14px] italic text-[#aaaaaa]">{romanization}</Text>
+            <Text selectable className="mt-1 text-center text-[14px] italic text-[#aaaaaa]">{romanization}</Text>
           ) : null}
           <Text className="mt-4 text-center text-[20px] font-bold leading-7 text-white">
             {card.meaning}
@@ -262,14 +264,14 @@ export function ReviewCardContent({
             {card.meaning}
           </Text>
 
-          <Text className="mt-4 text-center text-[22px] font-bold text-white">
+          <Text selectable className="mt-4 text-center text-[22px] font-bold text-white">
             {card.front_word}
           </Text>
           {isWord && readingLabel ? (
-            <Text className="mt-2 text-center text-[16px] text-[#888888]">{readingLabel}</Text>
+            <Text selectable className="mt-2 text-center text-[16px] text-[#888888]">{readingLabel}</Text>
           ) : null}
           {romanization ? (
-            <Text className="mt-1 text-center text-[14px] italic text-[#aaaaaa]">{romanization}</Text>
+            <Text selectable className="mt-1 text-center text-[14px] italic text-[#aaaaaa]">{romanization}</Text>
           ) : null}
         </>
       )}
