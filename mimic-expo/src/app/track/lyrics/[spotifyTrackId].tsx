@@ -26,6 +26,8 @@ import { TrackImage } from "../../../components/track/TrackImage";
 import { ApiError } from "../../../lib/api/client";
 import { fetchFlashcards, type Flashcard } from "../../../lib/api/flashcards";
 import { useLyricsFlashcardCreation } from "../../../lib/flashcards/useLyricsFlashcardCreation";
+import { useMarkedWords } from "../../../lib/flashcards/useMarkedWords";
+import { KnownWordButton } from "../../../components/track/KnownWordButton";
 import {
   fetchTrackLyrics,
   syncLyrics,
@@ -150,6 +152,7 @@ export default function TrackLyricsScreen() {
     scrollRef: scrollLock.scrollRef,
     onBeforePlay: lineLoop.stopLoop,
   });
+  const markedWords = useMarkedWords(lyrics?.lyrics_language);
   const {
     selection,
     isGenerating,
@@ -168,6 +171,7 @@ export default function TrackLyricsScreen() {
     lyricsLanguage: lyrics?.lyrics_language,
     existingFlashcards: trackFlashcards,
     knownFlashcards: flashcardSettings.highlight_known_words ? otherFlashcards : NO_CARDS,
+    markedWords: markedWords.marked,
   });
 
   const hasLyricLines = !isLoading && !loadError && stanzas.length > 0;
@@ -364,6 +368,14 @@ export default function TrackLyricsScreen() {
           isGenerating={isGenerating}
           onPress={handleCreateCard}
         />
+
+        {selection?.id.startsWith("word:") ? (
+          <KnownWordButton
+            word={selection.text}
+            isMarked={markedWords.isMarked(selection.text)}
+            onPress={() => markedWords.toggle(selection.text, wordTools.selectedBaseForm)}
+          />
+        ) : null}
 
         <TranslateButton
           status={translation.status}

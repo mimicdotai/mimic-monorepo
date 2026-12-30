@@ -283,5 +283,12 @@ export function useLyricWordTools({
         }
       : null;
 
-  return { lineTokens, wordInfo, highlight, romanizations };
+  return {
+    lineTokens,
+    wordInfo,
+    highlight,
+    romanizations,
+    /** The picked word's dictionary form, where the lyrics give one. */
+    selectedBaseForm: selected?.baseForm,
+  };
 }

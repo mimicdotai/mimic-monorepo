@@ -37,6 +37,8 @@ type UseLyricsFlashcardCreationOptions = {
   existingFlashcards?: Flashcard[];
   /** Cards from other songs; their words are marked too and open their card when tapped. */
   knownFlashcards?: Flashcard[];
+  /** Words marked as known already, without a card; always shown as known. */
+  markedWords?: ReadonlySet<string>;
   /** When the selected lyric is sung (ms), so the card can link back to that moment. */
   getStartMs?: (selection: LyricsSelection) => number | null;
 };
@@ -109,6 +111,7 @@ export function useLyricsFlashcardCreation({
   lyricsLanguage,
   existingFlashcards = [],
   knownFlashcards = [],
+  markedWords,
   getStartMs,
 }: UseLyricsFlashcardCreationOptions) {
   const [selection, setSelection] = useState<LyricsSelection | null>(null);
@@ -136,7 +139,10 @@ export function useLyricsFlashcardCreation({
     }
     return cards;
   }, [knownFlashcards, lyricsLanguage]);
-  const knownWords = useMemo(() => new Set(knownCards.keys()), [knownCards]);
+  const knownWords = useMemo(
+    () => new Set([...knownCards.keys(), ...(markedWords ?? [])]),
+    [knownCards, markedWords],
+  );
 
   const handleWordPress = useCallback(
     (

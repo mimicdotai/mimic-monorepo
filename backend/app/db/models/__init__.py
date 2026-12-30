@@ -18,6 +18,7 @@ from app.db.models.track_tags import PlaylistCover, TrackTags
 from app.db.models.user import User
 from app.db.models.word_meaning import WordMeaning
 from app.db.models.word_type import WordType
+from app.db.models.known_word import KnownWord
 from app.db.models.user_active_day import UserActiveDay
 
 __all__ = [
@@ -43,6 +44,7 @@ __all__ = [
     "CardRepair",
     "CardReport",
     "Feedback",
+    "KnownWord",
     "UserActiveDay",
     "WordMeaning",
     "WordType",
