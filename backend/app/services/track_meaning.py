@@ -17,6 +17,8 @@ class TrackMeaningConfigError(Exception):
 
 
 def ensure_openai_configured() -> None:
+    if not get_settings().lyric_translation:
+        raise TrackMeaningConfigError("Song meanings are turned off")
     if not get_settings().openai_compatible_key:
         raise TrackMeaningConfigError("OpenAI is not configured")
 

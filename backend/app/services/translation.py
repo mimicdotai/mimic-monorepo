@@ -134,6 +134,8 @@ async def translate_texts(
     """
     if not texts:
         return []
+    if not get_settings().lyric_translation:
+        return [None] * len(texts)  # lyrics and their words are not sent to a translator
     try:
         async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS) as client:
             if translation_provider_name(source_language) == "deepl":

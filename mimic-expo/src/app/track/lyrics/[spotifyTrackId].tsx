@@ -175,9 +175,10 @@ export default function TrackLyricsScreen() {
   });
 
   const hasLyricLines = !isLoading && !loadError && stanzas.length > 0;
+  const canTranslate = lyrics?.translation_available !== false;
   const translation = useLyricsTranslation({
     spotifyTrackId,
-    active: hasLyricLines,
+    active: hasLyricLines && canTranslate,
   });
   const wordTools = useLyricWordTools({
     spotifyTrackId,
@@ -377,11 +378,13 @@ export default function TrackLyricsScreen() {
           />
         ) : null}
 
-        <TranslateButton
-          status={translation.status}
-          disabled={!hasLyricLines}
-          onPress={translation.toggle}
-        />
+        {canTranslate ? (
+          <TranslateButton
+            status={translation.status}
+            disabled={!hasLyricLines}
+            onPress={translation.toggle}
+          />
+        ) : null}
       </View>
 
       <FlashcardPreviewModal

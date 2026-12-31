@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.auth.deps import get_current_user
 from app.db.models import TrackLyrics, User
 from app.db.session import get_session
@@ -67,6 +68,8 @@ class LyricsResponse(BaseModel):
     lyrics_language: str | None = None
     status: str
     synced_at: datetime | None = None
+    # False: the lyrics may not be translated, so the app offers no translation.
+    translation_available: bool = Field(default_factory=lambda: get_settings().lyric_translation)
 
 
 class LyricsSyncResponse(BaseModel):

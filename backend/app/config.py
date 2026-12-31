@@ -102,6 +102,11 @@ class Settings(BaseSettings):
     # Which features use the AI model when a key is set: "all", or a comma-separated list of
     # "meaning", "cards" and "translation". The rest use dictionaries and machine translation.
     ai_features: str = "all"
+    # LYRIC_TRANSLATION=false: nothing from a song's lyrics goes to an AI model or a machine
+    # translation service (DeepL, MyMemory), and translations made earlier are not shown.
+    # Word meanings then come from the dictionaries alone. For lyrics licensed on terms
+    # that do not allow machine translation.
+    lyric_translation: bool = True
 
     # Without OPENAI_COMPATIBLE_KEY, flashcards and line translations are filled from free
     # dictionaries and machine translation. DeepL is used when a key is set, otherwise MyMemory;
@@ -156,8 +161,8 @@ class Settings(BaseSettings):
     track_image_cache_ttl_seconds: int = 86400
 
     def ai_enabled_for(self, feature: str) -> bool:
-        if not self.openai_compatible_key:
-            return False
+        if not self.openai_compatible_key or not self.lyric_translation:
+            return False  # every feature listed here reads lyrics
         chosen = {item.strip().lower() for item in self.ai_features.split(",") if item.strip()}
         return "all" in chosen or feature in chosen
 
