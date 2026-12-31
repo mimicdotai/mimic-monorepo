@@ -9,6 +9,8 @@ export type Lyrics = {
   lyrics_language: string | null;
   status: string;
   synced_at: string | null;
+  /** False: the lyrics may not be translated, so no translation is offered. */
+  translation_available?: boolean;
 };
 
 export type LyricsSyncResult = {

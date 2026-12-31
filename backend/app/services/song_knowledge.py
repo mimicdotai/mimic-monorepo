@@ -2,7 +2,8 @@
 
 A song's words are its distinct lyric words that carry meaning: for Japanese the content
 words the tokenizer finds (particles and endings left out), for other languages every word
-of three letters or more. A word counts as known when the learner has a card for it.
+of three letters or more. A word counts as known when the learner has a card for it, or has
+marked it as known already.
 """
 
 from functools import lru_cache
@@ -10,7 +11,7 @@ from functools import lru_cache
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Flashcard
+from app.db.models import Flashcard, KnownWord
 from app.services.lyric_tokens import SEGMENTED_LANGUAGES, tokenize_line
 from app.services.word_types import word_key
 
@@ -45,7 +46,8 @@ def count_known(words: frozenset[frozenset[str]], card_words: set[str]) -> int:
 
 
 async def learner_card_words(session: AsyncSession, user_id, language: str) -> set[str]:
-    """Every word the learner has a card for in this language, as written and lower-cased."""
+    """Every word the learner has a card for in this language, as written and lower-cased, and
+    every word they marked as known already."""
     rows = await session.execute(
         select(Flashcard.front_word).where(
             Flashcard.user_id == user_id,
@@ -59,4 +61,13 @@ async def learner_card_words(session: AsyncSession, user_id, language: str) -> s
         if text:
             known.add(text)
             known.add(word_key(text))
+    marked = await session.execute(
+        select(KnownWord.word, KnownWord.base_form).where(
+            KnownWord.user_id == user_id, KnownWord.language == language
+        )
+    )
+    for word, base_form in marked.all():
+        known.add(word)
+        if base_form:
+            known.add(base_form)
     return known

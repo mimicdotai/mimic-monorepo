@@ -206,6 +206,9 @@ async def get_or_generate_lyric_translation(
     track = result.scalar_one_or_none()
     if track is None or not track.lyrics_body:
         raise LookupError("Track lyrics not found")
+    if not get_settings().lyric_translation:
+        # Also for translations made earlier: they are not shown either.
+        raise LyricTranslationConfigError("Translations are turned off")
 
     language = (track.lyrics_language or "").strip().lower()
     source_language = None if language in {"", "und"} else language

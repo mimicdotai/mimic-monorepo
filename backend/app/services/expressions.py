@@ -11,6 +11,7 @@ import re
 from collections import OrderedDict
 from dataclasses import dataclass
 
+from app.config import get_settings
 from app.services.openai_client import _ask_json
 
 logger = logging.getLogger(__name__)
@@ -85,6 +86,8 @@ def clean_expressions(line: str, items: object) -> tuple[Expression, ...]:
 async def line_expressions(line: str, translation: str, language: str) -> tuple[Expression, ...]:
     """The fixed expressions of a line. Asked once a line and remembered; empty when the
     model is unavailable."""
+    if not get_settings().lyric_translation:
+        return ()  # lyric lines are not sent to the model
     key = (language, line)
     cached = _cache.get(key)
     if cached is not None:

@@ -10,6 +10,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.auth.deps import get_current_user
 from app.services.flashcard_settings import load_settings
 from app.data.supported_languages import validate_language_code
@@ -281,7 +282,8 @@ def _flashcard_to_response(card: Flashcard) -> FlashcardResponse:
         romanization=romanize_card(card.front_word, card.reading, card.language),
         meaning=card.meaning,
         example_lyric=card.example_lyric,
-        example_translation=card.example_translation,
+        # A translated line saved earlier is not shown where lyrics may not be translated.
+        example_translation=card.example_translation if get_settings().lyric_translation else "",
         notes=card.notes,
         language=card.language,
         is_suspended=card.is_suspended,

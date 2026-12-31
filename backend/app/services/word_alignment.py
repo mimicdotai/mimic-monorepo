@@ -256,7 +256,7 @@ def refine_word_spans(aligned: list[dict], shown: str, glosses: list[str]) -> li
 
 
 def alignment_available(language: str | None) -> bool:
-    return translation_provider_name(language) == "deepl"
+    return get_settings().lyric_translation and translation_provider_name(language) == "deepl"
 
 
 async def align_selection(line: str, start: int, end: int, language: str) -> MarkedTranslation | None:
