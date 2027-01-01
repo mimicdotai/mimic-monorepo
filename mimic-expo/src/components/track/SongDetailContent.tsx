@@ -112,11 +112,6 @@ function TrackFlashcardItem({
         {card.example_lyric}
       </Text>
 
-      {card.is_suspended ? (
-        <Text className="mt-3 text-[12px] font-bold uppercase tracking-wide text-[#888888]">
-          Suspended
-        </Text>
-      ) : null}
     </>
   );
 

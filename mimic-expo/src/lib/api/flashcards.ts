@@ -185,6 +185,17 @@ export function deleteFlashcard(flashcardId: string): Promise<void> {
   });
 }
 
+/**
+ * "I know it" on a saved card: while known it is kept out of reviews, and it comes back with
+ * the schedule it had. Nothing else on the card changes.
+ */
+export function setFlashcardKnown(flashcardId: string, known: boolean): Promise<void> {
+  return apiFetch<void>(`/flashcards/${encodeURIComponent(flashcardId)}/known`, {
+    method: "POST",
+    body: JSON.stringify({ known }),
+  });
+}
+
 /** What a learner can say is wrong with a card. */
 export type CardProblem =
   | "meaning"

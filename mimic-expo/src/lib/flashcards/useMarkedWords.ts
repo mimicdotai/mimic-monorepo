@@ -1,3 +1,4 @@
+import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { Alert } from "react-native";
 
@@ -16,34 +17,39 @@ export function useMarkedWords(language: string | null | undefined) {
 
   useEffect(() => {
     setMarked(NONE);
-    if (!chosen || chosen === "und") {
-      return;
-    }
-    let cancelled = false;
-    fetchKnownWords(chosen)
-      .then((data) => {
-        if (!cancelled) {
-          setMarked(new Set(data.words));
-        }
-      })
-      .catch(() => {
-        // Without the list the words are simply not marked; marking still works.
-      });
-    return () => {
-      cancelled = true;
-    };
   }, [chosen]);
+
+  // Asked for again each time the screen comes back: a word can be marked on its card's page.
+  useFocusEffect(
+    useCallback(() => {
+      if (!chosen || chosen === "und") {
+        return;
+      }
+      let cancelled = false;
+      fetchKnownWords(chosen)
+        .then((data) => {
+          if (!cancelled) {
+            setMarked(new Set(data.words));
+          }
+        })
+        .catch(() => {
+          // Without the list the words are simply not marked; marking still works.
+        });
+      return () => {
+        cancelled = true;
+      };
+    }, [chosen]),
+  );
 
   const isMarked = useCallback((word: string) => marked.has(knownWordKey(word)), [marked]);
 
-  /** Marks the word, or takes the mark off again. */
-  const toggle = useCallback(
-    (word: string, baseForm?: string) => {
+  /** Marks the word, or takes the mark off again. Answers whether that was saved. */
+  const setWord = useCallback(
+    async (word: string, known: boolean, baseForm?: string): Promise<boolean> => {
       const key = knownWordKey(word);
       if (!key || !chosen) {
-        return;
+        return false;
       }
-      const wasMarked = marked.has(key);
       const change = (on: boolean) =>
         setMarked((current) => {
           const next = new Set(current);
@@ -54,14 +60,18 @@ export function useMarkedWords(language: string | null | undefined) {
           }
           return next;
         });
-      change(!wasMarked);
-      (wasMarked ? unmarkWordKnown(key, chosen) : markWordKnown(key, chosen, baseForm)).catch(() => {
-        change(wasMarked);
+      change(known);
+      try {
+        await (known ? markWordKnown(key, chosen, baseForm) : unmarkWordKnown(key, chosen));
+        return true;
+      } catch {
+        change(!known);
         Alert.alert("Could not save that", "Check your connection and try again.");
-      });
+        return false;
+      }
     },
-    [chosen, marked],
+    [chosen],
   );
 
-  return { marked, isMarked, toggle };
+  return { marked, isMarked, setWord };
 }

@@ -1,4 +1,5 @@
 import type { Flashcard } from "../api/flashcards";
+import { isCardKnown } from "./knownCards";
 
 export type FlashcardTrackGroupData = {
   spotifyTrackId: string;
@@ -32,7 +33,7 @@ export function flashcardStatusLabel(card: Flashcard): FlashcardStatus {
 }
 
 export function computeFlashcardStats(cards: Flashcard[]): FlashcardBrowseStats {
-  const activeCards = cards.filter((card) => !card.is_suspended);
+  const activeCards = cards.filter((card) => !isCardKnown(card));
   const completed = activeCards.filter(isFlashcardComplete).length;
 
   return {

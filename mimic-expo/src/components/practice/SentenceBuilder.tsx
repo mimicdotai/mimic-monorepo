@@ -205,9 +205,9 @@ function SentenceWords({
           context_line: place.line,
           language,
         });
-        setFlashcardDraft(
-          flashcardDraftFromApi(response.draft, "word", language),
-        );
+        const draft = flashcardDraftFromApi(response.draft, "word", language);
+        draft.pickedWord = place.found;
+        setFlashcardDraft(draft);
         router.push("/track/card/edit");
       } else {
         await saveSentenceCard({

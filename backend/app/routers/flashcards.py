@@ -223,6 +223,10 @@ class ReviewSessionResponse(BaseModel):
     due_today: int
     reviewed_today: int
     remaining_today: int
+    # How the deck's cards stand, for the line above the card: shown from the first card on.
+    new: int = 0
+    learning: int = 0
+    review: int = 0
     queue: list[FlashcardReviewResponse]
 
 
@@ -757,6 +761,9 @@ async def get_review_session(
         due_today=stats.due_today,
         reviewed_today=stats.reviewed_today,
         remaining_today=stats.available_now,
+        new=stats.new,
+        learning=stats.learning,
+        review=stats.review,
         queue=[_flashcard_to_review_response(card) for card in queue],
     )
 
@@ -808,6 +815,31 @@ async def submit_flashcard_review(
         next_labels=preview_labels(card),
         deck_progress=_deck_stats_to_response(deck_stats),
     )
+
+
+class CardKnownRequest(BaseModel):
+    known: bool = True
+
+
+@router.post("/{flashcard_id}/known", status_code=status.HTTP_204_NO_CONTENT)
+async def set_flashcard_known(
+    flashcard_id: uuid.UUID,
+    body: CardKnownRequest,
+    user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> None:
+    """ "I know it" on a card: the card is kept out of reviews, and its word still counts as
+    known. The same call with known false brings the card back with the schedule it had.
+
+    Nothing else on the card is touched, so the app does not have to send its text again.
+    """
+    card = await session.scalar(
+        select(Flashcard).where(Flashcard.id == flashcard_id, Flashcard.user_id == user.id)
+    )
+    if card is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Flashcard not found")
+    card.is_suspended = body.known
+    await session.commit()
 
 
 @router.get("", response_model=FlashcardsListResponse)
@@ -1110,7 +1142,10 @@ async def update_flashcard(
     card.reading = _card_reading(body.front_word, body.reading, body.selection_type, card.language)
     card.meaning = body.meaning.strip()
     card.example_lyric = body.example_lyric.strip()
-    card.example_translation = body.example_translation.strip()
+    # With translation off the app was sent no translated line; the empty one it sends back
+    # must not wipe the line saved earlier.
+    if get_settings().lyric_translation:
+        card.example_translation = body.example_translation.strip()
     card.notes = body.notes.strip() if body.notes and body.notes.strip() else None
     card.is_suspended = body.is_suspended
     await session.commit()

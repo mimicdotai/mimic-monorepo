@@ -33,7 +33,6 @@ import { ApiError } from "../../lib/api/client";
 import { fetchFlashcards, type Flashcard } from "../../lib/api/flashcards";
 import { useLyricsFlashcardCreation } from "../../lib/flashcards/useLyricsFlashcardCreation";
 import { useMarkedWords } from "../../lib/flashcards/useMarkedWords";
-import { KnownWordButton } from "../../components/track/KnownWordButton";
 import {
   fetchTrackLyrics,
   syncLyrics,
@@ -545,16 +544,8 @@ export default function TrackDetailScreen() {
             selectedText={selection?.text ?? null}
             meaning={selectedMeaning}
             isGenerating={isGenerating}
-            onPress={handleCreateCard}
+            onPress={() => handleCreateCard(wordTools.selectedBaseForm)}
           />
-
-          {selection?.id.startsWith("word:") ? (
-            <KnownWordButton
-              word={selection.text}
-              isMarked={markedWords.isMarked(selection.text)}
-              onPress={() => markedWords.toggle(selection.text, wordTools.selectedBaseForm)}
-            />
-          ) : null}
 
           {canTranslate ? (
             <TranslateButton

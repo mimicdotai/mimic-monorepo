@@ -31,6 +31,7 @@ import {
   useStudyLanguage,
 } from "../../lib/api/languagePreference";
 import { confirmDeleteFlashcard } from "../../lib/flashcards/confirmDelete";
+import { useStudiedCards } from "../../lib/flashcards/knownCards";
 import { deckLabel } from "../../lib/flashcards/deckLabels";
 import {
   flashcardToDraft,
@@ -90,7 +91,9 @@ export default function VocabularyScreen() {
       const languagePreference = await fetchLanguagePreference();
       const response = await fetchFlashcards({
         language: languagePreference.language ?? undefined,
-        includeSuspended: false,
+        // Cards marked "I know it" are listed too, labelled Known: this is where one is
+        // found again and brought back.
+        includeSuspended: true,
       });
 
       setAllCards(response.flashcards);
@@ -117,6 +120,8 @@ export default function VocabularyScreen() {
     () => cardsOfTab(allCards, activeTab, hasDecks),
     [activeTab, hasDecks, allCards],
   );
+  // The numbers beside the deck names are the cards being studied; known ones are listed only.
+  const studiedCards = useStudiedCards(allCards);
 
   const trackGroups = useMemo(
     () => groupFlashcardsByTrack(visibleCards),
@@ -152,7 +157,7 @@ export default function VocabularyScreen() {
       </View>
 
       <FlashcardDeckTabs
-        cards={allCards}
+        cards={studiedCards}
         active={activeTab}
         onSelect={setActiveTab}
         onDecksLoaded={setHasDecks}

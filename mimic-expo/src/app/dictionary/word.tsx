@@ -131,7 +131,9 @@ export default function DictionaryWordScreen() {
           context_line: line,
           language: page.language,
         });
-        setFlashcardDraft(flashcardDraftFromApi(response.draft, "word", page.language));
+        const draft = flashcardDraftFromApi(response.draft, "word", page.language);
+        draft.pickedWord = sung || page.word;
+        setFlashcardDraft(draft);
         router.push("/track/card/edit");
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
