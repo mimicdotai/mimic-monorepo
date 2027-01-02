@@ -1,14 +1,12 @@
 import { FontAwesome5 } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, Text, View } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, Text, View } from "react-native";
 
 import { useFlashcardSettings } from "../../lib/api/account";
 import type { Flashcard } from "../../lib/api/flashcards";
 import { reportSpeechFailure, speakText } from "../../lib/flashcards/audio";
-import { setCardKnown, useCardKnown } from "../../lib/flashcards/knownCards";
 import { useCardMoment, useLineEnd } from "../../lib/lyrics/useLyricTimings";
 import { CardLineNote, CardLyricLine } from "./CardLyricLine";
-import { KnownButton } from "./KnownButton";
 import { LineClipControls } from "../track/LineClipControls";
 import { ReportCardForm, ReportCardLink } from "./ReportCard";
 
@@ -39,14 +37,6 @@ export function FlashcardPreviewModal({
     setReporting(false);
   }, [cardId, visible]);
 
-  // "I know it": shown as soon as it is tapped, and put back if it could not be saved.
-  const savedKnown = useCardKnown(card);
-  const [tappedKnown, setTappedKnown] = useState<boolean | null>(null);
-  useEffect(() => {
-    setTappedKnown(null);
-  }, [cardId, visible]);
-  const known = tappedKnown ?? savedKnown;
-
   if (!card) {
     return null;
   }
@@ -56,19 +46,6 @@ export function FlashcardPreviewModal({
     speakText(text, card.language).catch(() => {
       reportSpeechFailure();
     });
-  };
-
-  const toggleKnown = () => {
-    if (tappedKnown !== null) {
-      return;
-    }
-    const next = !known;
-    setTappedKnown(next);
-    setCardKnown(card.id, next)
-      .catch(() => {
-        Alert.alert("Could not save that", "Check your connection and try again.");
-      })
-      .finally(() => setTappedKnown(null));
   };
 
   const readingLabel = card.reading ? `(${card.reading})` : "";
@@ -181,18 +158,6 @@ export function FlashcardPreviewModal({
                 endMs={endMs}
                 spoken={{ text: card.example_lyric, language: card.language }}
               />
-            ) : null}
-
-            <KnownButton
-              className="mt-4"
-              word={card.front_word}
-              known={known}
-              onPress={toggleKnown}
-            />
-            {known ? (
-              <Text className="mt-2 text-center text-[12px] text-[#888888]">
-                Not in your reviews. Tap Known to study it again.
-              </Text>
             ) : null}
 
             <ReportCardLink className="mt-3" onPress={() => setReporting(true)} />

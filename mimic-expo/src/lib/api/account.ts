@@ -27,6 +27,8 @@ export type FlashcardSettings = {
   highlight_known_words?: boolean;
   /** Play line and Say it buttons above the card button when a lyric is picked. */
   show_line_buttons?: boolean;
+  /** AI and machine translation (DeepL) for this user. Missing on older servers (on). */
+  machine_help?: boolean;
   /** The word in Latin letters on cards. Missing on older servers (shown). */
   show_card_romanization?: boolean;
   /** Percent chance of recalling a card that its next review is timed for. Newer servers only. */
@@ -60,6 +62,7 @@ export const DEFAULT_FLASHCARD_SETTINGS: FlashcardSettings = {
   desired_retention: 90,
   reverse_cards: false,
   show_lyric_romanization: false,
+  machine_help: true,
 };
 
 // Kept for the app session so the review screen does not wait for it on every card.

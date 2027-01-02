@@ -52,6 +52,9 @@ class FlashcardSettings(BaseModel):
     reverse_cards: bool = False
     # The same under each line of a song's lyrics. Off unless the learner turns it on.
     show_lyric_romanization: bool = False
+    # AI and machine translation (DeepL). Off: nothing of this learner's goes to either;
+    # meanings come from the dictionaries and lyric translations are not made or shown.
+    machine_help: bool = True
 
 
 def load_settings(raw: object) -> FlashcardSettings:

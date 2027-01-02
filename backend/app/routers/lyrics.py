@@ -69,7 +69,7 @@ class LyricsResponse(BaseModel):
     status: str
     synced_at: datetime | None = None
     # False: the lyrics may not be translated, so the app offers no translation.
-    translation_available: bool = Field(default_factory=lambda: get_settings().lyric_translation)
+    translation_available: bool = Field(default_factory=lambda: get_settings().lyrics_may_be_translated)
 
 
 class LyricsSyncResponse(BaseModel):
