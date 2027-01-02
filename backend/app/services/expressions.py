@@ -86,7 +86,7 @@ def clean_expressions(line: str, items: object) -> tuple[Expression, ...]:
 async def line_expressions(line: str, translation: str, language: str) -> tuple[Expression, ...]:
     """The fixed expressions of a line. Asked once a line and remembered; empty when the
     model is unavailable."""
-    if not get_settings().lyric_translation:
+    if not get_settings().lyrics_may_be_translated:
         return ()  # lyric lines are not sent to the model
     key = (language, line)
     cached = _cache.get(key)

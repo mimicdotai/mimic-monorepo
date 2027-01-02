@@ -287,7 +287,7 @@ def _flashcard_to_response(card: Flashcard) -> FlashcardResponse:
         meaning=card.meaning,
         example_lyric=card.example_lyric,
         # A translated line saved earlier is not shown where lyrics may not be translated.
-        example_translation=card.example_translation if get_settings().lyric_translation else "",
+        example_translation=card.example_translation if get_settings().lyrics_may_be_translated else "",
         notes=card.notes,
         language=card.language,
         is_suspended=card.is_suspended,
@@ -1144,7 +1144,7 @@ async def update_flashcard(
     card.example_lyric = body.example_lyric.strip()
     # With translation off the app was sent no translated line; the empty one it sends back
     # must not wipe the line saved earlier.
-    if get_settings().lyric_translation:
+    if get_settings().lyrics_may_be_translated:
         card.example_translation = body.example_translation.strip()
     card.notes = body.notes.strip() if body.notes and body.notes.strip() else None
     card.is_suspended = body.is_suspended

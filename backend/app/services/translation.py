@@ -134,7 +134,7 @@ async def translate_texts(
     """
     if not texts:
         return []
-    if not get_settings().lyric_translation:
+    if not get_settings().lyrics_may_be_translated:
         return [None] * len(texts)  # lyrics and their words are not sent to a translator
     try:
         async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_SECONDS) as client:

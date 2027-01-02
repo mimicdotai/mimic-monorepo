@@ -1,3 +1,4 @@
+from contextvars import ContextVar
 from functools import lru_cache
 from typing import Self
 
@@ -160,8 +161,14 @@ class Settings(BaseSettings):
 
     track_image_cache_ttl_seconds: int = 86400
 
+    @property
+    def lyrics_may_be_translated(self) -> bool:
+        """Whether this request may send lyrics to an AI model or a machine translation service:
+        the server allows it (LYRIC_TRANSLATION) and the learner did not turn it off."""
+        return self.lyric_translation and not _learner_turned_it_off.get()
+
     def ai_enabled_for(self, feature: str) -> bool:
-        if not self.openai_compatible_key or not self.lyric_translation:
+        if not self.openai_compatible_key or not self.lyrics_may_be_translated:
             return False  # every feature listed here reads lyrics
         chosen = {item.strip().lower() for item in self.ai_features.split(",") if item.strip()}
         return "all" in chosen or feature in chosen
@@ -193,6 +200,16 @@ class Settings(BaseSettings):
         # app/database_url.py. Raises with a description of the problem, never the value.
         raw = None if value == DEFAULT_DATABASE_URL else value
         return resolve_database_url(raw).url
+
+
+# The learner's own "AI and machine translation" setting, for the request being answered.
+_learner_turned_it_off: ContextVar[bool] = ContextVar("learner_turned_machine_help_off", default=False)
+
+
+def use_machine_help(allowed: bool) -> None:
+    """Set for a request from the learner's settings: off means nothing of theirs goes to an
+    AI model or to DeepL / MyMemory, and translations made earlier are not shown to them."""
+    _learner_turned_it_off.set(not allowed)
 
 
 @lru_cache

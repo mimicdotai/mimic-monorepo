@@ -7,6 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.jwt import decode_access_token
+from app.config import use_machine_help
 from app.db.session import get_session
 from app.services.users import get_user_by_id
 
@@ -56,4 +57,7 @@ async def get_current_user(
             detail="User not found",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    # The learner's own switch for AI and machine translation, for the rest of this request.
+    raw = getattr(user, "flashcard_settings", None)
+    use_machine_help(not (isinstance(raw, dict) and raw.get("machine_help") is False))
     return user

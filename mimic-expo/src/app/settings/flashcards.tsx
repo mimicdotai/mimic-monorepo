@@ -370,6 +370,14 @@ export default function FlashcardSettingsScreen() {
           onChange={(next) => change({ autoplay_pronunciation: next })}
         />
 
+        <SectionLabel>AI and translation</SectionLabel>
+        <ToggleRow
+          title="Use AI and DeepL"
+          hint="Off: nothing from your songs is sent to an AI model or a translation service. Meanings come from the dictionaries only, and lyrics are not translated."
+          value={settings.machine_help !== false}
+          onChange={(next) => change({ machine_help: next })}
+        />
+
         <SectionLabel>Reminder</SectionLabel>
         <DailyReminderSetting />
 
