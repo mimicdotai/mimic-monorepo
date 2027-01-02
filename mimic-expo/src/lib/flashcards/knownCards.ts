@@ -1,6 +1,5 @@
 import { useMemo, useSyncExternalStore } from "react";
 
-import { ApiError } from "../api/client";
 import { setFlashcardKnown } from "../api/flashcards";
 
 type CardMark = { id: string; is_suspended: boolean };
@@ -53,13 +52,6 @@ export function useStudiedCards<Card extends CardMark>(cards: Card[]): Card[] {
 export async function setCardKnown(cardId: string, known: boolean): Promise<void> {
   await setFlashcardKnown(cardId, known);
   remember(cardId, known);
-}
-
-/** Whether marking failed because the card itself is gone (deleted from another phone). */
-export function cardIsGone(error: unknown): boolean {
-  return (
-    error instanceof ApiError && error.status === 404 && error.message === "Flashcard not found"
-  );
 }
 
 /** The card was saved from its own page with this setting. */
