@@ -1,4 +1,5 @@
 import { flashcardStatusLabel, type FlashcardStatus } from "./browse";
+import { isCardKnown } from "./knownCards";
 import type { FlashcardDraftResponse, Flashcard } from "../api/flashcards";
 import type { LyricsSelection } from "../lyrics/formatLyrics";
 
@@ -26,6 +27,16 @@ export type FlashcardDraft = {
   status: FlashcardStatus;
   /** The user's own deck the card goes in; null or missing for the built-in deck. */
   deckId?: string | null;
+  /** A saved card marked "I know it": kept out of reviews. */
+  isKnown?: boolean;
+  /**
+   * For a card being made from one word of a song: the word as it is sung, and its dictionary
+   * form where the lyrics gave one. "I know it" marks these, whatever the card is titled.
+   */
+  pickedWord?: string;
+  pickedBaseForm?: string;
+  /** The language the song's marks are kept under, where it is not the card's own. */
+  pickedLanguage?: string;
 };
 
 let pendingDraft: FlashcardDraft | null = null;
@@ -93,6 +104,7 @@ export function flashcardToDraft(card: Flashcard): FlashcardDraft {
     audioExampleUrl: card.audio.example_url,
     audioSnippetUrl: card.audio.snippet_url,
     deckId: card.deck_id ?? null,
+    isKnown: isCardKnown(card),
     status: flashcardStatusLabel(card),
   };
 }

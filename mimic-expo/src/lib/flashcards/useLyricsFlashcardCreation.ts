@@ -194,7 +194,8 @@ export function useLyricsFlashcardCreation({
     [],
   );
 
-  const handleCreateCard = useCallback(async () => {
+  /** Opens the card for what is picked. The dictionary form of a picked word goes with it. */
+  const handleCreateCard = useCallback(async (baseForm?: string) => {
     if (!selection || !spotifyTrackId || isGenerating) {
       if (!selection) {
         Alert.alert(
@@ -232,6 +233,11 @@ export function useLyricsFlashcardCreation({
       if (startMs !== null) {
         draft.lyricSnippetStartMs = startMs;
         draft.lyricSnippetLabel = formatTimestamp(startMs);
+      }
+      if (selection.id.startsWith("word:")) {
+        draft.pickedWord = selection.text;
+        draft.pickedBaseForm = typeof baseForm === "string" ? baseForm : undefined;
+        draft.pickedLanguage = songLanguage || undefined;
       }
       setFlashcardDraft(draft);
 

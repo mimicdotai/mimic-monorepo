@@ -7,6 +7,7 @@ import {
   formatWordLabel,
   type FlashcardStatus,
 } from "../../lib/flashcards/browse";
+import { useCardKnown } from "../../lib/flashcards/knownCards";
 
 type FlashcardBrowseRowProps = {
   card: Flashcard;
@@ -20,9 +21,13 @@ const STATUS_STYLE: Record<FlashcardStatus, { box: string; text: string }> = {
   Completed: { box: "border-[#1DB954] bg-[#1DB954]", text: "text-black" },
 };
 
+/** A card marked "I know it": it is out of the reviews, wherever its schedule had got to. */
+const KNOWN_STYLE = { box: "border-[#1DB954]", text: "text-[#1DB954]" };
+
 export function StatusBadge({ card }: { card: Flashcard }) {
-  const status = flashcardStatusLabel(card);
-  const style = STATUS_STYLE[status];
+  const known = useCardKnown(card);
+  const status = known ? "Known" : flashcardStatusLabel(card);
+  const style = known ? KNOWN_STYLE : STATUS_STYLE[flashcardStatusLabel(card)];
 
   return (
     <View className={`h-7 items-center justify-center rounded-full border px-3 ${style.box}`}>
