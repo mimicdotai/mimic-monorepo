@@ -2,7 +2,7 @@ import { FontAwesome5 } from "@expo/vector-icons";
 import { SENTENCE_SOURCE_ID } from "../../../lib/api/practice";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -17,7 +17,6 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { KnownButton } from "../../../components/flashcards/KnownButton";
 import { ReportCardButton } from "../../../components/flashcards/ReportCard";
 import { TrackImage } from "../../../components/track/TrackImage";
 import { useFlashcardSettings } from "../../../lib/api/account";
@@ -40,11 +39,6 @@ import {
 } from "../../../lib/flashcards/draft";
 import { getFlashcardErrorMessage } from "../../../lib/flashcards/errors";
 import { rememberCardKnown } from "../../../lib/flashcards/knownCards";
-import { knownWordKey } from "../../../lib/flashcards/useLyricsFlashcardCreation";
-import { useMarkedWords } from "../../../lib/flashcards/useMarkedWords";
-
-/** How long "Known" shows on its button before the page closes. */
-const KNOWN_SHOWN_MS = 700;
 
 function FieldLabel({ children }: { children: string }) {
   return (
@@ -85,10 +79,9 @@ export default function EditCardScreen() {
   // The card as it arrived, before any typing: what a "this is wrong" report is about.
   const [original, setOriginal] = useState<FlashcardDraft | null>(null);
   const settings = useFlashcardSettings();
-  // "I know it" for a saved card: it is kept out of reviews (the server calls it suspended).
+  // "I know it": the card is kept out of reviews (the server calls it suspended).
   const [isSuspended, setIsSuspended] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [isMarking, setIsMarking] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isPlayingSnippet, setIsPlayingSnippet] = useState(false);
   // The user's own decks; null when there are none to offer (or the server has none yet).
@@ -177,7 +170,9 @@ export default function EditCardScreen() {
         "Card saved",
         updated
           ? `"${draft.frontWord}" was updated.`
-          : `"${draft.frontWord}" was added to your deck. It will come up in your next review.`,
+          : isSuspended
+            ? `"${draft.frontWord}" was added to your deck as a word you know. It is kept out of your reviews.`
+            : `"${draft.frontWord}" was added to your deck. It will come up in your next review.`,
       );
       router.back();
     } catch (error) {
@@ -236,72 +231,6 @@ export default function EditCardScreen() {
       ],
     );
   }, [draft, isDeleting]);
-
-  // "I know it" on a word that has no card yet: the word is marked as known and no card is
-  // made. The word marked is the one sung, whatever the card would have been titled.
-  // Under the song's own language, which is where the song page reads the marks from.
-  const marks = useMarkedWords(
-    draft && !draft.id ? (draft.pickedLanguage ?? draft.language) : null,
-  );
-  const knownWord = (draft?.pickedWord ?? draft?.frontWord ?? "").trim();
-  const canMarkKnown = Boolean(
-    draft &&
-      !draft.id &&
-      (draft.pickedWord || draft.selectionType === "word") &&
-      knownWord &&
-      // Words are marked one at a time, as they are matched in a song.
-      !/\s/.test(knownWord),
-  );
-  const wordIsMarked = canMarkKnown && marks.isMarked(knownWord);
-
-  const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const goneRef = useRef(false);
-  useEffect(
-    () => () => {
-      goneRef.current = true;
-      if (leaveTimerRef.current) {
-        clearTimeout(leaveTimerRef.current);
-      }
-    },
-    [],
-  );
-
-  const handleKnownWord = useCallback(async () => {
-    if (!draft || isMarking || isSaving) {
-      return;
-    }
-
-    setIsMarking(true);
-    if (wordIsMarked) {
-      await marks.setWord(knownWord, false);
-      setIsMarking(false);
-      return;
-    }
-
-    // The card's own title is the dictionary form where it differs from the word as sung.
-    const title = knownWordKey(draft.frontWord);
-    const baseForm =
-      draft.pickedBaseForm ?? (title && title !== knownWordKey(knownWord) ? title : undefined);
-    const saved = await marks.setWord(knownWord, true, baseForm);
-    // The page was left while this was being saved: nothing more to close.
-    if (goneRef.current) {
-      return;
-    }
-    if (!saved) {
-      setIsMarking(false);
-      return;
-    }
-
-    // The button reads "Known" for a moment, then the page closes. No card is made.
-    leaveTimerRef.current = setTimeout(() => {
-      leaveTimerRef.current = null;
-      if (goneRef.current) {
-        return;
-      }
-      clearFlashcardDraft();
-      router.back();
-    }, KNOWN_SHOWN_MS);
-  }, [draft, isMarking, isSaving, knownWord, marks, wordIsMarked]);
 
   // The moment saved with the card, or for a card saved without one (made before the song's
   // timings had loaded, or before the song could be played) the line's first moment.
@@ -699,23 +628,21 @@ export default function EditCardScreen() {
               </View>
             </View>
           ) : null}
-          {draft.id ? (
-            <View className="flex-row items-center justify-between border-b border-[#333333] px-4 py-4">
-              <View className="flex-1 pr-4">
-                <Text className="text-[16px] font-bold text-white">I know it</Text>
-                <Text className="mt-1 text-[14px] text-[#888888]">
-                  Kept out of your reviews. The word still counts as known.
-                </Text>
-              </View>
-              <Switch
-                value={isSuspended}
-                onValueChange={setIsSuspended}
-                trackColor={{ false: "#333333", true: "#1DB954" }}
-                thumbColor="#ffffff"
-                accessibilityLabel="I know it. Keep this card out of my reviews"
-              />
+          <View className="flex-row items-center justify-between border-b border-[#333333] px-4 py-4">
+            <View className="flex-1 pr-4">
+              <Text className="text-[16px] font-bold text-white">I know it</Text>
+              <Text className="mt-1 text-[14px] text-[#888888]">
+                Kept out of your reviews. The word still counts as known.
+              </Text>
             </View>
-          ) : null}
+            <Switch
+              value={isSuspended}
+              onValueChange={setIsSuspended}
+              trackColor={{ false: "#333333", true: "#1DB954" }}
+              thumbColor="#ffffff"
+              accessibilityLabel="I know it. Keep this card out of my reviews"
+            />
+          </View>
 
           <View className="flex-row items-center justify-between px-4 py-4">
             <View className="flex-row items-center">
@@ -751,19 +678,9 @@ export default function EditCardScreen() {
           <Text className="text-[16px] font-bold text-white">Cancel</Text>
         </Pressable>
 
-        {canMarkKnown ? (
-          <KnownButton
-            className="ml-3 self-stretch"
-            word={knownWord}
-            known={wordIsMarked}
-            disabled={isSaving}
-            onPress={handleKnownWord}
-          />
-        ) : null}
-
         <Pressable
           className="flex-1 ml-4 items-center bg-white py-4 active:opacity-90 disabled:opacity-60"
-          disabled={isSaving || isMarking}
+          disabled={isSaving}
           onPress={handleSave}
         >
           {isSaving ? (
